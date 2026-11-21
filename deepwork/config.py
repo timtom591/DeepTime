@@ -1,0 +1,31 @@
+"""Paths, constants and colours."""
+import sys
+from pathlib import Path
+
+APP_VERSION = "4.0"
+SAMPLE_EVERY_S = 30          # foreground-app sample interval during a session
+GAP_THRESHOLD_S = 10         # a tick gap longer than this means the PC slept; not counted as focus
+MIN_SESSION_S = 60           # shorter sessions are kept but marked 'short' and left out of stats
+DEFAULT_AVG_S = 25 * 60      # progress-bar baseline until you have finished sessions
+POST_SESSION_S = 45          # how long the rating / note prompt stays after a session
+
+PROJECT_DIR = Path.home() / "Deepwork"
+# Data lives outside the app folder so rebuilds never touch it, and outside AppData because
+# Windows sandboxes AppData for programs started from Microsoft Store apps.
+DATA_DIR = PROJECT_DIR / "data"
+DB_PATH = DATA_DIR / "deepwork.db"
+BACKUPS_KEPT = 14
+EXPORT_DIR = PROJECT_DIR / "exports"
+
+FROZEN = getattr(sys, "frozen", False)
+ICON_PATH = Path(sys.executable) if FROZEN else Path(__file__).resolve().parent.parent / "deepwork.ico"
+
+# colours
+BG, FG, DIM, GRID = "#0E0E0E", "#E8E8E8", "#5A5A5A", "#222222"
+PANEL, BORDER = "#161616", "#2E2E2E"
+ACCENT, ACCENT2 = "#4FA3FF", "#9ACBFF"
+RED, AMBER, GREEN = "#E5484D", "#F5A524", "#46C46E"
+HEAT = ["#1A1A1A", "#123A63", "#1A5A9A", "#2F7ED0", "#4FA3FF", "#9ACBFF"]
+HEAT_MIN = [0, 1, 30, 60, 120, 240]      # minutes per day for each calendar heat level
+# progress colour by fraction of target, blended smoothly between stops
+BAR_STOPS = [(0.0, RED), (0.25, RED), (0.8, AMBER), (1.0, GREEN), (1.1, ACCENT)]

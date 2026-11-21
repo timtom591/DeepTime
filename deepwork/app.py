@@ -1,0 +1,412 @@
+"""Main timer window."""
+import atexit
+import socket
+import tkinter as tk
+from datetime import datetime, date
+
+from .config import (APP_VERSION, SAMPLE_EVERY_S, GAP_THRESHOLD_S, MIN_SESSION_S, DEFAULT_AVG_S,
+                     POST_SESSION_S, ICON_PATH, BG, FG, DIM, GRID, BORDER)
+from .store import Store
+from .util import fmt, hm, dur, now_iso, bar_color, pick_font, week_start
+from .widgets import link, select, entry, TagMenu
+from .winapi import foreground_window, enable_dpi_awareness
+from .stats import Stats
+
+NOTE_HINT = "what did you get done?  ·  Enter to save"
+
+
+class App(tk.Tk):
+    def __init__(self, db_path=None):
+        super().__init__()
+        self.store = Store(db_path)
+        self.title("Deep Work")
+        try:
+            self.iconbitmap(default=str(ICON_PATH))
+        except tk.TclError:
+            pass
+        self.k = self.winfo_fpixels("1i") / 96          # DPI scale factor
+        self.configure(bg=BG, padx=int(44 * self.k), pady=int(22 * self.k))
+        self.resizable(False, False)
+        self.thin = pick_font(self, "Segoe UI Variable Display Light", "Segoe UI Light", "Segoe UI")
+        self.ui = pick_font(self, "Segoe UI Variable Text", "Segoe UI")
+        self.f_clock, self.f_ui, self.f_small = (self.thin, 56), (self.ui, 10), (self.ui, 9)
+
+        self.mode, self.planned = "timer", 50 * 60
+        self.running = self.paused = False
+        self.elapsed = 0.0
+        self.last_sid = None
+        self.post_job = None
+        self.post_visible = False
+        self.stats_win = None
+        self.tag_pop = None
+
+        # mode switch + stats
+        row = tk.Frame(self, bg=BG)
+        row.pack()
+        self.mode_btns = {}
+        for m in ("timer", "countdown"):
+            b = link(row, m, lambda m=m: self._set_mode(m), self.f_small)
+            b.pack(side="left", padx=8)
+            self.mode_btns[m] = b
+        tk.Label(row, text="·", bg=BG, fg=GRID, font=self.f_small).pack(side="left", padx=4)
+        link(row, "stats", self._open_stats, self.f_small).pack(side="left", padx=8)
+
+        # clock + progress pill
+        self.clock = tk.Label(self, bg=BG, fg=FG, font=self.f_clock)
+        self.clock.pack(pady=(2, 0))
+        self.clock.bind("<MouseWheel>", lambda e: self._adjust(1 if e.delta > 0 else -1))
+        self.bar = tk.Canvas(self, bg=BG, highlightthickness=0, width=int(240 * self.k), height=int(26 * self.k))
+
+        # countdown length
+        self.len_row = tk.Frame(self, bg=BG)
+        link(self.len_row, "−", lambda: self._adjust(-1), self.f_small).pack(side="left", padx=7)
+        self.presets = {}
+        for mins in (25, 50, 90):
+            p = link(self.len_row, str(mins), lambda mins=mins: self._set_len(mins), self.f_small)
+            p.pack(side="left", padx=7)
+            self.presets[mins] = p
+        link(self.len_row, "+", lambda: self._adjust(1), self.f_small).pack(side="left", padx=7)
+
+        # tag
+        saved = self.store.get("current_tag") or None
+        self.cur_tag = saved if saved in self.store.tags() else None
+        self.tag_lbl = tk.Label(self, bg=BG, font=self.f_ui, cursor="hand2", padx=14, pady=3,
+                                highlightthickness=1, highlightbackground="#262626")
+        self.tag_lbl.pack(pady=(10, 0))
+        self.tag_lbl.bind("<Button-1>", lambda e: self._tag_menu())
+        self.tag_lbl.bind("<Enter>", lambda e: self.tag_lbl.config(highlightbackground="#3A3A3A"))
+        self.tag_lbl.bind("<Leave>", lambda e: self.tag_lbl.config(highlightbackground="#262626"))
+        self._show_tag()
+
+        # controls
+        ctl = tk.Frame(self, bg=BG)
+        ctl.pack(pady=(12, 0))
+        self.start_btn = link(ctl, "start", self._toggle, self.f_ui)
+        self.start_btn.pack(side="left", padx=10)
+        self.stop_btn = link(ctl, "stop", lambda: self._stop("manual"), self.f_ui)
+
+        # totals, or the post-session rating + note
+        self.bottom = tk.Label(self, bg=BG, fg=DIM, font=self.f_small)
+        self.bottom.pack(pady=(14, 0))
+        self.post = tk.Frame(self, bg=BG)
+        rr = tk.Frame(self.post, bg=BG)
+        rr.pack()
+        tk.Label(rr, text="focus", bg=BG, fg=DIM, font=self.f_small).pack(side="left", padx=6)
+        self.rate_links = {}
+        for n in range(1, 6):
+            w = link(rr, str(n), lambda n=n: self._rate(n), self.f_small)
+            w.pack(side="left", padx=5)
+            self.rate_links[n] = w
+        self.note = entry(self.post, self.f_small, width=36)
+        self.note.pack(pady=(8, 0), ipady=3)
+        self.note.bind("<FocusIn>", self._note_focus_in)
+        self.note.bind("<FocusOut>", self._note_focus_out)
+        self.note.bind("<Return>", lambda e: self._save_note())
+        self.note.bind("<Escape>", lambda e: (self._end_post(), "break")[1])
+        self._note_placeholder()
+
+        # keys and window events
+        self.bind("<space>", lambda e: self._key(self._toggle))
+        self.bind("<Escape>", lambda e: self._key(lambda: self._stop("manual")))
+        for d in "12345":
+            self.bind(d, lambda e, d=d: self._key(lambda: self._rate(int(d))))
+        self.bind("<Button-1>", self._click_away, add="+")
+        self.protocol("WM_DELETE_WINDOW", self._close)
+        self.protocol("WM_SAVE_YOURSELF", self._on_shutdown)   # Windows log-off / restart / shutdown
+        atexit.register(self._finish_quietly)
+        self.refresh()
+
+    # ------------------------------------------------------------ helpers
+    def _key(self, fn):
+        """Run a keyboard shortcut unless the user is typing or a menu is open."""
+        try:
+            f = self.focus_get()
+        except Exception:
+            f = None
+        if isinstance(f, tk.Entry) or (self.tag_pop is not None and self.tag_pop.winfo_exists()):
+            return
+        fn()
+
+    def _click_away(self, e):
+        """Clicking anywhere else in the window takes the cursor out of the note box."""
+        try:
+            if e.widget is not self.note and self.focus_get() is self.note:
+                self.focus_set()
+        except Exception:
+            pass
+
+    def _open_stats(self):
+        if self.stats_win is not None and self.stats_win.winfo_exists():
+            self.stats_win.reload()
+            self.stats_win.lift()
+        else:
+            self.stats_win = Stats(self)
+
+    def _refresh_stats(self):
+        if self.stats_win is not None and self.stats_win.winfo_exists():
+            self.stats_win.reload()
+
+    # ------------------------------------------------------------ tags
+    def _show_tag(self):
+        self.tag_lbl.config(text=f"#  {self.cur_tag}" if self.cur_tag else "+  add tag",
+                            fg=FG if self.cur_tag else DIM)
+
+    def _tag_menu(self):
+        if self.tag_pop is not None and self.tag_pop.winfo_exists():
+            self.tag_pop.destroy()
+            self.tag_pop = None
+            return
+        self.tag_pop = TagMenu(self, self.store, self.f_ui, self.f_small, self.cur_tag, self._choose_tag,
+                               anchor=self.tag_lbl, editable=True, on_changed=self._tag_changed)
+
+    def _choose_tag(self, name):
+        self.tag_pop = None
+        self.cur_tag = name
+        self.store.set("current_tag", name or "")
+        if self.post_visible and self.last_sid:      # retag the session just finished
+            self.store.update(self.last_sid, label=name)
+            self._refresh_stats()
+        self._show_tag()
+
+    def _tag_changed(self, old, new):
+        if self.cur_tag == old:
+            self.cur_tag = new
+            self.store.set("current_tag", new or "")
+            self._show_tag()
+        self._refresh_stats()
+
+    # ------------------------------------------------------------ display
+    def _totals_text(self):
+        t, g = date.today(), self.store.goals()
+
+        def part(name, secs, goal):
+            s = f"{name} {hm(secs)}"
+            if goal:
+                s += f" / {hm(goal)}" + ("  ✓" if secs >= goal else "")
+            return s
+        return "   ·   ".join([part("today", self.store.total(t.isoformat()), g.get(("", "day"))),
+                               part("week", self.store.total(week_start(t).isoformat()), g.get(("", "week"))),
+                               f"all {hm(self.store.total())}"])
+
+    def refresh(self):
+        for m, b in self.mode_btns.items():
+            select(b, m == self.mode)
+        for mins, p in self.presets.items():
+            select(p, self.planned == mins * 60)
+        if self.mode == "countdown" and not self.running:
+            self.len_row.pack(after=self.clock)
+        else:
+            self.len_row.pack_forget()
+        if not self.running:
+            self.bar.pack_forget()
+            self.clock.config(fg=FG, text=fmt(self.planned) if self.mode == "countdown" else "00:00")
+            self.start_btn.config(text="start")
+            self.stop_btn.pack_forget()
+        if not self.post_visible:
+            self.bottom.config(text=self._totals_text())
+
+    def _set_mode(self, m):
+        if not self.running:
+            self.mode = m
+            self.refresh()
+
+    def _set_len(self, mins):
+        if not self.running:
+            self.planned = mins * 60
+            self.refresh()
+
+    def _adjust(self, step):
+        if not self.running and self.mode == "countdown":
+            self.planned = min(max(5 * 60, self.planned + step * 300), 4 * 3600)
+            self.refresh()
+
+    # ------------------------------------------------------------ session lifecycle (in memory until stop)
+    def _toggle(self):
+        self.focus_set()
+        if not self.running:
+            self._end_post()
+            now = datetime.now()
+            self.running, self.paused = True, False
+            self.start_dt = self.last = now
+            self.elapsed = self.paused_s = self.gap_s = 0.0
+            self.stretch = self.longest = 0.0
+            self.pauses = 0
+            self.next_sample = SAMPLE_EVERY_S
+            self.ev = [(now_iso(now), "start", 0.0, None)]
+            self.sm = []
+            self.avg = self.store.avg_duration() or DEFAULT_AVG_S
+            self.bar.pack(after=self.clock, pady=(2, 0))
+            self._draw_bar()
+            self.start_btn.config(text="pause")
+            self.stop_btn.pack(side="left", padx=10)
+            self.refresh()
+            self._tick()
+        else:
+            self.paused = not self.paused
+            if self.paused:
+                self.pauses += 1
+                self.longest, self.stretch = max(self.longest, self.stretch), 0.0
+            self.ev.append((now_iso(), "pause" if self.paused else "resume", round(self.elapsed, 3), None))
+            self.clock.config(fg=DIM if self.paused else FG)
+            self.start_btn.config(text="resume" if self.paused else "pause")
+
+    def _tick(self):
+        if not self.running:
+            return
+        now = datetime.now()
+        dt, self.last = (now - self.last).total_seconds(), now
+        if dt > GAP_THRESHOLD_S:                       # PC slept or hibernated
+            self.gap_s += dt
+            self.ev.append((now_iso(now), "gap", round(self.elapsed, 3), round(dt, 1)))
+        elif self.paused:
+            self.paused_s += dt
+        else:
+            self.elapsed += dt
+            self.stretch += dt
+        if self.elapsed + self.paused_s >= self.next_sample:
+            self.next_sample += SAMPLE_EVERY_S
+            app, title = foreground_window()
+            self.sm.append((now_iso(now), "paused" if self.paused else "focus", round(self.elapsed, 1), app, title))
+        self._draw_bar()
+        if self.mode == "countdown":
+            left = self.planned - self.elapsed
+            self.clock.config(text=fmt(left + 0.999))
+            if left <= 0:
+                self._stop("countdown_done")
+                self.bell()
+                self.deiconify()
+                self.lift()
+                return
+        else:
+            self.clock.config(text=fmt(self.elapsed))
+        self.after(1000 - datetime.now().microsecond // 1000, self._tick)   # wake once per second
+
+    def _draw_bar(self):
+        """Pill progress bar: share of your average session, red -> amber -> green -> blue."""
+        c, k = self.bar, self.k
+        c.delete("all")
+        w, h = 240 * k, 6 * k
+        xa, xb, y = h / 2 + 1, w - h / 2 - 1, h / 2 + 1
+        f = self.elapsed / self.avg
+        c.create_line(xa, y, xb, y, width=h, capstyle="round", fill="#1E1E1E")
+        if f > 0:
+            c.create_line(xa, y, xa + (xb - xa) * min(f, 1.0) + 0.01, y, width=h, capstyle="round", fill=bar_color(f))
+        c.create_text(w / 2, h + 11 * k, text=f"{f * 100:.0f}% of your average  ·  {dur(self.avg)}",
+                      fill=DIM, font=self.f_small)
+
+    def _finish(self, reason):
+        """Save the running session. Pure data work, safe to call while the window is closing."""
+        if not self.running:
+            return None
+        self.running = False
+        now = datetime.now()
+        self.ev.append((now_iso(now), "stop", round(self.elapsed, 3), None))
+        status = "done" if self.elapsed >= MIN_SESSION_S else "short"
+        self.last_sid = self.store.save_session(dict(
+            start_ts=now_iso(self.start_dt), end_ts=now_iso(now),
+            duration_s=int(self.elapsed), paused_s=int(self.paused_s), gap_s=int(self.gap_s),
+            mode=self.mode, planned_s=self.planned if self.mode == "countdown" else None,
+            completed=int(reason == "countdown_done" or (self.mode == "timer" and reason == "manual")),
+            status=status, stop_reason=reason, pause_count=self.pauses,
+            longest_stretch_s=int(max(self.longest, self.stretch)), label=self.cur_tag,
+            tz_offset=now.astimezone().strftime("%z"), host=socket.gethostname(),
+            app_version=APP_VERSION), self.ev, self.sm)
+        self.ev = self.sm = None
+        return status
+
+    def _stop(self, reason):
+        status = self._finish(reason)
+        if status is None:
+            return
+        self.refresh()
+        self._refresh_stats()
+        if status == "done" and reason in ("manual", "countdown_done"):
+            self._start_post()
+
+    def _finish_quietly(self):
+        try:
+            self._finish("exit")
+        except Exception:
+            pass
+
+    def _on_shutdown(self):
+        try:
+            self._finish("shutdown")
+        except Exception:
+            pass
+
+    def _close(self):
+        if self.tag_pop is not None and self.tag_pop.winfo_exists():
+            self.tag_pop.destroy()
+        self._finish("window_closed")
+        self.destroy()
+
+    # ------------------------------------------------------------ after a session: rating + note
+    def _start_post(self):
+        self.post_visible = True
+        self.bottom.pack_forget()
+        for w in self.rate_links.values():
+            select(w, False)
+        self._note_placeholder()
+        self.post.pack(pady=(12, 0))
+        self._arm_post_timer()
+
+    def _arm_post_timer(self):
+        if self.post_job:
+            self.after_cancel(self.post_job)
+        self.post_job = self.after(POST_SESSION_S * 1000, self._end_post)
+
+    def _end_post(self):
+        if self.post_job:
+            self.after_cancel(self.post_job)
+            self.post_job = None
+        if not self.post_visible:
+            return
+        text = "" if self.note_empty else self.note.get().strip()
+        if text and self.last_sid:                     # never lose a typed note
+            self.store.update(self.last_sid, note=text)
+            self._refresh_stats()
+        self.post_visible = False
+        self.post.pack_forget()
+        self.bottom.pack(pady=(14, 0))
+        self.focus_set()
+        self.refresh()
+
+    def _rate(self, n):
+        if self.post_visible and self.last_sid:
+            self.store.update(self.last_sid, focus_rating=n)
+            for k, w in self.rate_links.items():
+                select(w, k == n)
+            self._refresh_stats()
+            if self.focus_get() is not self.note:
+                self._arm_post_timer()
+
+    def _note_placeholder(self):
+        self.note.delete(0, "end")
+        self.note.insert(0, NOTE_HINT)
+        self.note.config(fg=DIM)
+        self.note_empty = True
+
+    def _note_focus_in(self, _):
+        if self.post_job:                       # don't vanish while typing
+            self.after_cancel(self.post_job)
+            self.post_job = None
+        if self.note_empty:
+            self.note.delete(0, "end")
+            self.note.config(fg=FG)
+            self.note_empty = False
+
+    def _note_focus_out(self, _):
+        if not self.note.get().strip():
+            self._note_placeholder()
+        if self.post_visible:
+            self._arm_post_timer()
+
+    def _save_note(self):
+        self._end_post()
+        return "break"
+
+
+def main():
+    enable_dpi_awareness()
+    App().mainloop()

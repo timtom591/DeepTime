@@ -1,0 +1,11 @@
+﻿data/
+app/
+build_tmp/
+build/
+dist/
+exports/
+legacy/
+__pycache__/
+*.pyc
+*.spec
+.ipynb_checkpoints/
