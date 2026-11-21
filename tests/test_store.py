@@ -1,0 +1,140 @@
+import tempfile
+import unittest
+from datetime import datetime, timedelta
+from pathlib import Path
+
+import sqlite3
+
+from deepwork.store import Store
+from deepwork.util import parse_duration, bar_color, clean_tag, now_iso, split
+
+
+class StoreTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.s = Store(Path(self.tmp.name) / "t.db")
+
+    def tearDown(self):
+        self.s.close()
+        self.tmp.cleanup()
+
+    def timed(self, start, mins, label=None, pause=False):
+        """A timer session; with pause=True it has a 5-minute pause after 10 minutes."""
+        ev, end = [(now_iso(start), "start", 0.0, None)], start + timedelta(minutes=mins)
+        if pause:
+            ev += [(now_iso(start + timedelta(minutes=10)), "pause", 600.0, None),
+                   (now_iso(start + timedelta(minutes=15)), "resume", 600.0, None)]
+            end += timedelta(minutes=5)
+        ev.append((now_iso(end), "stop", mins * 60.0, None))
+        return self.s.save_session(dict(start_ts=now_iso(start), end_ts=now_iso(end), duration_s=mins * 60,
+                                        paused_s=300 if pause else 0, mode="timer", completed=1,
+                                        status="done", label=label), ev, [])
+
+    def focused(self):
+        return sum((b - a).total_seconds() for a, b, _ in self.s.intervals())
+
+    def test_intervals_exclude_pauses(self):
+        self.timed(datetime(2026, 11, 2, 9), 60, "A", pause=True)
+        self.assertAlmostEqual(self.focused(), 3600, delta=1)
+
+    def test_manual_add_edit_delete(self):
+        sid = self.s.add_manual(datetime(2026, 11, 3, 14), 5400, "MA221", 4, "problem set")
+        r = self.s.get_session(sid)
+        self.assertEqual((r["duration_s"], r["manual"], r["note"], r["label"]), (5400, 1, "problem set", "MA221"))
+        self.assertIn("MA221", self.s.tags())
+        self.assertAlmostEqual(self.focused(), 5400, delta=1)
+        self.s.edit_session(sid, "EC2A1", 5, "moved", start=datetime(2026, 11, 3, 15))
+        r = self.s.get_session(sid)
+        self.assertTrue(r["start_ts"].startswith("2026-11-03T15:00"))
+        self.assertEqual((r["duration_s"], r["label"], r["focus_rating"]), (5400, "EC2A1", 5))
+        self.s.edit_session(sid, "EC2A1", 5, "shorter", focus_s=1800)
+        self.assertEqual(self.s.get_session(sid)["duration_s"], 1800)
+        self.assertAlmostEqual(self.focused(), 1800, delta=1)
+        self.s.edit_session(sid, None, None, None)              # details only, times untouched
+        self.assertEqual(self.s.get_session(sid)["duration_s"], 1800)
+        self.s.delete_session(sid)
+        self.assertIsNone(self.s.get_session(sid))
+        self.assertEqual(self.s.c.execute("SELECT COUNT(*) FROM events").fetchone()[0], 0)
+
+    def test_edit_keeps_pauses_when_times_unchanged(self):
+        sid = self.timed(datetime(2026, 11, 4, 9), 60, "A", pause=True)
+        self.s.edit_session(sid, "B", 3, "note only")
+        self.assertEqual(self.s.get_session(sid)["pause_count"] or 0, 0)   # untouched column
+        self.assertEqual(self.s.c.execute("SELECT COUNT(*) FROM events WHERE session_id=?", (sid,)).fetchone()[0], 4)
+
+    def test_tags_rename_merge_remove(self):
+        self.timed(datetime(2026, 11, 5, 9), 30, "old")
+        self.timed(datetime(2026, 11, 5, 11), 30, "keep")
+        self.s.set_goal("old", "week", 3600)
+        self.s.rename_tag("old", "new")
+        self.assertEqual(set(self.s.stat_tags()), {"new", "keep"})
+        self.assertIn(("new", "week"), self.s.goals())
+        self.s.rename_tag("new", "keep")                        # merge
+        self.assertEqual(self.s.stat_tags(), ["keep"])
+        self.s.remove_tag("keep")
+        self.assertNotIn("keep", self.s.tags())
+        self.assertEqual(self.s.stat_tags(), ["keep"])          # history stays
+
+    def test_goals(self):
+        self.s.set_goal("", "day", 4 * 3600)
+        self.s.set_goal("MA221", "week", 6 * 3600)
+        self.assertEqual(self.s.goals(), {("", "day"): 14400, ("MA221", "week"): 21600})
+        self.s.set_goal("", "day", None)
+        self.assertNotIn(("", "day"), self.s.goals())
+
+    def test_settings_roundtrip(self):
+        self.s.set("current_tag", "EC2A1")
+        again = Store(self.s.path)
+        self.assertEqual(again.get("current_tag"), "EC2A1")
+        again.close()
+
+    def test_export(self):
+        self.timed(datetime(2026, 11, 6, 9), 45, "A")
+        out = self.s.export_csv(Path(self.tmp.name) / "export")
+        for t in ("sessions", "events", "samples", "tags", "goals"):
+            self.assertTrue((out / f"{t}.csv").exists(), t)
+        self.assertIn("duration_s", (out / "sessions.csv").read_text(encoding="utf-8-sig").splitlines()[0])
+
+    def test_old_schema_migrates(self):
+        p = Path(self.tmp.name) / "old.db"
+        c = sqlite3.connect(p)
+        c.execute("CREATE TABLE sessions (id INTEGER PRIMARY KEY AUTOINCREMENT, start_ts TEXT NOT NULL, "
+                  "end_ts TEXT NOT NULL, duration_s INTEGER NOT NULL, paused_s INTEGER NOT NULL DEFAULT 0, "
+                  "mode TEXT NOT NULL, planned_s INTEGER, completed INTEGER NOT NULL, label TEXT)")
+        c.execute("INSERT INTO sessions (start_ts, end_ts, duration_s, mode, completed, label) "
+                  "VALUES ('2026-11-01T09:00:00', '2026-11-01T10:00:00', 3600, 'timer', 1, 'legacy')")
+        c.commit()
+        c.close()
+        s = Store(p)
+        cols = {r[1] for r in s.c.execute("PRAGMA table_info(sessions)")}
+        self.assertTrue({"note", "manual", "edited_ts"} <= cols)
+        self.assertIn("legacy", s.tags())
+        s.close()
+
+
+class UtilTests(unittest.TestCase):
+    def test_parse_duration(self):
+        cases = [("90", "m", 5400), ("90m", "m", 5400), ("1h30", "m", 5400), ("1h 30m", "m", 5400),
+                 ("1.5h", "m", 5400), ("1:30", "m", 5400), ("4", "h", 14400), ("4h30", "h", 16200),
+                 ("90m", "h", 5400), ("", "h", None), ("1h05m", "m", 3900)]
+        for text, unit, want in cases:
+            self.assertEqual(parse_duration(text, unit), want, text)
+        with self.assertRaises(ValueError):
+            parse_duration("soon")
+
+    def test_bar_color_stops(self):
+        self.assertEqual(bar_color(0.1).lower(), "#e5484d")
+        self.assertEqual(bar_color(1.0).lower(), "#46c46e")
+        self.assertEqual(bar_color(3.0).lower(), "#4fa3ff")
+
+    def test_clean_tag(self):
+        self.assertEqual(clean_tag("  EC2A1   maths "), "EC2A1 maths")
+        self.assertIsNone(clean_tag("   "))
+
+    def test_split_across_midnight(self):
+        parts = split(datetime(2026, 11, 1, 23, 30), datetime(2026, 11, 2, 0, 30), "day")
+        self.assertEqual([round(s) for _, s in parts], [1800, 1800])
+
+
+if __name__ == "__main__":
+    unittest.main()

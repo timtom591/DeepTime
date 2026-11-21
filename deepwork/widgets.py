@@ -1,0 +1,132 @@
+"""Shared dark-theme widgets."""
+import tkinter as tk
+
+from .config import BG, FG, DIM, PANEL, BORDER, ACCENT, ACCENT2
+from .util import clean_tag
+
+
+def link(parent, text, cmd, font, fg=DIM, bg=BG, **kw):
+    """Clickable text that brightens on hover. Use select() to mark it as chosen."""
+    w = tk.Label(parent, text=text, bg=bg, fg=fg, font=font, cursor="hand2", **kw)
+    w.sel, w.base = False, fg
+    w.bind("<Button-1>", lambda e: cmd())
+    w.bind("<Enter>", lambda e: w.config(fg=FG))
+    w.bind("<Leave>", lambda e: w.config(fg=FG if w.sel else w.base))
+    return w
+
+
+def select(w, on):
+    w.sel = on
+    w.config(fg=FG if on else w.base)
+
+
+def entry(parent, font, text="", width=22, bg=BG):
+    e = tk.Entry(parent, bg=bg, fg=FG, insertbackground=FG, bd=0, font=font, width=width,
+                 highlightthickness=1, highlightbackground=BORDER, highlightcolor=ACCENT)
+    if text:
+        e.insert(0, text)
+    return e
+
+
+class TagMenu(tk.Toplevel):
+    """Dropdown of saved tags; calls on_pick(name or None). With editable=True each tag gets
+    rename and remove buttons, and on_changed(old, new_or_None) fires after either."""
+
+    def __init__(self, master, store, f_ui, f_small, current, on_pick,
+                 anchor=None, editable=False, on_changed=None):
+        super().__init__(master)
+        self.store, self.f_ui, self.f_small = store, f_ui, f_small
+        self.current, self.on_pick, self.anchor = current, on_pick, anchor
+        self.editable, self.on_changed = editable, on_changed
+        self.placed = False
+        self.overrideredirect(True)
+        self.attributes("-topmost", True)
+        self.configure(bg=PANEL, highlightthickness=1, highlightbackground=BORDER)
+        self.bind("<FocusOut>", lambda e: master.after(150, self._maybe_close))
+        self.bind("<Escape>", lambda e: self.destroy())
+        self.fill()
+
+    def _maybe_close(self):
+        if not self.winfo_exists():
+            return
+        try:
+            f = self.focus_get()
+        except Exception:
+            f = None
+        if f is None or not str(f).startswith(str(self)):
+            self.destroy()
+
+    def _pick(self, name):
+        if name:
+            self.store.add_tag(name)
+        cb = self.on_pick
+        self.destroy()
+        cb(name)
+
+    def _rename(self, old, new):
+        new = clean_tag(new)
+        if new and new != old:
+            self.store.rename_tag(old, new)
+            if self.current == old:
+                self.current = new
+            if self.on_changed:
+                self.on_changed(old, new)
+        self.fill()
+
+    def _remove(self, name):
+        self.store.remove_tag(name)
+        if self.current == name:
+            self.current = None
+        if self.on_changed:
+            self.on_changed(name, None)
+        self.fill()
+
+    def fill(self, editing=None):
+        for w in self.winfo_children():
+            w.destroy()
+
+        def row(pady=1):
+            f = tk.Frame(self, bg=PANEL)
+            f.pack(fill="x", padx=10, pady=pady)
+            return f
+
+        link(row((8, 1)), "no tag", lambda: self._pick(None), self.f_ui,
+             FG if self.current is None else DIM, PANEL, anchor="w").pack(side="left", fill="x", expand=True)
+        names = self.store.tags()
+        if self.current and self.current not in names:
+            names = [self.current] + names
+        target = None
+        for name in names:
+            r = row()
+            if name == editing:
+                ed = entry(r, self.f_ui, name)
+                ed.pack(side="left", fill="x", expand=True, ipady=2)
+                ed.bind("<Return>", lambda ev, o=name, ed=ed: self._rename(o, ed.get()))
+                ed.bind("<Escape>", lambda ev: (self.fill(), "break")[1])
+                ed.select_range(0, "end")
+                target = ed
+                continue
+            link(r, "#  " + name, lambda n=name: self._pick(n), self.f_ui,
+                 ACCENT2 if name == self.current else FG, PANEL, anchor="w").pack(side="left", fill="x", expand=True)
+            if self.editable:
+                link(r, "×", lambda n=name: self._remove(n), self.f_ui, DIM, PANEL).pack(side="right", padx=(6, 0))
+                link(r, "✎", lambda n=name: self.fill(editing=n), self.f_ui, DIM, PANEL).pack(side="right", padx=6)
+        tk.Label(self, text="new tag  ·  type and press Enter", bg=PANEL, fg=DIM, font=self.f_small,
+                 anchor="w").pack(fill="x", padx=10, pady=(10, 2))
+        self.new_entry = e = entry(row((0, 10)), self.f_ui)
+        e.pack(fill="x", ipady=3)
+        e.bind("<Return>", lambda ev: self._pick(clean_tag(e.get())) if clean_tag(e.get()) else None)
+
+        self.update_idletasks()
+        if not self.placed:
+            if self.anchor is not None:
+                a = self.anchor
+                x = a.winfo_rootx() + a.winfo_width() // 2 - self.winfo_reqwidth() // 2
+                y = a.winfo_rooty() + a.winfo_height() + 4
+            else:
+                px, py = self.winfo_pointerxy()
+                x, y = px - 10, py + 14
+            self.geometry(f"+{x}+{y}")
+            self.placed = True
+        self.lift()
+        (target or e).focus_force()

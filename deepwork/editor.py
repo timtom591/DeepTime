@@ -1,0 +1,203 @@
+"""Dialogs: add / edit / delete a session, and set goals."""
+import tkinter as tk
+from datetime import datetime, timedelta
+
+from .config import BG, FG, DIM, ACCENT2, RED
+from .util import dur, parse_duration
+from .widgets import link, select, entry, TagMenu
+
+
+class _Dialog(tk.Toplevel):
+    def __init__(self, master, app, title):
+        super().__init__(master)
+        self.app = app
+        self.title(title)
+        self.configure(bg=BG, padx=int(28 * app.k), pady=int(20 * app.k))
+        self.resizable(False, False)
+        self.transient(master)
+        self.f_ui, self.f_small, self.f_head = app.f_ui, app.f_small, (app.ui, 13)
+        self.bind("<Escape>", lambda e: self.destroy())
+        tk.Label(self, text=title, bg=BG, fg=FG, font=self.f_head, anchor="w").pack(fill="x", pady=(0, 6))
+
+    def caption(self, text, parent=None, pady=(10, 2)):
+        tk.Label(parent or self, text=text, bg=BG, fg=DIM, font=self.f_small, anchor="w").pack(fill="x", pady=pady)
+
+    def footer(self, buttons):
+        self.err = tk.Label(self, text="", bg=BG, fg=RED, font=self.f_small, anchor="w", wraplength=int(340 * self.app.k))
+        self.err.pack(fill="x", pady=(10, 0))
+        row = tk.Frame(self, bg=BG)
+        row.pack(fill="x", pady=(8, 0))
+        out = {}
+        for text, cmd, colour, side in buttons:
+            w = link(row, text, cmd, self.f_ui, colour)
+            w.pack(side=side, padx=(0, 16) if side == "left" else (16, 0))
+            out[text] = w
+        return out
+
+    def error(self, msg):
+        self.err.config(text=msg)
+
+
+class SessionDialog(_Dialog):
+    """Add a session by hand, or edit / delete an existing one."""
+
+    def __init__(self, master, store, app, sid=None, on_saved=None):
+        super().__init__(master, app, "Edit session" if sid else "Add session")
+        self.store, self.sid, self.on_saved = store, sid, on_saved
+        s = store.get_session(sid) if sid else None
+        start = (datetime.fromisoformat(s["start_ts"]) if s else
+                 datetime.now().replace(second=0, microsecond=0) - timedelta(hours=1))
+        self.orig = dict(date=f"{start:%Y-%m-%d}", time=f"{start:%H:%M}",
+                         focus=dur(s["duration_s"]).replace(" ", "") if s else "")
+        self.tag = s["label"] if s else app.cur_tag
+        self.rating = s["focus_rating"] if s else None
+        self.menu = None
+        if s and (s.get("pause_count") or 0) > 0:
+            self.caption("Changing the start or focus time replaces this session's pause history.", pady=(0, 4))
+
+        r = tk.Frame(self, bg=BG)
+        r.pack(fill="x")
+        for text, attr, val, width in (("date  (YYYY-MM-DD)", "e_date", self.orig["date"], 12),
+                                       ("start  (HH:MM)", "e_time", self.orig["time"], 7),
+                                       ("focus time  (e.g. 90m, 1h30)", "e_focus", self.orig["focus"], 10)):
+            col = tk.Frame(r, bg=BG)
+            col.pack(side="left", padx=(0, 14))
+            self.caption(text, col)
+            e = entry(col, self.f_ui, val, width)
+            e.pack(anchor="w", ipady=3)
+            setattr(self, attr, e)
+
+        self.caption("tag")
+        self.tag_lbl = link(self, "", self._tag_menu, self.f_ui, FG, anchor="w")
+        self.tag_lbl.pack(anchor="w")
+        self._show_tag()
+
+        self.caption("focus rating")
+        rr = tk.Frame(self, bg=BG)
+        rr.pack(anchor="w")
+        self.rate_links = {}
+        for n in (None, 1, 2, 3, 4, 5):
+            w = link(rr, "none" if n is None else str(n), lambda n=n: self._set_rating(n), self.f_ui)
+            w.pack(side="left", padx=(0, 12))
+            self.rate_links[n] = w
+        self._set_rating(self.rating)
+
+        self.caption("note")
+        self.e_note = entry(self, self.f_ui, (s or {}).get("note") or "", 44)
+        self.e_note.pack(fill="x", ipady=3)
+
+        buttons = [("save", self.save, ACCENT2, "left"), ("cancel", self.destroy, DIM, "left")]
+        if sid:
+            buttons.append(("delete", self.delete, RED, "right"))
+        self.btns = footer = self.footer(buttons)
+        self.confirm = False
+        self.bind("<Return>", lambda e: self.save())
+        self.e_focus.focus_set() if not sid else None
+        self.grab_set()
+
+    def _show_tag(self):
+        self.tag_lbl.config(text=("#  " + self.tag) if self.tag else "+  add tag")
+        self.tag_lbl.base = FG if self.tag else DIM
+        self.tag_lbl.config(fg=self.tag_lbl.base)
+
+    def _tag_menu(self):
+        if self.menu is not None and self.menu.winfo_exists():
+            self.menu.destroy()
+            return
+        self.grab_release()
+        self.menu = TagMenu(self, self.store, self.f_ui, self.f_small, self.tag, self._set_tag, anchor=self.tag_lbl)
+
+    def _set_tag(self, name):
+        self.tag = name
+        self._show_tag()
+        self.grab_set()
+
+    def _set_rating(self, n):
+        self.rating = n
+        for k, w in self.rate_links.items():
+            select(w, k == n)
+
+    def save(self):
+        if self.menu is not None and self.menu.winfo_exists():
+            return
+        d, t, f = self.e_date.get().strip(), self.e_time.get().strip(), self.e_focus.get().strip()
+        try:
+            start = datetime.strptime(f"{d} {t}", "%Y-%m-%d %H:%M")
+        except ValueError:
+            return self.error("Date must look like 2026-11-21 and start like 14:30.")
+        try:
+            focus = parse_duration(f, "m")
+        except ValueError:
+            focus = None
+        if not focus or not 60 <= focus <= 16 * 3600:
+            return self.error("Focus time must be between 1 minute and 16 hours, e.g. 90m or 1h30.")
+        if start + timedelta(seconds=focus) > datetime.now() + timedelta(minutes=1):
+            return self.error("That session would end in the future.")
+        note = self.e_note.get().strip() or None
+        if self.sid:
+            same_start = d == self.orig["date"] and t == self.orig["time"]
+            same_focus = f.replace(" ", "") == self.orig["focus"]
+            self.store.edit_session(self.sid, self.tag, self.rating, note,
+                                    start=None if same_start else start,
+                                    focus_s=None if same_focus else focus)
+        else:
+            self.store.add_manual(start, focus, self.tag, self.rating, note)
+        self._done()
+
+    def delete(self):
+        if not self.confirm:
+            self.confirm = True
+            self.btns["delete"].config(text="click again to delete")
+            return
+        self.store.delete_session(self.sid)
+        self._done()
+
+    def _done(self):
+        cb = self.on_saved
+        self.destroy()
+        if cb:
+            cb()
+
+
+class GoalsDialog(_Dialog):
+    """Daily and weekly goals, overall and per tag."""
+
+    def __init__(self, master, store, app, on_saved=None):
+        super().__init__(master, app, "Goals")
+        self.store, self.on_saved = store, on_saved
+        g = store.goals()
+        self.caption("Hours, e.g. 4, 4.5, 4h30 or 90m. Leave blank for no goal.", pady=(0, 6))
+        self.fields = {}
+
+        def field(text, key):
+            f = tk.Frame(self, bg=BG)
+            f.pack(fill="x", pady=3)
+            tk.Label(f, text=text, bg=BG, fg=FG, font=self.f_ui, width=22, anchor="w").pack(side="left")
+            e = entry(f, self.f_ui, dur(g[key]).replace(" ", "") if key in g else "", 10)
+            e.pack(side="left", ipady=3)
+            self.fields[key] = e
+
+        field("Daily goal", ("", "day"))
+        field("Weekly goal", ("", "week"))
+        tags = store.tags()
+        if tags:
+            self.caption("weekly goal per tag", pady=(14, 2))
+            for t in tags:
+                field("#" + t, (t, "week"))
+        self.footer([("save", self.save, ACCENT2, "left"), ("cancel", self.destroy, DIM, "left")])
+        self.bind("<Return>", lambda e: self.save())
+        self.grab_set()
+
+    def save(self):
+        vals = {}
+        for key, e in self.fields.items():
+            try:
+                vals[key] = parse_duration(e.get(), "h")
+            except ValueError:
+                return self.error(f"Couldn't read '{e.get()}'. Use something like 4, 4h30 or 90m.")
+        for (tag, period), v in vals.items():
+            self.store.set_goal(tag, period, v)
+        cb = self.on_saved
+        self.destroy()
+        if cb:
+            cb()

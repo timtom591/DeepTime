@@ -1,0 +1,299 @@
+"""All database access. The UI never touches SQL directly."""
+import csv
+import socket
+import sqlite3
+from datetime import datetime, date, timedelta
+from pathlib import Path
+
+from .config import APP_VERSION, DB_PATH, BACKUPS_KEPT, MIN_SESSION_S
+from .util import now_iso
+
+SCHEMA_VERSION = 5
+DONE = "status IN ('done','recovered')"   # sessions that count towards stats
+
+SESSION_COLS = {
+    "start_ts": "TEXT", "end_ts": "TEXT",
+    "duration_s": "INTEGER",              # focused seconds (pauses and sleep excluded)
+    "paused_s": "INTEGER", "gap_s": "INTEGER",
+    "input_active_s": "INTEGER",          # legacy, no longer recorded
+    "mode": "TEXT",                       # timer | countdown | manual
+    "planned_s": "INTEGER", "completed": "INTEGER",
+    "status": "TEXT",                     # done | short | recovered
+    "stop_reason": "TEXT",                # manual | countdown_done | window_closed | shutdown | added
+    "pause_count": "INTEGER", "longest_stretch_s": "INTEGER",
+    "focus_rating": "INTEGER", "label": "TEXT",
+    "note": "TEXT",                       # one-line "what did I get done"
+    "manual": "INTEGER",                  # 1 if added by hand
+    "edited_ts": "TEXT",                  # last manual edit
+    "tz_offset": "TEXT", "host": "TEXT", "app_version": "TEXT",
+}
+
+
+class Store:
+    def __init__(self, path=None):
+        self.path = Path(path or DB_PATH)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.c = sqlite3.connect(self.path)
+        self.c.execute("PRAGMA journal_mode=DELETE")   # one file, nothing pending in side files
+        self._migrate()
+        self._daily_backup()
+
+    # ------------------------------------------------------------ schema
+    def _migrate(self):
+        c = self.c
+        c.execute("CREATE TABLE IF NOT EXISTS sessions (id INTEGER PRIMARY KEY AUTOINCREMENT)")
+        have = {r[1] for r in c.execute("PRAGMA table_info(sessions)")}
+        for col, typ in SESSION_COLS.items():
+            if col not in have:
+                c.execute(f"ALTER TABLE sessions ADD COLUMN {col} {typ}")
+        c.executescript("""
+            CREATE TABLE IF NOT EXISTS events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_id INTEGER NOT NULL REFERENCES sessions(id),
+                ts TEXT NOT NULL, kind TEXT NOT NULL, elapsed_s REAL, value REAL);
+            CREATE TABLE IF NOT EXISTS samples (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_id INTEGER NOT NULL REFERENCES sessions(id),
+                ts TEXT NOT NULL, state TEXT NOT NULL, elapsed_s REAL,
+                idle_s REAL, app TEXT, title TEXT);
+            CREATE TABLE IF NOT EXISTS tags (
+                name TEXT PRIMARY KEY, created_ts TEXT, archived INTEGER NOT NULL DEFAULT 0);
+            CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
+            CREATE TABLE IF NOT EXISTS goals (
+                tag TEXT NOT NULL DEFAULT '',     -- '' = overall
+                period TEXT NOT NULL,             -- day | week
+                target_s INTEGER NOT NULL,
+                PRIMARY KEY (tag, period));
+            CREATE INDEX IF NOT EXISTS idx_s_start ON sessions(start_ts);
+            CREATE INDEX IF NOT EXISTS idx_e_sess  ON events(session_id);
+            CREATE INDEX IF NOT EXISTS idx_sm_sess ON samples(session_id);
+
+            DROP VIEW IF EXISTS v_sessions;
+            CREATE VIEW v_sessions AS
+            SELECT *, date(start_ts) AS day,
+                   CAST(strftime('%w', start_ts) AS INT) AS weekday,
+                   CAST(strftime('%H', start_ts) AS INT) AS start_hour,
+                   strftime('%Y-%W', start_ts) AS year_week,
+                   duration_s / 60.0 AS minutes
+            FROM sessions;
+
+            DROP VIEW IF EXISTS v_focus_intervals;
+            CREATE VIEW v_focus_intervals AS
+            SELECT session_id, ts AS from_ts, nxt AS to_ts,
+                   (julianday(nxt) - julianday(ts)) * 86400 AS seconds
+            FROM (SELECT session_id, kind, ts,
+                         LEAD(ts) OVER (PARTITION BY session_id ORDER BY id) AS nxt FROM events)
+            WHERE kind IN ('start', 'resume') AND nxt IS NOT NULL;
+
+            DROP VIEW IF EXISTS v_hourly;
+            CREATE VIEW v_hourly AS
+            SELECT date(ts) AS day, CAST(strftime('%H', ts) AS INT) AS hour,
+                   COUNT(*) * 30 / 60.0 AS focus_minutes_approx
+            FROM samples WHERE state = 'focus' GROUP BY 1, 2;
+        """)
+        c.execute("UPDATE sessions SET status = 'short' WHERE status = 'running'")   # legacy rows
+        c.execute("INSERT OR IGNORE INTO tags (name, created_ts) SELECT label, MIN(start_ts) "
+                  "FROM sessions WHERE label IS NOT NULL GROUP BY label")
+        c.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+        c.commit()
+
+    def _daily_backup(self):
+        """One snapshot per day in backups/ next to the database, keeping the last BACKUPS_KEPT."""
+        try:
+            bdir = self.path.parent / "backups"
+            bdir.mkdir(exist_ok=True)
+            dest = bdir / f"deepwork-{date.today().isoformat()}.db"
+            if not dest.exists():
+                b = sqlite3.connect(dest)        # (a with-block would commit but not close it)
+                try:
+                    self.c.backup(b)
+                finally:
+                    b.close()
+            for old in sorted(bdir.glob("deepwork-*.db"))[:-BACKUPS_KEPT]:
+                old.unlink()
+        except Exception:
+            pass
+
+    def close(self):
+        self.c.close()
+
+    # ------------------------------------------------------------ sessions
+    def save_session(self, row, events, samples):
+        """Write a finished session, its events and samples in one transaction."""
+        with self.c:
+            cur = self.c.execute(f"INSERT INTO sessions ({', '.join(row)}) "
+                                 f"VALUES ({', '.join('?' * len(row))})", tuple(row.values()))
+            sid = cur.lastrowid
+            self.c.executemany("INSERT INTO events (session_id, ts, kind, elapsed_s, value) "
+                               "VALUES (?,?,?,?,?)", [(sid, *e) for e in events])
+            self.c.executemany("INSERT INTO samples (session_id, ts, state, elapsed_s, app, title) "
+                               "VALUES (?,?,?,?,?,?)", [(sid, *s) for s in samples])
+        return sid
+
+    def update(self, sid, **cols):
+        with self.c:
+            self.c.execute(f"UPDATE sessions SET {', '.join(k + '=?' for k in cols)} WHERE id=?",
+                           (*cols.values(), sid))
+
+    def get_session(self, sid):
+        cur = self.c.execute("SELECT * FROM sessions WHERE id = ?", (sid,))
+        r = cur.fetchone()
+        return dict(zip([d[0] for d in cur.description], r)) if r else None
+
+    def add_manual(self, start, focus_s, label=None, rating=None, note=None):
+        """A session entered by hand, e.g. when you forgot to start the timer."""
+        focus_s = int(focus_s)
+        end = start + timedelta(seconds=focus_s)
+        row = dict(start_ts=now_iso(start), end_ts=now_iso(end), duration_s=focus_s, paused_s=0, gap_s=0,
+                   mode="manual", planned_s=None, completed=1, status="done", stop_reason="added",
+                   pause_count=0, longest_stretch_s=focus_s, focus_rating=rating, label=label, note=note,
+                   manual=1, tz_offset=datetime.now().astimezone().strftime("%z"),
+                   host=socket.gethostname(), app_version=APP_VERSION)
+        sid = self.save_session(row, [(now_iso(start), "start", 0.0, None),
+                                      (now_iso(end), "stop", float(focus_s), None)], [])
+        if label:
+            self.add_tag(label)
+        return sid
+
+    def edit_session(self, sid, label, rating, note, start=None, focus_s=None):
+        """Change a session. Passing start and/or focus_s rewrites its timeline as one
+        continuous block (any pause history is replaced); otherwise only the details change."""
+        cols = dict(label=label, focus_rating=rating, note=note, edited_ts=now_iso())
+        with self.c:
+            if start is not None or focus_s is not None:
+                old = self.get_session(sid)
+                start = start or datetime.fromisoformat(old["start_ts"])
+                focus_s = int(focus_s if focus_s is not None else old["duration_s"])
+                end = start + timedelta(seconds=focus_s)
+                cols.update(start_ts=now_iso(start), end_ts=now_iso(end), duration_s=focus_s,
+                            paused_s=0, gap_s=0, pause_count=0, longest_stretch_s=focus_s,
+                            status="done" if focus_s >= MIN_SESSION_S else "short")
+                self.c.execute("DELETE FROM events WHERE session_id = ?", (sid,))
+                self.c.executemany("INSERT INTO events (session_id, ts, kind, elapsed_s, value) "
+                                   "VALUES (?,?,?,?,?)",
+                                   [(sid, now_iso(start), "start", 0.0, None),
+                                    (sid, now_iso(end), "stop", float(focus_s), None)])
+            self.c.execute(f"UPDATE sessions SET {', '.join(k + '=?' for k in cols)} WHERE id=?",
+                           (*cols.values(), sid))
+        if label:
+            self.add_tag(label)
+
+    def delete_session(self, sid):
+        with self.c:
+            self.c.execute("DELETE FROM samples WHERE session_id = ?", (sid,))
+            self.c.execute("DELETE FROM events WHERE session_id = ?", (sid,))
+            self.c.execute("DELETE FROM sessions WHERE id = ?", (sid,))
+
+    def total(self, since=None, tag=None):
+        q, args = f"SELECT COALESCE(SUM(duration_s), 0) FROM sessions WHERE {DONE}", []
+        if since:
+            q += " AND start_ts >= ?"
+            args.append(since)
+        if tag:
+            q += " AND label = ?"
+            args.append(tag)
+        return self.c.execute(q, args).fetchone()[0]
+
+    def avg_duration(self):
+        return self.c.execute(f"SELECT AVG(duration_s) FROM sessions WHERE {DONE}").fetchone()[0]
+
+    def sessions(self):
+        """(start dt, focus s, tag, rating, id, pauses, note) for every counted session, oldest first."""
+        rows = self.c.execute(
+            "SELECT start_ts, duration_s, label, focus_rating, id, COALESCE(pause_count, 0), note "
+            f"FROM sessions WHERE {DONE} ORDER BY start_ts").fetchall()
+        return [(datetime.fromisoformat(r[0]), r[1] or 0, *r[2:]) for r in rows]
+
+    def recent(self, n=5, tag=None):
+        q = ("SELECT id, start_ts, end_ts, duration_s, label, focus_rating, COALESCE(pause_count, 0), "
+             f"note, COALESCE(manual, 0) FROM sessions WHERE {DONE}" + (" AND label = ?" if tag else "") +
+             " ORDER BY start_ts DESC LIMIT ?")
+        return self.c.execute(q, (tag, n) if tag else (n,)).fetchall()
+
+    def intervals(self):
+        """Focused (start, end, tag) spans, rebuilt from start/pause/resume/stop/gap events."""
+        rows = self.c.execute(
+            "SELECT e.session_id, e.ts, e.kind, e.value, s.label FROM events e "
+            f"JOIN sessions s ON s.id = e.session_id WHERE s.{DONE} ORDER BY e.session_id, e.id").fetchall()
+        out, cur_sid, open_ts = [], None, None
+        for sid, ts, kind, value, label in rows:
+            t = datetime.fromisoformat(ts)
+            if sid != cur_sid:
+                cur_sid, open_ts = sid, None
+            if kind in ("start", "resume"):
+                open_ts = t
+            elif kind == "gap" and open_ts:
+                end = t - timedelta(seconds=value or 0)
+                if end > open_ts:
+                    out.append((open_ts, end, label))
+                open_ts = t
+            elif kind in ("pause", "stop") and open_ts:
+                out.append((open_ts, t, label))
+                open_ts = None
+        return out
+
+    # ------------------------------------------------------------ tags
+    def tags(self):
+        """Active tags, most recently used first."""
+        return [r[0] for r in self.c.execute(
+            "SELECT t.name FROM tags t LEFT JOIN sessions s ON s.label = t.name WHERE t.archived = 0 "
+            "GROUP BY t.name ORDER BY MAX(s.start_ts) IS NULL, MAX(s.start_ts) DESC, t.created_ts DESC")]
+
+    def stat_tags(self):
+        """Every tag with counted sessions (including removed ones), biggest first."""
+        return [r[0] for r in self.c.execute(
+            f"SELECT label FROM sessions WHERE label IS NOT NULL AND {DONE} "
+            "GROUP BY label ORDER BY SUM(duration_s) DESC")]
+
+    def add_tag(self, name):
+        with self.c:
+            self.c.execute("INSERT INTO tags (name, created_ts) VALUES (?, ?) "
+                           "ON CONFLICT(name) DO UPDATE SET archived = 0", (name, now_iso()))
+
+    def rename_tag(self, old, new):
+        """Rename everywhere, including past sessions and goals. Renaming onto an existing tag merges."""
+        with self.c:
+            self.c.execute("UPDATE sessions SET label = ? WHERE label = ?", (new, old))
+            self.c.execute("UPDATE OR REPLACE goals SET tag = ? WHERE tag = ?", (new, old))
+            self.c.execute("INSERT INTO tags (name, created_ts) VALUES (?, ?) "
+                           "ON CONFLICT(name) DO UPDATE SET archived = 0", (new, now_iso()))
+            self.c.execute("DELETE FROM tags WHERE name = ?", (old,))
+
+    def remove_tag(self, name):
+        """Hide from the pickers; past sessions keep the tag for stats."""
+        with self.c:
+            self.c.execute("UPDATE tags SET archived = 1 WHERE name = ?", (name,))
+
+    # ------------------------------------------------------------ settings & goals
+    def get(self, key, default=None):
+        r = self.c.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+        return r[0] if r else default
+
+    def set(self, key, value):
+        with self.c:
+            self.c.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (key, value))
+
+    def goals(self):
+        """{(tag, period): target seconds}; tag '' is the overall goal, period 'day' or 'week'."""
+        return {(t, p): s for t, p, s in self.c.execute("SELECT tag, period, target_s FROM goals")}
+
+    def set_goal(self, tag, period, target_s):
+        with self.c:
+            if target_s:
+                self.c.execute("INSERT OR REPLACE INTO goals (tag, period, target_s) VALUES (?, ?, ?)",
+                               (tag or "", period, int(target_s)))
+            else:
+                self.c.execute("DELETE FROM goals WHERE tag = ? AND period = ?", (tag or "", period))
+
+    # ------------------------------------------------------------ export
+    def export_csv(self, folder):
+        """Every table as a CSV (Excel-friendly UTF-8) in folder."""
+        folder = Path(folder)
+        folder.mkdir(parents=True, exist_ok=True)
+        for table in ("sessions", "events", "samples", "tags", "goals"):
+            cur = self.c.execute(f"SELECT * FROM {table}")
+            with open(folder / f"{table}.csv", "w", newline="", encoding="utf-8-sig") as f:
+                w = csv.writer(f)
+                w.writerow([d[0] for d in cur.description])
+                w.writerows(cur)
+        return folder
