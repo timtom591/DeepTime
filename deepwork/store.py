@@ -5,10 +5,10 @@ import sqlite3
 from datetime import datetime, date, timedelta
 from pathlib import Path
 
-from .config import APP_VERSION, DB_PATH, BACKUPS_KEPT, MIN_SESSION_S
+from .config import APP_VERSION, DB_PATH, BACKUPS_KEPT, MIN_SESSION_S, TAG_COLORS
 from .util import now_iso
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 DONE = "status IN ('done','recovered')"   # sessions that count towards stats
 
 SESSION_COLS = {
@@ -86,16 +86,24 @@ class Store:
             WHERE kind IN ('start', 'resume') AND nxt IS NOT NULL;
 
             DROP VIEW IF EXISTS v_hourly;
-            CREATE VIEW v_hourly AS
-            SELECT date(ts) AS day, CAST(strftime('%H', ts) AS INT) AS hour,
-                   COUNT(*) * 30 / 60.0 AS focus_minutes_approx
-            FROM samples WHERE state = 'focus' GROUP BY 1, 2;
+            CREATE TABLE IF NOT EXISTS deadlines (
+                tag TEXT PRIMARY KEY,
+                target_s INTEGER NOT NULL,        -- total focus wanted
+                due TEXT NOT NULL,                -- YYYY-MM-DD, inclusive
+                since TEXT NOT NULL);             -- YYYY-MM-DD, sessions counted from here
         """)
+        if "color" not in {r[1] for r in c.execute("PRAGMA table_info(tags)")}:
+            c.execute("ALTER TABLE tags ADD COLUMN color TEXT")
+        if c.execute("PRAGMA user_version").fetchone()[0] < 6:
+            c.execute("DELETE FROM samples")   # foreground-window logging was removed in v6: erase it
+            c.commit()
+            c.execute("VACUUM")                # and make sure it is gone from the file itself
         c.execute("UPDATE sessions SET status = 'short' WHERE status = 'running'")   # legacy rows
         c.execute("INSERT OR IGNORE INTO tags (name, created_ts) SELECT label, MIN(start_ts) "
                   "FROM sessions WHERE label IS NOT NULL GROUP BY label")
         c.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         c.commit()
+        self._assign_colors()
 
     def _daily_backup(self):
         """One snapshot per day in backups/ next to the database, keeping the last BACKUPS_KEPT."""
@@ -249,14 +257,17 @@ class Store:
         with self.c:
             self.c.execute("INSERT INTO tags (name, created_ts) VALUES (?, ?) "
                            "ON CONFLICT(name) DO UPDATE SET archived = 0", (name, now_iso()))
+        self._assign_colors()
 
     def rename_tag(self, old, new):
         """Rename everywhere, including past sessions and goals. Renaming onto an existing tag merges."""
         with self.c:
             self.c.execute("UPDATE sessions SET label = ? WHERE label = ?", (new, old))
             self.c.execute("UPDATE OR REPLACE goals SET tag = ? WHERE tag = ?", (new, old))
-            self.c.execute("INSERT INTO tags (name, created_ts) VALUES (?, ?) "
-                           "ON CONFLICT(name) DO UPDATE SET archived = 0", (new, now_iso()))
+            self.c.execute("UPDATE OR REPLACE deadlines SET tag = ? WHERE tag = ?", (new, old))
+            colour = (self.c.execute("SELECT color FROM tags WHERE name = ?", (old,)).fetchone() or [None])[0]
+            self.c.execute("INSERT INTO tags (name, created_ts, color) VALUES (?, ?, ?) "
+                           "ON CONFLICT(name) DO UPDATE SET archived = 0", (new, now_iso(), colour))
             self.c.execute("DELETE FROM tags WHERE name = ?", (old,))
 
     def remove_tag(self, name):
@@ -285,12 +296,45 @@ class Store:
             else:
                 self.c.execute("DELETE FROM goals WHERE tag = ? AND period = ?", (tag or "", period))
 
+    # ------------------------------------------------------------ tag colours & deadlines
+    def _assign_colors(self):
+        """Give every tag without a colour the next unused one from TAG_COLORS."""
+        used = [r[0] for r in self.c.execute("SELECT color FROM tags WHERE color IS NOT NULL")]
+        todo = self.c.execute("SELECT name FROM tags WHERE color IS NULL ORDER BY created_ts").fetchall()
+        for (name,) in todo:
+            colour = next((x for x in TAG_COLORS if x not in used), TAG_COLORS[len(used) % len(TAG_COLORS)])
+            used.append(colour)
+            self.c.execute("UPDATE tags SET color = ? WHERE name = ?", (colour, name))
+        if todo:
+            self.c.commit()
+
+    def tag_colors(self):
+        return {n: col for n, col in self.c.execute("SELECT name, color FROM tags")}
+
+    def set_tag_color(self, name, colour):
+        with self.c:
+            self.c.execute("UPDATE tags SET color = ? WHERE name = ?", (colour, name))
+
+    def deadlines(self):
+        """{tag: (target seconds, due date, counting-from date)}."""
+        return {t: (s, date.fromisoformat(d), date.fromisoformat(f))
+                for t, s, d, f in self.c.execute("SELECT tag, target_s, due, since FROM deadlines")}
+
+    def set_deadline(self, tag, target_s=None, due=None, since=None):
+        """'target_s of focus on tag between since and due'. No target clears it."""
+        with self.c:
+            if target_s:
+                self.c.execute("INSERT OR REPLACE INTO deadlines (tag, target_s, due, since) VALUES (?, ?, ?, ?)",
+                               (tag, int(target_s), due.isoformat(), since.isoformat()))
+            else:
+                self.c.execute("DELETE FROM deadlines WHERE tag = ?", (tag,))
+
     # ------------------------------------------------------------ export
     def export_csv(self, folder):
         """Every table as a CSV (Excel-friendly UTF-8) in folder."""
         folder = Path(folder)
         folder.mkdir(parents=True, exist_ok=True)
-        for table in ("sessions", "events", "samples", "tags", "goals"):
+        for table in ("sessions", "events", "tags", "goals", "deadlines"):
             cur = self.c.execute(f"SELECT * FROM {table}")
             with open(folder / f"{table}.csv", "w", newline="", encoding="utf-8-sig") as f:
                 w = csv.writer(f)

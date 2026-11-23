@@ -1,6 +1,6 @@
 """Dialogs: add / edit / delete a session, and set goals."""
 import tkinter as tk
-from datetime import datetime, timedelta
+from datetime import datetime, date, timedelta
 
 from .config import BG, FG, DIM, ACCENT2, RED
 from .util import dur, parse_duration
@@ -160,43 +160,82 @@ class SessionDialog(_Dialog):
 
 
 class GoalsDialog(_Dialog):
-    """Daily and weekly goals, overall and per tag."""
+    """Daily and weekly goals, plus per-tag weekly goals and deadline targets."""
 
     def __init__(self, master, store, app, on_saved=None):
         super().__init__(master, app, "Goals")
         self.store, self.on_saved = store, on_saved
-        g = store.goals()
-        self.caption("Hours, e.g. 4, 4.5, 4h30 or 90m. Leave blank for no goal.", pady=(0, 6))
+        g, dls, colours = store.goals(), store.deadlines(), store.tag_colors()
+        self.caption("Times in hours, e.g. 4, 4h30 or 90m. Dates as YYYY-MM-DD. Leave blank for none.", pady=(0, 8))
+        top = tk.Frame(self, bg=BG)
+        top.pack(fill="x")
         self.fields = {}
-
-        def field(text, key):
-            f = tk.Frame(self, bg=BG)
-            f.pack(fill="x", pady=3)
-            tk.Label(f, text=text, bg=BG, fg=FG, font=self.f_ui, width=22, anchor="w").pack(side="left")
-            e = entry(f, self.f_ui, dur(g[key]).replace(" ", "") if key in g else "", 10)
-            e.pack(side="left", ipady=3)
+        for r, (text, key) in enumerate((("Daily goal", ("", "day")), ("Weekly goal", ("", "week")))):
+            tk.Label(top, text=text, bg=BG, fg=FG, font=self.f_ui, anchor="w").grid(
+                row=r, column=0, sticky="w", pady=3, padx=(0, 16))
+            e = entry(top, self.f_ui, self._hours(g.get(key)), 8)
+            e.grid(row=r, column=1, sticky="w", ipady=3)
             self.fields[key] = e
-
-        field("Daily goal", ("", "day"))
-        field("Weekly goal", ("", "week"))
+        self.rows = {}
         tags = store.tags()
         if tags:
-            self.caption("weekly goal per tag", pady=(14, 2))
-            for t in tags:
-                field("#" + t, (t, "week"))
+            self.caption("per tag  ·  a deadline target counts focus from the 'from' date (default today) "
+                         "up to and including the due date", pady=(16, 4))
+            grid = tk.Frame(self, bg=BG)
+            grid.pack(fill="x")
+            for col, text in enumerate(("", "weekly goal", "deadline target", "due", "from")):
+                tk.Label(grid, text=text, bg=BG, fg=DIM, font=self.f_small, anchor="w").grid(
+                    row=0, column=col, sticky="w", padx=(0, 12))
+            for r, t in enumerate(tags, start=1):
+                tk.Label(grid, text="#" + t, bg=BG, fg=colours.get(t) or FG, font=self.f_ui, anchor="w").grid(
+                    row=r, column=0, sticky="w", padx=(0, 12), pady=3)
+                dl = dls.get(t)
+                cells = []
+                for col, (val, width) in enumerate(((self._hours(g.get((t, "week"))), 8),
+                                                     (self._hours(dl[0]) if dl else "", 8),
+                                                     (dl[1].isoformat() if dl else "", 11),
+                                                     (dl[2].isoformat() if dl else "", 11)), start=1):
+                    e = entry(grid, self.f_ui, val, width)
+                    e.grid(row=r, column=col, sticky="w", padx=(0, 12), ipady=3)
+                    cells.append(e)
+                self.rows[t] = cells
         self.footer([("save", self.save, ACCENT2, "left"), ("cancel", self.destroy, DIM, "left")])
         self.bind("<Return>", lambda e: self.save())
         self.grab_set()
 
+    @staticmethod
+    def _hours(s):
+        return dur(s).replace(" ", "") if s else ""
+
     def save(self):
-        vals = {}
-        for key, e in self.fields.items():
+        today = date.today()
+        try:
+            overall = {k: parse_duration(e.get(), "h") for k, e in self.fields.items()}
+        except ValueError:
+            return self.error("Couldn't read a goal. Use something like 4, 4h30 or 90m.")
+        per = {}
+        for t, (wk, tgt, due, since) in self.rows.items():
             try:
-                vals[key] = parse_duration(e.get(), "h")
+                weekly, target = parse_duration(wk.get(), "h"), parse_duration(tgt.get(), "h")
             except ValueError:
-                return self.error(f"Couldn't read '{e.get()}'. Use something like 4, 4h30 or 90m.")
-        for (tag, period), v in vals.items():
+                return self.error(f"#{t}: couldn't read a time. Use something like 6, 6h30 or 90m.")
+            d = s = None
+            if target:
+                try:
+                    d = date.fromisoformat(due.get().strip())
+                    s = date.fromisoformat(since.get().strip()) if since.get().strip() else today
+                except ValueError:
+                    return self.error(f"#{t}: dates must look like {today.isoformat()}, and a target needs a due date.")
+                if d < s:
+                    return self.error(f"#{t}: the due date is before the 'from' date.")
+            elif due.get().strip():
+                return self.error(f"#{t}: add a deadline target in hours for that due date, or clear the date.")
+            per[t] = (weekly, target, d, s)
+        for (tag, period), v in overall.items():
             self.store.set_goal(tag, period, v)
+        for t, (weekly, target, d, s) in per.items():
+            self.store.set_goal(t, "week", weekly)
+            self.store.set_deadline(t, target, d, s)
         cb = self.on_saved
         self.destroy()
         if cb:

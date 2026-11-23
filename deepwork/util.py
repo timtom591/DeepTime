@@ -90,3 +90,38 @@ def pick_font(root, *names):
     import tkinter.font as tkfont
     fams = set(tkfont.families(root))
     return next((n for n in names if n in fams), "Segoe UI")
+
+
+def mix(c1, c2, t):
+    """Blend two #rrggbb colours; t=0 gives c1, t=1 gives c2."""
+    a = [int(c1[i:i + 2], 16) for i in (1, 3, 5)]
+    b = [int(c2[i:i + 2], 16) for i in (1, 3, 5)]
+    return "#%02x%02x%02x" % tuple(round(x * (1 - t) + y * t) for x, y in zip(a, b))
+
+
+def week_pace(done_s, target_s, weekday):
+    """Monday-Sunday week, weekday 0 = Monday, today counted as a day left.
+    -> (projected total at the current rate, per-day needed to hit target, days left)."""
+    days_left = 7 - weekday
+    return done_s / (weekday + 1) * 7, max(0, target_s - done_s) / days_left, days_left
+
+
+def deadline_status(done_s, target_s, today, due, recent_per_day=None):
+    """Progress towards 'target_s of focus by due (inclusive)'. recent_per_day (seconds a day,
+    e.g. the last 14 days' average) decides on_track / slightly_behind / behind."""
+    left = max(0, target_s - done_s)
+    days_left = (due - today).days + 1                 # today still counts
+    per_day = left / days_left if days_left > 0 else left
+    if left == 0:
+        state = "done"
+    elif days_left <= 0:
+        state = "overdue"
+    elif recent_per_day is None:
+        state = "open"
+    elif recent_per_day >= per_day * 0.95:
+        state = "on_track"
+    elif recent_per_day >= per_day * 0.67:
+        state = "slightly_behind"
+    else:
+        state = "behind"
+    return dict(left=left, days_left=max(0, days_left), per_day=per_day, state=state)

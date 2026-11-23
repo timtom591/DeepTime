@@ -1,12 +1,12 @@
 import tempfile
 import unittest
-from datetime import datetime, timedelta
+from datetime import datetime, date, timedelta
 from pathlib import Path
 
 import sqlite3
 
 from deepwork.store import Store
-from deepwork.util import parse_duration, bar_color, clean_tag, now_iso, split
+from deepwork.util import parse_duration, bar_color, clean_tag, now_iso, split, deadline_status, week_pace, mix
 
 
 class StoreTests(unittest.TestCase):
@@ -91,7 +91,8 @@ class StoreTests(unittest.TestCase):
     def test_export(self):
         self.timed(datetime(2026, 11, 6, 9), 45, "A")
         out = self.s.export_csv(Path(self.tmp.name) / "export")
-        for t in ("sessions", "events", "samples", "tags", "goals"):
+        self.assertFalse((out / "samples.csv").exists())
+        for t in ("sessions", "events", "tags", "goals", "deadlines"):
             self.assertTrue((out / f"{t}.csv").exists(), t)
         self.assertIn("duration_s", (out / "sessions.csv").read_text(encoding="utf-8-sig").splitlines()[0])
 
@@ -112,7 +113,46 @@ class StoreTests(unittest.TestCase):
         s.close()
 
 
+    def test_tag_colours_and_deadlines(self):
+        self.s.add_tag("A")
+        self.s.add_tag("B")
+        cols = self.s.tag_colors()
+        self.assertTrue(cols["A"] and cols["B"] and cols["A"] != cols["B"])
+        self.s.set_tag_color("A", "#123456")
+        self.s.set_deadline("A", 40 * 3600, date(2027, 1, 15), date(2026, 11, 1))
+        self.s.rename_tag("A", "A2")
+        self.assertEqual(self.s.tag_colors()["A2"], "#123456")
+        self.assertEqual(self.s.deadlines()["A2"], (144000, date(2027, 1, 15), date(2026, 11, 1)))
+        self.s.set_deadline("A2", None)
+        self.assertEqual(self.s.deadlines(), {})
+
+    def test_v6_erases_window_samples(self):
+        p = Path(self.tmp.name) / "v5.db"
+        old = Store(p)
+        old.save_session(dict(start_ts="2026-11-01T09:00:00", end_ts="2026-11-01T10:00:00", duration_s=3600,
+                              mode="timer", completed=1, status="done"), [],
+                         [("2026-11-01T09:00:30", "focus", 30.0, "chrome.exe", "a private tab")])
+        old.c.execute("PRAGMA user_version = 5")
+        old.c.commit()
+        old.close()
+        new = Store(p)
+        self.assertEqual(new.c.execute("SELECT COUNT(*) FROM samples").fetchone()[0], 0)
+        new.close()
+        self.assertNotIn(b"a private tab", p.read_bytes())
+
+
 class UtilTests(unittest.TestCase):
+    def test_deadline_and_pace(self):
+        st = deadline_status(10 * 3600, 40 * 3600, date(2026, 11, 23), date(2026, 12, 2), 3 * 3600)
+        self.assertEqual((st["days_left"], st["left"], st["state"]), (10, 30 * 3600, "on_track"))
+        self.assertEqual(deadline_status(0, 3600, date(2026, 11, 23), date(2026, 11, 22), 0)["state"], "overdue")
+        self.assertEqual(deadline_status(5000, 3600, date(2026, 11, 23), date(2026, 11, 30), 0)["state"], "done")
+        self.assertEqual(deadline_status(0, 36000, date(2026, 11, 23), date(2026, 11, 27), 3600)["state"], "behind")
+        self.assertEqual(week_pace(6 * 3600, 20 * 3600, 2), (14 * 3600, 14 * 3600 / 5, 5))
+
+    def test_mix(self):
+        self.assertEqual(mix("#000000", "#ffffff", 0.5), "#808080")
+
     def test_parse_duration(self):
         cases = [("90", "m", 5400), ("90m", "m", 5400), ("1h30", "m", 5400), ("1h 30m", "m", 5400),
                  ("1.5h", "m", 5400), ("1:30", "m", 5400), ("4", "h", 14400), ("4h30", "h", 16200),

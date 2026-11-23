@@ -14,7 +14,7 @@ A minimal Windows deep-work timer with rich logging and Anki-style stats.
     run.py                 entry point (also what PyInstaller builds)
     deepwork/config.py     paths, constants, colours
     deepwork/util.py       formatting, time maths, parsing (pure functions)
-    deepwork/winapi.py     foreground-window probe, DPI awareness
+    deepwork/winapi.py     DPI awareness
     deepwork/store.py      all SQLite access and schema migrations
     deepwork/widgets.py    shared dark widgets, tag menu
     deepwork/editor.py     add/edit/delete session dialog, goals dialog
@@ -28,8 +28,10 @@ A minimal Windows deep-work timer with rich logging and Anki-style stats.
 `data/deepwork.db` (SQLite) with daily backups in `data/backups/` (last 14 days). Kept out of git.
 Stats → export writes every table as CSV to `exports/<timestamp>/`.
 
-Tables: `sessions`, `events` (start/pause/resume/stop/gap), `samples` (foreground app every 30 s),
-`tags`, `goals`, `settings`. Views: `v_sessions`, `v_focus_intervals`, `v_hourly`.
+Tables: `sessions`, `events` (start/pause/resume/stop/sleep gap), `tags` (with colours), `goals`,
+`deadlines`, `settings`. Views: `v_sessions`, `v_focus_intervals`.
+Nothing about your keyboard, mouse or other windows is recorded.
+
 
 A session lives in memory and is written once when it stops, when the window closes, or when
 Windows logs off, restarts or shuts down.
