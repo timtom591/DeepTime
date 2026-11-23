@@ -6,8 +6,8 @@ import tkinter.font as tkfont
 from collections import defaultdict
 from datetime import datetime, date, timedelta
 
-from .config import BG, FG, DIM, GRID, ACCENT, ACCENT2, RED, GREEN, HEAT, HEAT_MIN, EXPORT_DIR
-from .util import dur, split, bar_color, week_start
+from .config import BG, FG, DIM, GRID, ACCENT, ACCENT2, RED, AMBER, GREEN, HEAT, HEAT_MIN, EXPORT_DIR, UNTAGGED
+from .util import dur, split, bar_color, week_start, mix, week_pace, deadline_status
 from .widgets import TagMenu
 from .editor import SessionDialog, GoalsDialog
 
@@ -54,6 +54,7 @@ class Stats(tk.Toplevel):
         st = self.app.store
         self.all_iv, self.all_ss = st.intervals(), st.sessions()
         self.tag_list, self.goals = st.stat_tags(), st.goals()
+        self.colors, self.deadlines = st.tag_colors(), st.deadlines()
         self.day_all, self.tag_day = defaultdict(float), defaultdict(float)
         for a, b, lab in self.all_iv:
             for s, sec in split(a, b, "day"):
@@ -65,10 +66,10 @@ class Stats(tk.Toplevel):
 
     def apply_filter(self):
         t = self.tag_filter
-        self.iv = [(a, b) for a, b, lab in self.all_iv if t is None or lab == t]
+        self.iv = [x for x in self.all_iv if t is None or x[2] == t]
         self.ss = [x for x in self.all_ss if t is None or x[2] == t]
         self.by_day = defaultdict(float)
-        for a, b in self.iv:
+        for a, b, _ in self.iv:
             for s, sec in split(a, b, "day"):
                 self.by_day[s.date()] += sec
         self.draw()
@@ -101,7 +102,7 @@ class Stats(tk.Toplevel):
             self.c.create_line(x, y, x + w * min(f, 1.0) + 0.01, y, width=h * self.k,
                                capstyle="round", fill=bar_color(f))
 
-    def bars(self, x, y, w, h, vals, tip, tips, labels=(), fmt_axis=lambda v: dur(v * 60), cum=False, top=None):
+    def bars(self, x, y, w, h, vals, tip, tips, labels=(), fmt_axis=lambda v: dur(v * 60), cum=False, top=None, stacks=None):
         c = self.c
         top = top or (max(vals) if vals and max(vals) > 0 else 1)
         n = max(1, len(vals))
@@ -115,9 +116,13 @@ class Stats(tk.Toplevel):
         for i, v in enumerate(vals):
             x0, x1 = x + i * bw + gap, x + (i + 1) * bw - gap
             items = [c.create_rectangle(x0, y, x1, y + h, fill=BG, outline="")]
-            if v > 0:
-                items.append(c.create_rectangle(x0, y + h - max(1.5, h * v / top), x1, y + h,
-                                                fill=ACCENT, outline=""))
+            if v > 0:                               # stacked segments, e.g. one per tag
+                base = y + h
+                for sv, scol in (stacks[i] if stacks else [(v, ACCENT)]):
+                    if sv > 0:
+                        sh = max(1.5, h * sv / top) if len(stacks[i] if stacks else [0]) == 1 else h * sv / top
+                        items.append(c.create_rectangle(x0, base - sh, x1, base, fill=scol, outline=""))
+                        base -= sh
             for it in items:
                 self.hover(it, tip, tips[i])
         for i, lab in labels:
@@ -158,7 +163,7 @@ class Stats(tk.Toplevel):
         self.cutoff = today - timedelta(days=self.days - 1)
         self.cut_dt = datetime.combine(self.cutoff, datetime.min.time())
         y = self._header(36)
-        for part in (self._today, self._goals, self._weekly, self._recent, self._calendar, self._focus_time,
+        for part in (self._today, self._goals, self._deadlines, self._weekly, self._recent, self._calendar, self._focus_time,
                      self._hourly, self._quality, self._tags, self._lengths, self._ratings):
             y = part(y)
         c.scale("all", 0, 0, self.k, self.k)
@@ -198,7 +203,11 @@ class Stats(tk.Toplevel):
             tx = X
             for name in [None] + self.tag_list:
                 lab = "all tags" if name is None else "#" + name
-                it = self.text(tx, y, lab, ACCENT2 if name == self.tag_filter else DIM, self.f_ui)
+                if name is None:
+                    fg = ACCENT2 if self.tag_filter is None else DIM
+                else:
+                    fg = self.col(name) if name == self.tag_filter else mix(self.col(name), BG, 0.45)
+                it = self.text(tx, y, lab, fg, self.f_ui)
                 self.clickable(it, lambda n=name: self._set_tag(n))
                 tx += self.measure(lab) + 18
                 if tx > X + W - 80:
@@ -216,36 +225,81 @@ class Stats(tk.Toplevel):
         self.text(X, y + 44, f"This week: {dur(wk)}", DIM, self.f_ui)
         return y + 82
 
+    def col(self, tag):
+        """A tag's colour; untagged is grey."""
+        return UNTAGGED if tag is None or tag == "untagged" else (self.colors.get(tag) or ACCENT)
+
     def _goals(self, y):
         X, W, today = self.X, self.W, self.today
         ws, g, rows = week_start(today), self.goals, []
+
+        def week_done(tag):
+            days = [ws + timedelta(days=i) for i in range(7)]
+            return sum(self.tag_day.get((tag, d), 0) for d in days) if tag else sum(self.day_all.get(d, 0) for d in days)
+
         if ("", "day") in g:
-            rows.append(("Today", self.day_all.get(today, 0), g[("", "day")]))
+            rows.append(("Today", FG, self.day_all.get(today, 0), g[("", "day")], "day"))
         if ("", "week") in g:
-            rows.append(("This week", sum(self.day_all.get(ws + timedelta(days=i), 0) for i in range(7)),
-                         g[("", "week")]))
+            rows.append(("This week", FG, week_done(None), g[("", "week")], "week"))
         for (tag, period), target in sorted(g.items()):
             if tag and period == "week":
-                done = sum(self.tag_day.get((tag, ws + timedelta(days=i)), 0) for i in range(7))
-                rows.append(("#" + tag + " this week", done, target))
+                rows.append(("#" + tag + " this week", self.col(tag), week_done(tag), target, "week"))
         self.section(y, "Goals")
         edit = self.text(X + W, y, "edit goals" if rows else "set goals", ACCENT2 if not rows else DIM,
                          self.f_ui, anchor="e")
         self.clickable(edit, self._edit_goals)
         if not rows:
-            self.text(X, y + 26, "No goals yet. Set a daily, weekly or per-tag target.", DIM, self.f_ui)
+            self.text(X, y + 26, "No goals yet. Set daily, weekly, per-tag or deadline targets.", DIM, self.f_ui)
             return y + 70
-        gy = y + 34
-        for label, done, target in rows:
+        gy, pw = y + 34, max(160, min(520, W - 440))
+        for label, lcol, done, target, kind in rows:
             f = done / target if target else 0
-            self.text(X, gy, label[:26], FG, self.f_ui)
-            pw = max(160, min(520, W - 440))
+            self.text(X, gy, label[:26], lcol, self.f_ui)
             self.pill(X + 200, gy, pw, f)
             self.text(X + 220 + pw, gy, f"{dur(done)} / {dur(target)}", DIM, self.f_ui)
             self.text(X + W, gy, "✓ done" if f >= 1 else f"{f * 100:.0f}%",
                       bar_color(f) if f >= 1 else DIM, self.f_ui, anchor="e")
-            gy += 26
-        return gy + 30
+            if f < 1:
+                if kind == "day":
+                    pace = f"{dur(target - done)} to go today"
+                else:
+                    proj, per_day, left = week_pace(done, target, today.weekday())
+                    pace = (f"On pace for {dur(proj)}  ·  {dur(per_day)} a day for the {left} day"
+                            f"{'s' * (left != 1)} left (including today) gets you there")
+                self.text(X + 200, gy + 17, pace, DIM)
+                gy += 17
+            gy += 30
+        return gy + 24
+
+    def _deadlines(self, y):
+        X, W, today = self.X, self.W, self.today
+        if not self.deadlines:
+            return y
+        self.section(y, "Deadline targets")
+        edit = self.text(X + W, y, "edit", DIM, self.f_ui, anchor="e")
+        self.clickable(edit, self._edit_goals)
+        gy, pw = y + 34, max(160, min(520, W - 440))
+        states = {"done": ("✓ done", GREEN), "overdue": ("past due", RED), "on_track": ("on track", GREEN),
+                  "slightly_behind": ("slightly behind", AMBER), "behind": ("behind", RED), "open": ("", DIM)}
+        for tag, (target, due, since) in sorted(self.deadlines.items(), key=lambda kv: kv[1][1]):
+            done = sum(v for (t, d), v in self.tag_day.items() if t == tag and since <= d <= due)
+            recent = sum(self.tag_day.get((tag, today - timedelta(days=i)), 0) for i in range(14)) / 14
+            st = deadline_status(done, target, today, due, recent)
+            self.text(X, gy, ("#" + tag)[:20], self.col(tag), self.f_ui)
+            self.pill(X + 200, gy, pw, done / target)
+            self.text(X + 220 + pw, gy, f"{dur(done)} / {dur(target)}", DIM, self.f_ui)
+            label, colour = states[st["state"]]
+            self.text(X + W, gy, label, colour, self.f_ui, anchor="e")
+            if st["state"] == "done":
+                detail = f"Reached by {due:%a %d %b}"
+            elif st["state"] == "overdue":
+                detail = f"Was due {due:%a %d %b}; finished {dur(target - st['left'])}, {dur(st['left'])} short"
+            else:
+                detail = (f"{dur(st['left'])} to go by {due:%a %d %b} ({st['days_left']} days)  ·  "
+                          f"need {dur(st['per_day'])} a day  ·  your last 14 days: {dur(recent)} a day")
+            self.text(X + 200, gy + 17, detail, DIM)
+            gy += 47
+        return gy + 24
 
     def _weekly(self, y):
         X, today = self.X, self.today
@@ -283,7 +337,7 @@ class Stats(tk.Toplevel):
             if shown:
                 ry += 8
                 for t in shown:
-                    self.text(X, ry, "#" + t[:20], DIM, self.f_ui)
+                    self.text(X, ry, "#" + t[:20], self.col(t), self.f_ui)
                     self.text(X + 200, ry, dur(cur[t]), FG, self.f_ui)
                     self.text(X + 330, ry, dur(prev[t]), DIM, self.f_ui)
                     self.delta(X + 460, ry, cur[t], prev[t])
@@ -308,7 +362,8 @@ class Stats(tk.Toplevel):
             it = self.text(X, ry, f"{when}   {st:%H:%M}–{en:%H:%M}", DIM, self.f_ui)
             self.clickable(it, lambda i=sid: self._edit_session(i))
             self.text(X + 230, ry, dur(secs), FG, self.f_ui)
-            it = self.text(X + 320, ry, ("#" + label) if label else "+ add tag", FG if label else DIM, self.f_ui)
+            it = self.text(X + 320, ry, ("#" + label) if label else "+ add tag",
+                           self.col(label) if label else DIM, self.f_ui)
             self.clickable(it, lambda i=sid, l=label: self._retag_menu(i, l))
             extra = "added by hand" if manual else (f"{pauses} pause{'s' * (pauses != 1)}" if pauses else "no pauses")
             self.text(X + 480, ry, extra, DIM, self.f_ui)
@@ -336,6 +391,9 @@ class Stats(tk.Toplevel):
         gx, gy, cs = X + 26, y + 40, step * 0.8
         for r, lab in ((0, "Mon"), (2, "Wed"), (4, "Fri")):
             self.text(X, gy + r * step + cs / 2, lab, DIM)
+        base = self.col(self.tag_filter) if self.tag_filter else None   # filtered: shades of the tag colour
+        heat = ([HEAT[0]] + [mix(HEAT[0], base, t) for t in (0.3, 0.5, 0.7, 0.9)] + [mix(base, "#FFFFFF", 0.3)]
+                if base else HEAT)
         d = jan1
         while d <= dec31:
             col, row = (d - start).days // 7, d.weekday()
@@ -344,7 +402,7 @@ class Stats(tk.Toplevel):
             mins = self.by_day.get(d, 0) / 60
             lvl = max(k for k, t in enumerate(HEAT_MIN) if mins >= t) if mins > 0 else 0
             it = c.create_rectangle(gx + col * step, gy + row * step, gx + col * step + cs, gy + row * step + cs,
-                                    fill=HEAT[lvl] if d <= today else "#141414",
+                                    fill=heat[lvl] if d <= today else "#141414",
                                     outline=ACCENT2 if d == today else "")
             if d <= today:
                 self.hover(it, tip, f"{d.strftime('%a %d %b %Y')}: {dur(mins * 60)}")
@@ -368,7 +426,7 @@ class Stats(tk.Toplevel):
                   f"Average per studied day {dur(avg)}   ·   Current streak {cur}d   ·   Longest {longest}d", DIM)
         lx = X + W - len(HEAT) * 14 - 230
         self.text(lx, y, "less", DIM, anchor="e")
-        for k, col in enumerate(HEAT):
+        for k, col in enumerate(heat):
             c.create_rectangle(lx + 6 + k * 14, y - 5, lx + 16 + k * 14, y + 5, fill=col, outline="")
         self.text(lx + 10 + len(HEAT) * 14, y, "more", DIM)
         return gy + 7 * step + 64
@@ -378,13 +436,19 @@ class Stats(tk.Toplevel):
         weekly = days > 120
         tip = self.section(y, "Focus time",
                            ("Per week" if weekly else "Per day") + " in the selected period, with cumulative total")
-        vals, tips, labels = [], [], []
+        vals, tips, labels, stacks = [], [], [], []
+        order = [self.tag_filter] if self.tag_filter else self.tag_list + [None]
+
+        def segs(days_list):                       # minutes per tag, stacked in tag colours
+            out = [(sum(self.tag_day.get((t, d), 0) for d in days_list) / 60, self.col(t)) for t in order]
+            return [x for x in out if x[0] > 0]
         if weekly:
             first, k = week_start(cutoff), 0
             while first + timedelta(weeks=k) <= today:
                 wk0 = first + timedelta(weeks=k)
                 v = sum(self.by_day.get(wk0 + timedelta(days=j), 0) for j in range(7)) / 60
                 vals.append(v)
+                stacks.append(segs([wk0 + timedelta(days=j) for j in range(7)]))
                 tips.append(f"Week of {wk0.strftime('%d %b %Y')}: {dur(v * 60)}")
                 if wk0.day <= 7:
                     labels.append((k, wk0.strftime("%b")))
@@ -394,10 +458,11 @@ class Stats(tk.Toplevel):
                 d = cutoff + timedelta(days=i)
                 v = self.by_day.get(d, 0) / 60
                 vals.append(v)
+                stacks.append(segs([d]))
                 tips.append(f"{d.strftime('%a %d %b')}: {dur(v * 60)}")
                 if days <= 31 and d.weekday() == 0 or days > 31 and d.day == 1:
                     labels.append((i, d.strftime("%d %b") if days <= 31 else d.strftime("%b")))
-        self.bars(X + 52, y + 50, W - 112, 140, vals, tip, tips, labels, cum=True)
+        self.bars(X + 52, y + 50, W - 112, 140, vals, tip, tips, labels, cum=True, stacks=stacks)
         p_total = sum(self.by_day.get(cutoff + timedelta(days=i), 0) for i in range(days))
         p_days = sum(1 for i in range(days) if self.by_day.get(cutoff + timedelta(days=i), 0) >= 60)
         self.text(X, y + 222, f"Total {dur(p_total)}   ·   Days studied {p_days}/{days}   ·   "
@@ -409,13 +474,17 @@ class Stats(tk.Toplevel):
         X, W = self.X, self.W
         tip = self.section(y, "Hourly breakdown", "When in the day you do deep work")
         hours = [0.0] * 24
-        for a, b in self.iv:
+        per = [defaultdict(float) for _ in range(24)]
+        for a, b, lab in self.iv:
             if b > self.cut_dt:
                 for s, sec in split(max(a, self.cut_dt), b, "hour"):
                     hours[s.hour] += sec / 60
+                    per[s.hour][lab] += sec / 60
+        order = [self.tag_filter] if self.tag_filter else self.tag_list + [None]
+        stacks = [[(p[t], self.col(t)) for t in order if p.get(t)] for p in per]
         self.bars(X + 52, y + 50, W - 112, 120, hours, tip,
                   [f"{h:02d}:00–{(h + 1) % 24:02d}:00: {dur(v * 60)}" for h, v in enumerate(hours)],
-                  [(h, f"{h:02d}") for h in range(0, 24, 3)])
+                  [(h, f"{h:02d}") for h in range(0, 24, 3)], stacks=stacks)
         if sum(hours):
             peak = max(range(24), key=lambda h: hours[h])
             self.text(X, y + 200, f"Most productive hour {peak:02d}:00–{peak + 1:02d}:00", DIM)
@@ -480,7 +549,7 @@ class Stats(tk.Toplevel):
             total = sum(v[1] for v in lst)
             rated = [v[3] for v in lst if v[3]]
             last = max(v[0] for v in lst)
-            col = ACCENT2 if name == self.tag_filter else (DIM if name == "untagged" else FG)
+            col = DIM if name == "untagged" else self.col(name)
             it = self.text(X, ty, name[:16], col, self.f_ui)
             if name != "untagged":
                 self.clickable(it, lambda n=name: self._set_tag(n))
@@ -489,7 +558,7 @@ class Stats(tk.Toplevel):
             self.text(X + 320, ty, dur(total / len(lst)), DIM, self.f_ui)
             self.text(X + 420, ty, f"{statistics.mean(rated):.1f}" if rated else "–", DIM, self.f_ui)
             bw = 80 * total / top
-            c.create_rectangle(X + 510, ty - 4, X + 510 + max(2, bw), ty + 4, fill=ACCENT, outline="")
+            c.create_rectangle(X + 510, ty - 4, X + 510 + max(2, bw), ty + 4, fill=self.col(name), outline="")
             self.text(X + 516 + bw, ty, f"{100 * total / grand:.0f}%", DIM)
             self.text(X + W, ty, "today" if last.date() == today else last.strftime("%d %b"), DIM,
                       self.f_ui, anchor="e")

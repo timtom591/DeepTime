@@ -19,7 +19,6 @@ con = sqlite3.connect(f"file:{DB.as_posix()}?mode=ro", uri=True)
 sessions = pd.read_sql("SELECT * FROM v_sessions WHERE status IN ('done','recovered')", con,
                        parse_dates=["start_ts", "end_ts"])
 intervals = pd.read_sql("SELECT * FROM v_focus_intervals", con, parse_dates=["from_ts", "to_ts"])
-samples = pd.read_sql("SELECT * FROM samples", con, parse_dates=["ts"])
 sessions["hours"] = sessions.duration_s / 3600
 sessions["label"] = sessions.label.fillna("untagged")
 print(f"{len(sessions)} sessions, {sessions.hours.sum():.1f} focused hours")
@@ -62,14 +61,6 @@ rated[["minutes", "pause_count", "start_hour", "focus_rating"]].corr()["focus_ra
 weekly.plot(kind="bar", stacked=True, figsize=(12, 4)).set_ylabel("hours")
 plt.tight_layout()
 weekly.tail()"""),
-    ("md", "## What was on screen during focus\nForeground app sampled every 30 s (timer sessions only)."),
-    ("code", """focus = samples[samples.state == "focus"]
-(focus.app.value_counts().head(15) * 0.5).rename("minutes")"""),
-    ("code", """# window titles, e.g. to spot distractions; edit the keywords
-keywords = ["YouTube", "WhatsApp", "Instagram", "Netflix", "Reddit"]
-hits = focus[focus.title.fillna("").str.contains("|".join(keywords), case=False)]
-print(f"{len(hits) * 0.5:.0f} minutes of focus samples matched {keywords}")
-hits.title.value_counts().head(20)"""),
     ("md", "## Session notes"),
     ("code", """sessions.dropna(subset=["note"])[["start_ts", "label", "minutes", "focus_rating", "note"]].tail(30)"""),
 ]

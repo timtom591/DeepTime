@@ -4,12 +4,12 @@ import socket
 import tkinter as tk
 from datetime import datetime, date
 
-from .config import (APP_VERSION, SAMPLE_EVERY_S, GAP_THRESHOLD_S, MIN_SESSION_S, DEFAULT_AVG_S,
+from .config import (APP_VERSION, GAP_THRESHOLD_S, MIN_SESSION_S, DEFAULT_AVG_S,
                      POST_SESSION_S, ICON_PATH, BG, FG, DIM, GRID, BORDER)
 from .store import Store
-from .util import fmt, hm, dur, now_iso, bar_color, pick_font, week_start
+from .util import fmt, hm, dur, now_iso, bar_color, pick_font, week_start, deadline_status
 from .widgets import link, select, entry, TagMenu
-from .winapi import foreground_window, enable_dpi_awareness
+from .winapi import enable_dpi_awareness
 from .stats import Stats
 
 NOTE_HINT = "what did you get done?  ·  Enter to save"
@@ -76,6 +76,7 @@ class App(tk.Tk):
         self.tag_lbl.bind("<Button-1>", lambda e: self._tag_menu())
         self.tag_lbl.bind("<Enter>", lambda e: self.tag_lbl.config(highlightbackground="#3A3A3A"))
         self.tag_lbl.bind("<Leave>", lambda e: self.tag_lbl.config(highlightbackground="#262626"))
+        self.dl_lbl = tk.Label(self, bg=BG, fg=DIM, font=self.f_small)   # deadline progress for the tag
         self._show_tag()
 
         # controls
@@ -148,8 +149,28 @@ class App(tk.Tk):
 
     # ------------------------------------------------------------ tags
     def _show_tag(self):
+        colour = self.store.tag_colors().get(self.cur_tag) or FG
         self.tag_lbl.config(text=f"#  {self.cur_tag}" if self.cur_tag else "+  add tag",
-                            fg=FG if self.cur_tag else DIM)
+                            fg=colour if self.cur_tag else DIM)
+        self._show_deadline()
+
+    def _show_deadline(self):
+        """Under the tag: what is left of its deadline target, if it has one."""
+        dl = self.store.deadlines().get(self.cur_tag) if self.cur_tag else None
+        if not dl:
+            self.dl_lbl.pack_forget()
+            return
+        target, due, since = dl
+        done = self.store.total(since.isoformat(), self.cur_tag)
+        st = deadline_status(done, target, date.today(), due)
+        if st["state"] == "done":
+            text = f"deadline target met  ·  {dur(done)} of {dur(target)}"
+        elif st["state"] == "overdue":
+            text = f"due date passed  ·  {dur(done)} of {dur(target)}"
+        else:
+            text = f"{dur(st['left'])} to go  ·  {st['days_left']} days left  ·  {dur(st['per_day'])} a day"
+        self.dl_lbl.config(text=text)
+        self.dl_lbl.pack(after=self.tag_lbl, pady=(4, 0))
 
     def _tag_menu(self):
         if self.tag_pop is not None and self.tag_pop.winfo_exists():
@@ -204,6 +225,7 @@ class App(tk.Tk):
             self.stop_btn.pack_forget()
         if not self.post_visible:
             self.bottom.config(text=self._totals_text())
+        self._show_deadline()
 
     def _set_mode(self, m):
         if not self.running:
@@ -231,9 +253,7 @@ class App(tk.Tk):
             self.elapsed = self.paused_s = self.gap_s = 0.0
             self.stretch = self.longest = 0.0
             self.pauses = 0
-            self.next_sample = SAMPLE_EVERY_S
             self.ev = [(now_iso(now), "start", 0.0, None)]
-            self.sm = []
             self.avg = self.store.avg_duration() or DEFAULT_AVG_S
             self.bar.pack(after=self.clock, pady=(2, 0))
             self._draw_bar()
@@ -263,10 +283,6 @@ class App(tk.Tk):
         else:
             self.elapsed += dt
             self.stretch += dt
-        if self.elapsed + self.paused_s >= self.next_sample:
-            self.next_sample += SAMPLE_EVERY_S
-            app, title = foreground_window()
-            self.sm.append((now_iso(now), "paused" if self.paused else "focus", round(self.elapsed, 1), app, title))
         self._draw_bar()
         if self.mode == "countdown":
             left = self.planned - self.elapsed
@@ -310,8 +326,8 @@ class App(tk.Tk):
             status=status, stop_reason=reason, pause_count=self.pauses,
             longest_stretch_s=int(max(self.longest, self.stretch)), label=self.cur_tag,
             tz_offset=now.astimezone().strftime("%z"), host=socket.gethostname(),
-            app_version=APP_VERSION), self.ev, self.sm)
-        self.ev = self.sm = None
+            app_version=APP_VERSION), self.ev, [])
+        self.ev = None
         return status
 
     def _stop(self, reason):

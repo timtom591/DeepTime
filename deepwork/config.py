@@ -3,7 +3,6 @@ import sys
 from pathlib import Path
 
 APP_VERSION = "4.0"
-SAMPLE_EVERY_S = 30          # foreground-app sample interval during a session
 GAP_THRESHOLD_S = 10         # a tick gap longer than this means the PC slept; not counted as focus
 MIN_SESSION_S = 60           # shorter sessions are kept but marked 'short' and left out of stats
 DEFAULT_AVG_S = 25 * 60      # progress-bar baseline until you have finished sessions
@@ -29,3 +28,7 @@ HEAT = ["#1A1A1A", "#123A63", "#1A5A9A", "#2F7ED0", "#4FA3FF", "#9ACBFF"]
 HEAT_MIN = [0, 1, 30, 60, 120, 240]      # minutes per day for each calendar heat level
 # progress colour by fraction of target, blended smoothly between stops
 BAR_STOPS = [(0.0, RED), (0.25, RED), (0.8, AMBER), (1.0, GREEN), (1.1, ACCENT)]
+# tag colours, handed out in order to new tags (editable in the tag menu)
+TAG_COLORS = ["#4FA3FF", "#F5A524", "#46C46E", "#A78BFA", "#F472B6",
+              "#2DD4BF", "#FB923C", "#A3E635", "#38BDF8", "#FB7185"]
+UNTAGGED = "#6B6B6B"

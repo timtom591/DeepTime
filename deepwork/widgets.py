@@ -1,7 +1,7 @@
 """Shared dark-theme widgets."""
 import tkinter as tk
 
-from .config import BG, FG, DIM, PANEL, BORDER, ACCENT, ACCENT2
+from .config import BG, FG, DIM, PANEL, BORDER, ACCENT, ACCENT2, TAG_COLORS
 from .util import clean_tag
 
 
@@ -81,9 +81,16 @@ class TagMenu(tk.Toplevel):
             self.on_changed(name, None)
         self.fill()
 
-    def fill(self, editing=None):
+    def _recolor(self, name, colour):
+        self.store.set_tag_color(name, colour)
+        if self.on_changed:
+            self.on_changed(name, name)
+        self.fill()
+
+    def fill(self, editing=None, palette=None):
         for w in self.winfo_children():
             w.destroy()
+        colours = self.store.tag_colors()
 
         def row(pady=1):
             f = tk.Frame(self, bg=PANEL)
@@ -106,11 +113,22 @@ class TagMenu(tk.Toplevel):
                 ed.select_range(0, "end")
                 target = ed
                 continue
-            link(r, "#  " + name, lambda n=name: self._pick(n), self.f_ui,
-                 ACCENT2 if name == self.current else FG, PANEL, anchor="w").pack(side="left", fill="x", expand=True)
+            colour = colours.get(name) or FG
+            dot = tk.Label(r, text="●", bg=PANEL, fg=colour, font=self.f_ui, cursor="hand2" if self.editable else "")
+            dot.pack(side="left", padx=(0, 6))
+            if self.editable:                       # click the dot to pick a colour
+                dot.bind("<Button-1>", lambda e, n=name: self.fill(palette=None if palette == n else n))
+            link(r, name, lambda n=name: self._pick(n), self.f_ui,
+                 colour if name == self.current else FG, PANEL, anchor="w").pack(side="left", fill="x", expand=True)
             if self.editable:
                 link(r, "×", lambda n=name: self._remove(n), self.f_ui, DIM, PANEL).pack(side="right", padx=(6, 0))
                 link(r, "✎", lambda n=name: self.fill(editing=n), self.f_ui, DIM, PANEL).pack(side="right", padx=6)
+            if name == palette:
+                pr = row((0, 6))
+                for swatch in TAG_COLORS:
+                    sw = tk.Label(pr, text="●", bg=PANEL, fg=swatch, font=(self.f_ui[0], 14), cursor="hand2")
+                    sw.pack(side="left", padx=1)
+                    sw.bind("<Button-1>", lambda e, n=name, c=swatch: self._recolor(n, c))
         tk.Label(self, text="new tag  ·  type and press Enter", bg=PANEL, fg=DIM, font=self.f_small,
                  anchor="w").pack(fill="x", padx=10, pady=(10, 2))
         self.new_entry = e = entry(row((0, 10)), self.f_ui)
