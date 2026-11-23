@@ -21,7 +21,8 @@ def length_bucket(minutes):
 
 class Stats(tk.Toplevel):
     PERIODS = [("1 month", 30), ("3 months", 91), ("1 year", 365), ("all", None)]
-    W, X = 720, 40   # drawing width and left margin, in unscaled pixels
+    W, X = 720, 40   # drawing width (recomputed from the window on every draw) and left margin
+    MIN_W = 640      # narrowest layout; below this the tables would overlap
 
     def __init__(self, app):
         super().__init__(app)
@@ -30,13 +31,20 @@ class Stats(tk.Toplevel):
         self.configure(bg=BG)
         self.k = app.k
         self.geometry(f"{int(780 * self.k)}x{int(860 * self.k)}")
-        self.minsize(int(780 * self.k), int(400 * self.k))
+        self.minsize(int((self.MIN_W + 2 * self.X) * self.k), int(400 * self.k))
         self.f_title, self.f_head = (app.thin, 20), (app.ui, 12)
         self.f_ui, self.f_small, self.f_note = app.f_ui, app.f_small, (app.ui, 9, "italic")
         self.ui_font = tkfont.Font(font=self.f_ui)
         self.c = tk.Canvas(self, bg=BG, highlightthickness=0)
         self.c.pack(fill="both", expand=True)
         self.bind("<MouseWheel>", lambda e: self.c.yview_scroll(-e.delta // 120 * 3, "units"))
+        for key, amount, what in (("<Up>", -3, "units"), ("<Down>", 3, "units"),
+                                  ("<Prior>", -1, "pages"), ("<Next>", 1, "pages")):
+            self.bind(key, lambda e, a=amount, w=what: self.c.yview_scroll(a, w))
+        self.bind("<Home>", lambda e: self.c.yview_moveto(0))
+        self.bind("<End>", lambda e: self.c.yview_moveto(1))
+        self._resize_job, self._drawn_w = None, None
+        self.c.bind("<Configure>", self._on_resize)
         self.period, self.year, self.tag_filter = 91, date.today().year, None
         self.n_recent, self.pop, self.status_msg = 5, None, ""
         self.reload()
@@ -141,6 +149,10 @@ class Stats(tk.Toplevel):
     def draw(self):
         c = self.c
         c.delete("all")
+        cw = c.winfo_width()
+        if cw > 1:                                   # fit the layout to the window width
+            self.W = max(self.MIN_W, cw / self.k - 2 * self.X)
+        self._drawn_w = cw
         self.today = today = date.today()
         self.days = self.period or max(1, (today - (min(self.by_day) if self.by_day else today)).days + 1)
         self.cutoff = today - timedelta(days=self.days - 1)
@@ -151,6 +163,20 @@ class Stats(tk.Toplevel):
             y = part(y)
         c.scale("all", 0, 0, self.k, self.k)
         c.config(scrollregion=(0, 0, (self.W + 2 * self.X) * self.k, (y + 20) * self.k))
+
+    def _on_resize(self, e):
+        """Redraw to the new width, debounced so dragging the edge stays smooth."""
+        if self._drawn_w is not None and abs(e.width - self._drawn_w) < 2:
+            return                                   # height-only change: scrolling covers it
+        if self._resize_job:
+            self.after_cancel(self._resize_job)
+        self._resize_job = self.after(120, self._redraw_keep_scroll)
+
+    def _redraw_keep_scroll(self):
+        self._resize_job = None
+        top = self.c.yview()[0]
+        self.draw()
+        self.c.yview_moveto(top)
 
     def _header(self, y):
         X, W = self.X, self.W
@@ -213,8 +239,9 @@ class Stats(tk.Toplevel):
         for label, done, target in rows:
             f = done / target if target else 0
             self.text(X, gy, label[:26], FG, self.f_ui)
-            self.pill(X + 200, gy, 280, f)
-            self.text(X + 500, gy, f"{dur(done)} / {dur(target)}", DIM, self.f_ui)
+            pw = max(160, W - 440)
+            self.pill(X + 200, gy, pw, f)
+            self.text(X + 220 + pw, gy, f"{dur(done)} / {dur(target)}", DIM, self.f_ui)
             self.text(X + W, gy, "✓ done" if f >= 1 else f"{f * 100:.0f}%",
                       bar_color(f) if f >= 1 else DIM, self.f_ui, anchor="e")
             gy += 26
@@ -305,7 +332,8 @@ class Stats(tk.Toplevel):
                 self.clickable(it, lambda n=new: self._set_year(n))
         jan1, dec31 = date(yr, 1, 1), date(yr, 12, 31)
         start = week_start(jan1)
-        gx, gy, cs, step = X + 26, y + 40, 10, 12.5
+        step = min(18.0, (W - 30) / 54)              # squares grow with the window
+        gx, gy, cs = X + 26, y + 40, step * 0.8
         for r, lab in ((0, "Mon"), (2, "Wed"), (4, "Fri")):
             self.text(X, gy + r * step + cs / 2, lab, DIM)
         d = jan1
