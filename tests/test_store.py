@@ -6,7 +6,7 @@ from pathlib import Path
 import sqlite3
 
 from deepwork.store import Store
-from deepwork.util import parse_duration, bar_color, clean_tag, now_iso, split, deadline_status, week_pace, mix
+from deepwork.util import parse_duration, bar_color, clean_tag, now_iso, split, deadline_status, week_pace, mix, stars
 
 
 class StoreTests(unittest.TestCase):
@@ -50,6 +50,8 @@ class StoreTests(unittest.TestCase):
         self.s.edit_session(sid, "EC2A1", 5, "shorter", focus_s=1800)
         self.assertEqual(self.s.get_session(sid)["duration_s"], 1800)
         self.assertAlmostEqual(self.focused(), 1800, delta=1)
+        self.s.edit_session(sid, "EC2A1", 3.5, "half star")
+        self.assertEqual(self.s.get_session(sid)["focus_rating"], 3.5)
         self.s.edit_session(sid, None, None, None)              # details only, times untouched
         self.assertEqual(self.s.get_session(sid)["duration_s"], 1800)
         self.s.delete_session(sid)
@@ -149,6 +151,9 @@ class UtilTests(unittest.TestCase):
         self.assertEqual(deadline_status(5000, 3600, date(2026, 11, 23), date(2026, 11, 30), 0)["state"], "done")
         self.assertEqual(deadline_status(0, 36000, date(2026, 11, 23), date(2026, 11, 27), 3600)["state"], "behind")
         self.assertEqual(week_pace(6 * 3600, 20 * 3600, 2), (14 * 3600, 14 * 3600 / 5, 5))
+
+    def test_stars(self):
+        self.assertEqual([stars(v) for v in (None, 0.5, 1, 3.5, 5)], ["", "½", "★", "★★★½", "★★★★★"])
 
     def test_mix(self):
         self.assertEqual(mix("#000000", "#ffffff", 0.5), "#808080")

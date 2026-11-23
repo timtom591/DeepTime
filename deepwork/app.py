@@ -8,7 +8,7 @@ from .config import (APP_VERSION, GAP_THRESHOLD_S, MIN_SESSION_S, DEFAULT_AVG_S,
                      POST_SESSION_S, ICON_PATH, BG, FG, DIM, GRID, BORDER)
 from .store import Store
 from .util import fmt, hm, dur, now_iso, bar_color, pick_font, week_start, deadline_status
-from .widgets import link, select, entry, TagMenu
+from .widgets import link, select, entry, TagMenu, StarRating
 from .winapi import enable_dpi_awareness
 from .stats import Stats
 
@@ -92,12 +92,9 @@ class App(tk.Tk):
         self.post = tk.Frame(self, bg=BG)
         rr = tk.Frame(self.post, bg=BG)
         rr.pack()
-        tk.Label(rr, text="focus", bg=BG, fg=DIM, font=self.f_small).pack(side="left", padx=6)
-        self.rate_links = {}
-        for n in range(1, 6):
-            w = link(rr, str(n), lambda n=n: self._rate(n), self.f_small)
-            w.pack(side="left", padx=5)
-            self.rate_links[n] = w
+        tk.Label(rr, text="focus", bg=BG, fg=DIM, font=self.f_small).pack(side="left", padx=(0, 10))
+        self.stars = StarRating(rr, self.k, on_change=self._rate, size=17)
+        self.stars.pack(side="left")
         self.note = entry(self.post, self.f_small, width=36)
         self.note.pack(pady=(8, 0), ipady=3)
         self.note.bind("<FocusIn>", self._note_focus_in)
@@ -361,8 +358,7 @@ class App(tk.Tk):
     def _start_post(self):
         self.post_visible = True
         self.bottom.pack_forget()
-        for w in self.rate_links.values():
-            select(w, False)
+        self.stars.set(None)
         self._note_placeholder()
         self.post.pack(pady=(12, 0))
         self._arm_post_timer()
@@ -391,8 +387,7 @@ class App(tk.Tk):
     def _rate(self, n):
         if self.post_visible and self.last_sid:
             self.store.update(self.last_sid, focus_rating=n)
-            for k, w in self.rate_links.items():
-                select(w, k == n)
+            self.stars.set(n)
             self._refresh_stats()
             if self.focus_get() is not self.note:
                 self._arm_post_timer()

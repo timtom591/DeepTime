@@ -4,7 +4,7 @@ from datetime import datetime, date, timedelta
 
 from .config import BG, FG, DIM, ACCENT2, RED
 from .util import dur, parse_duration
-from .widgets import link, select, entry, TagMenu
+from .widgets import link, select, entry, TagMenu, StarRating
 
 
 class _Dialog(tk.Toplevel):
@@ -72,15 +72,9 @@ class SessionDialog(_Dialog):
         self.tag_lbl.pack(anchor="w")
         self._show_tag()
 
-        self.caption("focus rating")
-        rr = tk.Frame(self, bg=BG)
-        rr.pack(anchor="w")
-        self.rate_links = {}
-        for n in (None, 1, 2, 3, 4, 5):
-            w = link(rr, "none" if n is None else str(n), lambda n=n: self._set_rating(n), self.f_ui)
-            w.pack(side="left", padx=(0, 12))
-            self.rate_links[n] = w
-        self._set_rating(self.rating)
+        self.caption("focus rating  ·  left half of a star for a half star, click again to clear")
+        self.stars = StarRating(self, app.k, self.rating, self._set_rating, size=20)
+        self.stars.pack(anchor="w", pady=(2, 0))
 
         self.caption("note")
         self.e_note = entry(self, self.f_ui, (s or {}).get("note") or "", 44)
@@ -114,8 +108,6 @@ class SessionDialog(_Dialog):
 
     def _set_rating(self, n):
         self.rating = n
-        for k, w in self.rate_links.items():
-            select(w, k == n)
 
     def save(self):
         if self.menu is not None and self.menu.winfo_exists():
