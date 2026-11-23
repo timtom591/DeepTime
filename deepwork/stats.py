@@ -239,7 +239,7 @@ class Stats(tk.Toplevel):
         for label, done, target in rows:
             f = done / target if target else 0
             self.text(X, gy, label[:26], FG, self.f_ui)
-            pw = max(160, W - 440)
+            pw = max(160, min(520, W - 440))
             self.pill(X + 200, gy, pw, f)
             self.text(X + 220 + pw, gy, f"{dur(done)} / {dur(target)}", DIM, self.f_ui)
             self.text(X + W, gy, "✓ done" if f >= 1 else f"{f * 100:.0f}%",
@@ -332,7 +332,7 @@ class Stats(tk.Toplevel):
                 self.clickable(it, lambda n=new: self._set_year(n))
         jan1, dec31 = date(yr, 1, 1), date(yr, 12, 31)
         start = week_start(jan1)
-        step = min(18.0, (W - 30) / 54)              # squares grow with the window
+        step = min(22.0, (W - 30) / 54)              # squares grow with the window
         gx, gy, cs = X + 26, y + 40, step * 0.8
         for r, lab in ((0, "Mon"), (2, "Wed"), (4, "Fri")):
             self.text(X, gy + r * step + cs / 2, lab, DIM)
