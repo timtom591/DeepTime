@@ -8,9 +8,29 @@ Write-Host "Running tests..."
 python -m unittest discover -s tests -t . 2>&1 | Select-Object -Last 3
 if ($LASTEXITCODE -ne 0) { Write-Host "Tests failed - not rebuilding."; exit 1 }
 
-# Ask the app to close (it saves a running session), then wait for it to actually exit.
-if (Get-Process DeepWork -ErrorAction SilentlyContinue) {
-    taskkill /IM DeepWork.exe 2>$null | Out-Null
+# Ask the app to close the same way clicking X does, so a running session is saved.
+# (taskkill can deliver its close message to one of Tk's hidden helper windows, which ignore it,
+#  so post WM_CLOSE straight to each visible Deep Work window instead.)
+Add-Type -TypeDefinition @"
+using System; using System.Text; using System.Runtime.InteropServices;
+public static class DwWin {
+  delegate bool P(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumWindows(P p, IntPtr l);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+  public static int CloseVisible(uint pid) {
+    int n = 0;
+    EnumWindows((h, l) => { uint p; GetWindowThreadProcessId(h, out p);
+      var c = new StringBuilder(64); GetClassName(h, c, 64);
+      if (p == pid && IsWindowVisible(h) && c.ToString() == "TkTopLevel") { PostMessage(h, 0x0010, IntPtr.Zero, IntPtr.Zero); n++; }
+      return true; }, IntPtr.Zero);
+    return n; } }
+"@
+$running = Get-Process DeepWork -ErrorAction SilentlyContinue
+if ($running) {
+    foreach ($p in $running) { [void][DwWin]::CloseVisible([uint32]$p.Id) }
     $waited = 0
     while ((Get-Process DeepWork -ErrorAction SilentlyContinue) -and $waited -lt 20) { Start-Sleep -Seconds 1; $waited++ }
     if (Get-Process DeepWork -ErrorAction SilentlyContinue) {
