@@ -37,10 +37,13 @@ class Stats(tk.Toplevel):
         self.ui_font = tkfont.Font(font=self.f_ui)
         self.c = tk.Canvas(self, bg=BG, highlightthickness=0)
         self.c.pack(fill="both", expand=True)
-        self.bind("<MouseWheel>", lambda e: self.c.yview_scroll(-e.delta // 120 * 3, "units"))
-        for key, amount, what in (("<Up>", -3, "units"), ("<Down>", 3, "units"),
-                                  ("<Prior>", -1, "pages"), ("<Next>", 1, "pages")):
-            self.bind(key, lambda e, a=amount, w=what: self.c.yview_scroll(a, w))
+        self.c.configure(yscrollincrement=1)          # scroll in single pixels so motion can be eased
+        self._pending, self._scroll_job = 0.0, None
+        self.bind("<MouseWheel>", lambda e: self._smooth(-e.delta / 120 * 100))   # ~100 px per notch
+        self.bind("<Up>", lambda e: self._smooth(-80))
+        self.bind("<Down>", lambda e: self._smooth(80))
+        self.bind("<Prior>", lambda e: self._smooth(-0.9 * self.c.winfo_height() / self.k))
+        self.bind("<Next>", lambda e: self._smooth(0.9 * self.c.winfo_height() / self.k))
         self.bind("<Home>", lambda e: self.c.yview_moveto(0))
         self.bind("<End>", lambda e: self.c.yview_moveto(1))
         self._resize_job, self._drawn_w = None, None
@@ -96,6 +99,26 @@ class Stats(tk.Toplevel):
         self.c.tag_bind(item, "<Enter>", lambda e: self.c.config(cursor="hand2"))
         self.c.tag_bind(item, "<Leave>", lambda e: self.c.config(cursor=""))
 
+    def raster(self, x, y, w, h, rects, describe=None, tip=None):
+        """Paint many rectangles into ONE image item. Hundreds of separate canvas rectangles are
+        what made scrolling slow; an image is a single fast blit. Hover is worked out from the
+        mouse position: describe(px, py) -> tooltip text, with px, py relative to the box."""
+        k = self.k
+        img = tk.PhotoImage(width=max(1, round(w * k)), height=max(1, round(h * k)))
+        for x0, y0, x1, y1, colour in rects:
+            a, b, c2, d = (round((x0 - x) * k), round((y0 - y) * k), round((x1 - x) * k), round((y1 - y) * k))
+            if c2 > a and d > b:
+                img.put(colour, to=(a, b, c2, d))
+        self.images.append(img)                      # Tk forgets images nobody references
+        item = self.c.create_image(x, y, image=img, anchor="nw")
+        if describe and tip is not None:
+            def motion(e):
+                px, py = self.c.canvasx(e.x) / k - x, self.c.canvasy(e.y) / k - y
+                self.c.itemconfig(tip, text=describe(px, py) or "")
+            self.c.tag_bind(item, "<Motion>", motion)
+            self.c.tag_bind(item, "<Leave>", lambda e: self.c.itemconfig(tip, text=""))
+        return item
+
     def pill(self, x, y, w, f, h=6):
         self.c.create_line(x, y, x + w, y, width=h * self.k, capstyle="round", fill="#1E1E1E")
         if f > 0:
@@ -113,18 +136,18 @@ class Stats(tk.Toplevel):
             self.text(x - 8, yy, fmt_axis(top * frac), DIM, anchor="e")
         c.create_line(x, y + h, x + w, y + h, fill="#333333")
         gap = 1 if bw > 4 else 0
+        rects = []
         for i, v in enumerate(vals):
-            x0, x1 = x + i * bw + gap, x + (i + 1) * bw - gap
-            items = [c.create_rectangle(x0, y, x1, y + h, fill=BG, outline="")]
-            if v > 0:                               # stacked segments, e.g. one per tag
+            if v > 0:                                    # stacked segments, e.g. one per tag
+                x0, x1 = x + i * bw + gap, x + (i + 1) * bw - gap
+                segs = stacks[i] if stacks else [(v, ACCENT)]
                 base = y + h
-                for sv, scol in (stacks[i] if stacks else [(v, ACCENT)]):
+                for sv, scol in segs:
                     if sv > 0:
-                        sh = max(1.5, h * sv / top) if len(stacks[i] if stacks else [0]) == 1 else h * sv / top
-                        items.append(c.create_rectangle(x0, base - sh, x1, base, fill=scol, outline=""))
+                        sh = max(1.5, h * sv / top) if len(segs) == 1 else h * sv / top
+                        rects.append((x0, base - sh, x1, base, scol))
                         base -= sh
-            for it in items:
-                self.hover(it, tip, tips[i])
+        self.raster(x, y, w, h, rects, lambda px, py: tips[min(n - 1, max(0, int(px // bw)))], tip)
         for i, lab in labels:
             self.text(x + (i + 0.5) * bw, y + h + 12, lab, DIM, anchor="center")
         if cum and vals and sum(vals) > 0:
@@ -154,6 +177,7 @@ class Stats(tk.Toplevel):
     def draw(self):
         c = self.c
         c.delete("all")
+        self.images = []
         cw = c.winfo_width()
         if cw > 1:                                   # fit the layout to the window width
             self.W = max(self.MIN_W, cw / self.k - 2 * self.X)
@@ -168,6 +192,23 @@ class Stats(tk.Toplevel):
             y = part(y)
         c.scale("all", 0, 0, self.k, self.k)
         c.config(scrollregion=(0, 0, (self.W + 2 * self.X) * self.k, (y + 20) * self.k))
+
+    def _smooth(self, dist):
+        """Queue a scroll of dist (unscaled px) and glide there: each frame covers a third of
+        what is left, so quick wheel flicks accumulate and everything eases out."""
+        self._pending += dist * self.k
+        if self._scroll_job is None:
+            self._scroll_step()
+
+    def _scroll_step(self):
+        step = self._pending / 3 if abs(self._pending) > 3 else self._pending
+        n = int(round(step))
+        if n:
+            self.c.yview_scroll(n, "units")
+        self._pending -= n if n else self._pending
+        self._scroll_job = self.after(10, self._scroll_step) if abs(self._pending) >= 1 else None
+        if self._scroll_job is None:
+            self._pending = 0.0
 
     def _on_resize(self, e):
         """Redraw to the new width, debounced so dragging the edge stays smooth."""
@@ -394,19 +435,26 @@ class Stats(tk.Toplevel):
         base = self.col(self.tag_filter) if self.tag_filter else None   # filtered: shades of the tag colour
         heat = ([HEAT[0]] + [mix(HEAT[0], base, t) for t in (0.3, 0.5, 0.7, 0.9)] + [mix(base, "#FFFFFF", 0.3)]
                 if base else HEAT)
-        d = jan1
+        cells, d = [], jan1
         while d <= dec31:
             col, row = (d - start).days // 7, d.weekday()
             if d.day == 1:
                 self.text(gx + col * step, gy - 12, d.strftime("%b"), DIM)
             mins = self.by_day.get(d, 0) / 60
-            lvl = max(k for k, t in enumerate(HEAT_MIN) if mins >= t) if mins > 0 else 0
-            it = c.create_rectangle(gx + col * step, gy + row * step, gx + col * step + cs, gy + row * step + cs,
-                                    fill=heat[lvl] if d <= today else "#141414",
-                                    outline=ACCENT2 if d == today else "")
-            if d <= today:
-                self.hover(it, tip, f"{d.strftime('%a %d %b %Y')}: {dur(mins * 60)}")
+            lvl = max(i for i, t in enumerate(HEAT_MIN) if mins >= t) if mins > 0 else 0
+            x0, y0 = gx + col * step, gy + row * step
+            cells.append((x0, y0, x0 + cs, y0 + cs, heat[lvl] if d <= today else "#141414"))
+            if d == today:
+                c.create_rectangle(x0 - 1.5, y0 - 1.5, x0 + cs + 1.5, y0 + cs + 1.5, outline=ACCENT2)
             d += timedelta(days=1)
+
+        def day_tip(px, py):
+            col, row = int(px // step), int(py // step)
+            day = start + timedelta(days=col * 7 + row)
+            if px % step > cs or py % step > cs or not (jan1 <= day <= min(dec31, today)):
+                return ""
+            return f"{day.strftime('%a %d %b %Y')}: {dur(self.by_day.get(day, 0))}"
+        self.raster(gx, gy, 54 * step, 7 * step, cells, day_tip, tip)
         studied = [d for d in self.by_day if d.year == yr and self.by_day[d] >= 60]
         cur, d = 0, today if self.by_day.get(today, 0) >= 60 else today - timedelta(days=1)
         while self.by_day.get(d, 0) >= 60:
