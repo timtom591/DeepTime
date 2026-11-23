@@ -1,0 +1,9 @@
+C:\Users\gaksa\Deepwork\data\deepwork.db: erased 0 window records
+C:\Users\gaksa\Deepwork\data\backups\deepwork-2026-11-15.db: erased 0 window records
+C:\Users\gaksa\Deepwork\data\backups\deepwork-2026-11-19.db: erased 189 window records
+C:\Users\gaksa\Deepwork\data\backups\deepwork-2026-11-21.db: erased 189 window records
+C:\Users\gaksa\Deepwork\data\backups\deepwork-2026-11-23.db: erased 189 window records
+C:\Users\gaksa\AppData\Roaming\DeepWork\deepwork.db.migrated: erased 0 window records
+C:\Users\gaksa\AppData\Roaming\DeepWork\backups\deepwork-2026-11-15.db: erased 0 window records
+C:\Users\gaksa\AppData\Local\Packages\Claude_pzs8sxrjxfjjc\LocalCache\Roaming\DeepWork\deepwork.db.migrated: erased 20 window records
+C:\Users\gaksa\AppData\Local\Packages\Claude_pzs8sxrjxfjjc\LocalCache\Roaming\DeepWork\backups\deepwork-2026-11-15.db: erased 0 window records

@@ -7,7 +7,7 @@ from collections import defaultdict
 from datetime import datetime, date, timedelta
 
 from .config import BG, FG, DIM, GRID, ACCENT, ACCENT2, RED, AMBER, GREEN, HEAT, HEAT_MIN, EXPORT_DIR, UNTAGGED
-from .util import dur, split, bar_color, week_start, mix, week_pace, deadline_status
+from .util import dur, split, bar_color, week_start, mix, week_pace, deadline_status, stars
 from .widgets import TagMenu
 from .editor import SessionDialog, GoalsDialog
 
@@ -367,8 +367,8 @@ class Stats(tk.Toplevel):
             self.clickable(it, lambda i=sid, l=label: self._retag_menu(i, l))
             extra = "added by hand" if manual else (f"{pauses} pause{'s' * (pauses != 1)}" if pauses else "no pauses")
             self.text(X + 480, ry, extra, DIM, self.f_ui)
-            self.text(X + W, ry, ("●" * rating + "○" * (5 - rating)) if rating else "unrated",
-                      ACCENT2 if rating else DIM, self.f_ui, anchor="e")
+            self.text(X + W, ry, stars(rating) if rating else "unrated", GREEN if rating else DIM,
+                      self.f_ui, anchor="e")
             if note:
                 self.text(X + 16, ry + 19, "“" + (note if len(note) <= 95 else note[:94] + "…") + "”", DIM, self.f_note)
                 ry += 19
@@ -556,7 +556,7 @@ class Stats(tk.Toplevel):
             self.text(X + 150, ty, str(len(lst)), DIM, self.f_ui)
             self.text(X + 230, ty, dur(total), FG, self.f_ui)
             self.text(X + 320, ty, dur(total / len(lst)), DIM, self.f_ui)
-            self.text(X + 420, ty, f"{statistics.mean(rated):.1f}" if rated else "–", DIM, self.f_ui)
+            self.text(X + 420, ty, f"{statistics.mean(rated):.1f} ★" if rated else "–", DIM, self.f_ui)
             bw = 80 * total / top
             c.create_rectangle(X + 510, ty - 4, X + 510 + max(2, bw), ty + 4, fill=self.col(name), outline="")
             self.text(X + 516 + bw, ty, f"{100 * total / grand:.0f}%", DIM)
@@ -587,13 +587,17 @@ class Stats(tk.Toplevel):
         tip = self.section(y, "Focus ratings")
         ss = [s for s in self.ss if s[0] >= self.cut_dt]
         rated = [s for s in ss if s[3]]
-        counts = [sum(1 for s in rated if s[3] == r) for r in range(1, 6)]
-        avg_len = [statistics.mean([s[1] for s in rated if s[3] == r]) if counts[r - 1] else 0 for r in range(1, 6)]
+        steps = [h / 2 for h in range(1, 11)]            # ½ … ★★★★★
+        groups = [[s for s in rated if abs(s[3] - v) < 0.01] for v in steps]
+        counts = [len(g) for g in groups]
         self.bars(X + 52, y + 40, W - 112, 100, counts, tip,
-                  [f"Rated {r}: {counts[r - 1]} sessions, average {dur(avg_len[r - 1])}" for r in range(1, 6)],
-                  [(r - 1, str(r)) for r in range(1, 6)], fmt_axis=lambda v: f"{v:.0f}")
+                  [f"{stars(v)}  {n} session{'s' * (n != 1)}" + (f", average {dur(statistics.mean(x[1] for x in g))}" if g else "")
+                   for v, n, g in zip(steps, counts, groups)],
+                  [(0, "½"), (1, "★"), (3, "★★"), (5, "★★★"), (7, "★★★★"), (9, "★★★★★")],
+                  fmt_axis=lambda v: f"{v:.0f}", stacks=[[(n, GREEN)] for n in counts])
         if rated:
-            self.text(X, y + 170, f"Average rating {statistics.mean(s[3] for s in rated):.1f}   ·   "
+            avg = statistics.mean(s[3] for s in rated)
+            self.text(X, y + 170, f"Average {avg:.1f}  {stars(round(avg * 2) / 2)}   ·   "
                                   f"Rated {len(rated)}/{len(ss)} sessions", DIM)
         return y + 210
 

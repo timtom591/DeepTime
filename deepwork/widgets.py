@@ -1,8 +1,8 @@
 """Shared dark-theme widgets."""
 import tkinter as tk
 
-from .config import BG, FG, DIM, PANEL, BORDER, ACCENT, ACCENT2, TAG_COLORS
-from .util import clean_tag
+from .config import BG, FG, DIM, PANEL, BORDER, ACCENT, ACCENT2, TAG_COLORS, GREEN
+from .util import clean_tag, star_points, clip_left, mix
 
 
 def link(parent, text, cmd, font, fg=DIM, bg=BG, **kw):
@@ -148,3 +148,55 @@ class TagMenu(tk.Toplevel):
             self.placed = True
         self.lift()
         (target or e).focus_force()
+
+
+class StarRating(tk.Canvas):
+    """Five clickable stars with half-star precision, Letterboxd style.
+    Left half of a star = half star; clicking the current value clears it. on_change(value or None)."""
+
+    def __init__(self, parent, k, value=None, on_change=None, size=18, bg=BG):
+        self.s, self.gap = size * k, 3 * k
+        super().__init__(parent, width=int(5 * self.s + 4 * self.gap) + 2, height=int(self.s) + 2,
+                         bg=bg, highlightthickness=0, cursor="hand2")
+        self.value, self.preview, self.on_change = value, None, on_change
+        self.bind("<Motion>", lambda e: self._show(self._at(e.x)))
+        self.bind("<Leave>", lambda e: self._show(None))
+        self.bind("<Button-1>", lambda e: self._click(self._at(e.x)))
+        self.draw()
+
+    def _at(self, x):
+        for i in range(5):
+            x0 = 1 + i * (self.s + self.gap)
+            if x < x0 + self.s + self.gap / 2:
+                return i + (0.5 if x < x0 + self.s / 2 else 1.0)
+        return 5.0
+
+    def _show(self, v):
+        self.preview = v
+        self.draw()
+
+    def _click(self, v):
+        self.value = None if v == self.value else v
+        self.preview = None
+        self.draw()
+        if self.on_change:
+            self.on_change(self.value)
+
+    def set(self, v):
+        self.value = v
+        self.draw()
+
+    def draw(self):
+        self.delete("all")
+        v = self.preview if self.preview is not None else (self.value or 0)
+        colour = mix(GREEN, "#FFFFFF", 0.25) if self.preview is not None else GREEN
+        r = self.s / 2
+        for i in range(5):
+            cx = 1 + i * (self.s + self.gap) + r
+            pts = star_points(cx, 1 + r * 1.05, r, r * 0.48)
+            self.create_polygon(pts, fill="#2A2A2A", outline="")
+            part = v - i
+            if part >= 1:
+                self.create_polygon(pts, fill=colour, outline="")
+            elif part >= 0.5:
+                self.create_polygon(clip_left(pts, cx), fill=colour, outline="")

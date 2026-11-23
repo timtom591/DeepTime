@@ -125,3 +125,35 @@ def deadline_status(done_s, target_s, today, due, recent_per_day=None):
     else:
         state = "behind"
     return dict(left=left, days_left=max(0, days_left), per_day=per_day, state=state)
+
+
+def stars(v):
+    """Rating as stars, Letterboxd style: 3.5 -> '★★★½', 0.5 -> '½', None -> ''."""
+    if not v:
+        return ""
+    full = int(v)
+    return "★" * full + ("½" if v - full >= 0.5 else "")
+
+
+def star_points(cx, cy, outer, inner):
+    """The 10 corners of a five-pointed star, first point straight up."""
+    import math
+    pts = []
+    for i in range(10):
+        r = outer if i % 2 == 0 else inner
+        a = math.radians(-90 + 36 * i)
+        pts.append((cx + r * math.cos(a), cy + r * math.sin(a)))
+    return pts
+
+
+def clip_left(pts, xc):
+    """The part of a polygon left of the vertical line x = xc (Sutherland-Hodgman)."""
+    out = []
+    for i in range(len(pts)):
+        (x1, y1), (x2, y2) = pts[i], pts[(i + 1) % len(pts)]
+        if x1 <= xc:
+            out.append((x1, y1))
+        if (x1 <= xc) != (x2 <= xc):
+            t = (xc - x1) / (x2 - x1)
+            out.append((xc, y1 + t * (y2 - y1)))
+    return out
