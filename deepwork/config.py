@@ -32,3 +32,6 @@ BAR_STOPS = [(0.0, RED), (0.25, RED), (0.8, AMBER), (1.0, GREEN), (1.1, ACCENT)]
 TAG_COLORS = ["#4FA3FF", "#F5A524", "#46C46E", "#A78BFA", "#F472B6",
               "#2DD4BF", "#FB923C", "#A3E635", "#38BDF8", "#FB7185"]
 UNTAGGED = "#6B6B6B"
+
+# progress-bar baseline: weighted average of your most recent sessions
+AVG_LAST_N, AVG_RECENT_N, AVG_RECENT_WEIGHT = 10, 5, 2.0   # last 10 sessions, newest 5 count double

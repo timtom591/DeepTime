@@ -5,8 +5,9 @@ import sqlite3
 from datetime import datetime, date, timedelta
 from pathlib import Path
 
-from .config import APP_VERSION, DB_PATH, BACKUPS_KEPT, MIN_SESSION_S, TAG_COLORS
-from .util import now_iso
+from .config import (APP_VERSION, DB_PATH, BACKUPS_KEPT, MIN_SESSION_S, TAG_COLORS,
+                     AVG_LAST_N, AVG_RECENT_N, AVG_RECENT_WEIGHT)
+from .util import now_iso, weighted_recent_avg
 
 SCHEMA_VERSION = 6
 DONE = "status IN ('done','recovered')"   # sessions that count towards stats
@@ -203,7 +204,11 @@ class Store:
         return self.c.execute(q, args).fetchone()[0]
 
     def avg_duration(self):
-        return self.c.execute(f"SELECT AVG(duration_s) FROM sessions WHERE {DONE}").fetchone()[0]
+        """Your recent average session: the last AVG_LAST_N sessions, the newest AVG_RECENT_N weighted
+        AVG_RECENT_WEIGHT times as much, so the progress bar follows how you work now."""
+        rows = [r[0] for r in self.c.execute(
+            f"SELECT duration_s FROM sessions WHERE {DONE} ORDER BY start_ts DESC LIMIT ?", (AVG_LAST_N,))]
+        return weighted_recent_avg(rows, AVG_RECENT_N, AVG_RECENT_WEIGHT)
 
     def sessions(self):
         """(start dt, focus s, tag, rating, id, pauses, note) for every counted session, oldest first."""

@@ -8,11 +8,10 @@ from .config import (APP_VERSION, GAP_THRESHOLD_S, MIN_SESSION_S, DEFAULT_AVG_S,
                      POST_SESSION_S, ICON_PATH, BG, FG, DIM, GRID, BORDER)
 from .store import Store
 from .util import fmt, hm, dur, now_iso, bar_color, pick_font, week_start, deadline_status
-from .widgets import link, select, entry, TagMenu, StarRating
+from .widgets import link, select, entry, TagMenu, StarRating, HintEntry
 from .winapi import enable_dpi_awareness
 from .stats import Stats
 
-NOTE_HINT = "what did you get done?  ·  Enter to save"
 
 
 class App(tk.Tk):
@@ -79,9 +78,16 @@ class App(tk.Tk):
         self.dl_lbl = tk.Label(self, bg=BG, fg=DIM, font=self.f_small)   # deadline progress for the tag
         self._show_tag()
 
+        # session note, writable before you start (Enter starts the session) and while it runs
+        self.plan = HintEntry(self, self.f_small, "what are you working on?", width=36)
+        self.plan.pack(pady=(10, 0), ipady=3)
+        self.plan.bind("<Return>", lambda e: self._plan_return())
+        self.plan.bind("<Escape>", lambda e: (self.focus_set(), "break")[1])
+
         # controls
         ctl = tk.Frame(self, bg=BG)
         ctl.pack(pady=(12, 0))
+        self.ctl = ctl
         self.start_btn = link(ctl, "start", self._toggle, self.f_ui)
         self.start_btn.pack(side="left", padx=10)
         self.stop_btn = link(ctl, "stop", lambda: self._stop("manual"), self.f_ui)
@@ -95,13 +101,13 @@ class App(tk.Tk):
         tk.Label(rr, text="focus", bg=BG, fg=DIM, font=self.f_small).pack(side="left", padx=(0, 10))
         self.stars = StarRating(rr, self.k, on_change=self._rate, size=17)
         self.stars.pack(side="left")
-        self.note = entry(self.post, self.f_small, width=36)
+        self.note = HintEntry(self.post, self.f_small, "what did you get done?  ·  Enter to save", width=36)
         self.note.pack(pady=(8, 0), ipady=3)
-        self.note.bind("<FocusIn>", self._note_focus_in)
-        self.note.bind("<FocusOut>", self._note_focus_out)
+        self.note.bind("<FocusIn>", self._note_focus_in, add="+")
+        self.note.bind("<FocusOut>", self._note_focus_out, add="+")
         self.note.bind("<Return>", lambda e: self._save_note())
         self.note.bind("<Escape>", lambda e: (self._end_post(), "break")[1])
-        self._note_placeholder()
+        self.saved_note = None
 
         # keys and window events
         self.bind("<space>", lambda e: self._key(self._toggle))
@@ -126,9 +132,10 @@ class App(tk.Tk):
         fn()
 
     def _click_away(self, e):
-        """Clicking anywhere else in the window takes the cursor out of the note box."""
+        """Clicking anywhere else in the window takes the cursor out of a text box."""
         try:
-            if e.widget is not self.note and self.focus_get() is self.note:
+            f = self.focus_get()
+            if isinstance(f, tk.Entry) and e.widget is not f:
                 self.focus_set()
         except Exception:
             pass
@@ -304,7 +311,7 @@ class App(tk.Tk):
         c.create_line(xa, y, xb, y, width=h, capstyle="round", fill="#1E1E1E")
         if f > 0:
             c.create_line(xa, y, xa + (xb - xa) * min(f, 1.0) + 0.01, y, width=h, capstyle="round", fill=bar_color(f))
-        c.create_text(w / 2, h + 11 * k, text=f"{f * 100:.0f}% of your average  ·  {dur(self.avg)}",
+        c.create_text(w / 2, h + 11 * k, text=f"{f * 100:.0f}% of your recent average  ·  {dur(self.avg)}",
                       fill=DIM, font=self.f_small)
 
     def _finish(self, reason):
@@ -322,6 +329,7 @@ class App(tk.Tk):
             completed=int(reason == "countdown_done" or (self.mode == "timer" and reason == "manual")),
             status=status, stop_reason=reason, pause_count=self.pauses,
             longest_stretch_s=int(max(self.longest, self.stretch)), label=self.cur_tag,
+            note=self.plan.value() or None,
             tz_offset=now.astimezone().strftime("%z"), host=socket.gethostname(),
             app_version=APP_VERSION), self.ev, [])
         self.ev = None
@@ -354,12 +362,22 @@ class App(tk.Tk):
         self._finish("window_closed")
         self.destroy()
 
-    # ------------------------------------------------------------ after a session: rating + note
+    # ------------------------------------------------------------ session note: before, during and after
+    def _plan_return(self):
+        """Enter in the 'working on' box: start the session if idle, otherwise just leave the box."""
+        self.focus_set()
+        if not self.running:
+            self._toggle()
+        return "break"
+
     def _start_post(self):
         self.post_visible = True
         self.bottom.pack_forget()
         self.stars.set(None)
-        self._note_placeholder()
+        self.saved_note = self.store.get_session(self.last_sid)["note"] if self.last_sid else None
+        self.note.set_value(self.saved_note or "")       # carries over what you wrote beforehand
+        self.plan.set_value("")
+        self.plan.pack_forget()
         self.post.pack(pady=(12, 0))
         self._arm_post_timer()
 
@@ -374,13 +392,14 @@ class App(tk.Tk):
             self.post_job = None
         if not self.post_visible:
             return
-        text = "" if self.note_empty else self.note.get().strip()
-        if text and self.last_sid:                     # never lose a typed note
+        text = self.note.value() or None
+        if self.last_sid and text != self.saved_note:   # never lose an edit to the note
             self.store.update(self.last_sid, note=text)
             self._refresh_stats()
         self.post_visible = False
         self.post.pack_forget()
         self.bottom.pack(pady=(14, 0))
+        self.plan.pack(before=self.ctl, pady=(10, 0), ipady=3)
         self.focus_set()
         self.refresh()
 
@@ -392,30 +411,19 @@ class App(tk.Tk):
             if self.focus_get() is not self.note:
                 self._arm_post_timer()
 
-    def _note_placeholder(self):
-        self.note.delete(0, "end")
-        self.note.insert(0, NOTE_HINT)
-        self.note.config(fg=DIM)
-        self.note_empty = True
-
     def _note_focus_in(self, _):
         if self.post_job:                       # don't vanish while typing
             self.after_cancel(self.post_job)
             self.post_job = None
-        if self.note_empty:
-            self.note.delete(0, "end")
-            self.note.config(fg=FG)
-            self.note_empty = False
 
     def _note_focus_out(self, _):
-        if not self.note.get().strip():
-            self._note_placeholder()
         if self.post_visible:
             self._arm_post_timer()
 
     def _save_note(self):
         self._end_post()
         return "break"
+
 
 
 def main():
