@@ -6,7 +6,8 @@ from pathlib import Path
 import sqlite3
 
 from deepwork.store import Store
-from deepwork.util import parse_duration, bar_color, clean_tag, now_iso, split, deadline_status, week_pace, mix, stars
+from deepwork.util import (parse_duration, bar_color, clean_tag, now_iso, split, deadline_status, week_pace,
+                           mix, stars, weighted_recent_avg)
 
 
 class StoreTests(unittest.TestCase):
@@ -115,6 +116,16 @@ class StoreTests(unittest.TestCase):
         s.close()
 
 
+    def test_avg_uses_last_ten_newest_five_double(self):
+        base = datetime(2026, 11, 1, 9)
+        for i in range(2):                                      # old, should be ignored
+            self.timed(base + timedelta(days=i), 120)
+        for i in range(5):                                      # sessions 6-10 back
+            self.timed(base + timedelta(days=2 + i), 30)
+        for i in range(5):                                      # newest 5
+            self.timed(base + timedelta(days=7 + i), 60)
+        self.assertAlmostEqual(self.s.avg_duration(), 50 * 60)  # (5*60*2 + 5*30) / 15
+
     def test_tag_colours_and_deadlines(self):
         self.s.add_tag("A")
         self.s.add_tag("B")
@@ -151,6 +162,12 @@ class UtilTests(unittest.TestCase):
         self.assertEqual(deadline_status(5000, 3600, date(2026, 11, 23), date(2026, 11, 30), 0)["state"], "done")
         self.assertEqual(deadline_status(0, 36000, date(2026, 11, 23), date(2026, 11, 27), 3600)["state"], "behind")
         self.assertEqual(week_pace(6 * 3600, 20 * 3600, 2), (14 * 3600, 14 * 3600 / 5, 5))
+
+    def test_weighted_recent_avg(self):
+        self.assertIsNone(weighted_recent_avg([]))
+        self.assertEqual(weighted_recent_avg([40]), 40)
+        self.assertAlmostEqual(weighted_recent_avg([60] * 5 + [30] * 5), 50)
+        self.assertAlmostEqual(weighted_recent_avg([60, 30]), 45)   # fewer than 5: all equal weight
 
     def test_stars(self):
         self.assertEqual([stars(v) for v in (None, 0.5, 1, 3.5, 5)], ["", "½", "★", "★★★½", "★★★★★"])

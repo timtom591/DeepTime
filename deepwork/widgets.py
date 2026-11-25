@@ -200,3 +200,39 @@ class StarRating(tk.Canvas):
                 self.create_polygon(pts, fill=colour, outline="")
             elif part >= 0.5:
                 self.create_polygon(clip_left(pts, cx), fill=colour, outline="")
+
+
+class HintEntry(tk.Entry):
+    """Text box that shows grey hint text while it is empty. value() never returns the hint."""
+
+    def __init__(self, parent, font, hint, width=22, bg=BG):
+        super().__init__(parent, bg=bg, fg=FG, insertbackground=FG, bd=0, font=font, width=width,
+                         highlightthickness=1, highlightbackground=BORDER, highlightcolor=ACCENT)
+        self.hint, self.empty = hint, False
+        self.bind("<FocusIn>", self._focus_in, add="+")
+        self.bind("<FocusOut>", self._focus_out, add="+")
+        self.set_value("")
+
+    def _focus_in(self, _):
+        if self.empty:
+            self.delete(0, "end")
+            self.config(fg=FG)
+            self.empty = False
+
+    def _focus_out(self, _):
+        if not self.get().strip():
+            self.set_value("")
+
+    def value(self):
+        return "" if self.empty else self.get().strip()
+
+    def set_value(self, text):
+        self.delete(0, "end")
+        if text:
+            self.insert(0, text)
+            self.config(fg=FG)
+            self.empty = False
+        else:
+            self.insert(0, self.hint)
+            self.config(fg=DIM)
+            self.empty = True
