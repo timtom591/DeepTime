@@ -34,6 +34,7 @@ class Stats(tk.Toplevel):
         self.minsize(int((self.MIN_W + 2 * self.X) * self.k), int(400 * self.k))
         self.f_title, self.f_head = (app.thin, 20), (app.ui, 12)
         self.f_ui, self.f_small, self.f_note = app.f_ui, app.f_small, (app.ui, 9, "italic")
+        self.f_big, self.f_big_stars = (app.thin, 22), (app.ui, 14)
         self.ui_font = tkfont.Font(font=self.f_ui)
         self.c = tk.Canvas(self, bg=BG, highlightthickness=0)
         self.c.pack(fill="both", expand=True)
@@ -50,6 +51,7 @@ class Stats(tk.Toplevel):
         self.c.bind("<Configure>", self._on_resize)
         self.period, self.year, self.tag_filter = 91, date.today().year, None
         self.n_recent, self.pop, self.status_msg = 5, None, ""
+        self.mode = app.store.get("chart_mode") or "bars"          # bars | lines
         self.reload()
 
     # ------------------------------------------------------------ data
@@ -118,6 +120,71 @@ class Stats(tk.Toplevel):
             self.c.tag_bind(item, "<Motion>", motion)
             self.c.tag_bind(item, "<Leave>", lambda e: self.c.itemconfig(tip, text=""))
         return item
+
+    def lines(self, x, y, w, h, series, tip, tips, labels=(), fmt_axis=lambda v: dur(v * 60), top=None):
+        """One line per series: (name, colour, values); None in values leaves a gap."""
+        c = self.c
+        allv = [v for _, _, vals in series for v in vals if v]
+        top = top or (max(allv) if allv else 1)
+        n = max(1, len(tips))
+        bw = w / n
+        for frac in (0.5, 1.0):
+            yy = y + h - h * frac
+            c.create_line(x, yy, x + w, yy, fill=GRID, dash=(2, 4))
+            self.text(x - 8, yy, fmt_axis(top * frac), DIM, anchor="e")
+        c.create_line(x, y + h, x + w, y + h, fill="#333333")
+        for _, colour, vals in series:
+            segs, cur = [], []
+            for i, v in enumerate(vals):
+                if v is None:
+                    if cur:
+                        segs.append(cur)
+                    cur = []
+                    continue
+                cur.append((x + (i + 0.5) * bw, y + h - h * min(v, top) / top))
+            if cur:
+                segs.append(cur)
+            for sg in segs:
+                if len(sg) == 1:
+                    (qx, qy), = sg
+                    c.create_oval(qx - 2.5, qy - 2.5, qx + 2.5, qy + 2.5, fill=colour, outline="")
+                else:
+                    c.create_line(*[v for pt in sg for v in pt], fill=colour, width=1.8 * self.k,
+                                  joinstyle="round", capstyle="round")
+        for i, lab in labels:
+            self.text(x + (i + 0.5) * bw, y + h + 12, lab, DIM, anchor="center")
+        self.raster(x, y, w, h, [], lambda px, py: tips[min(n - 1, max(0, int(px // bw)))], tip)
+
+    def legend(self, sy, series):
+        """Tag colour key on a section's title line (line view)."""
+        lx = self.X + 190
+        for name, colour, _ in series:
+            lab = name or "untagged"
+            self.text(lx, sy, "●", colour)
+            self.text(lx + 11, sy, lab, DIM)
+            lx += 11 + self.measure(lab) * 0.9 + 16
+
+    def plot(self, x, y, w, h, tip, names, per, order, vals=None, labels=(), fmt_axis=lambda v: dur(v * 60),
+             fmt_val=lambda v: dur(v * 60), cum=False, top=None, section_y=None):
+        """A chart as stacked bars or as one line per tag, depending on the view switch.
+        per[i] is {tag: value} for slot i (None = no data); names[i] labels slot i in the read-out."""
+        if vals is None:
+            vals = [sum(v for v in pt.values() if v) for pt in per]
+        if self.mode == "lines":
+            series = [(t, self.col(t), [pt.get(t) for pt in per]) for t in order]
+            series = [sr for sr in series if any(v for v in sr[2] if v)]
+            tips = [f"{names[i]}:   " + ("   ".join(f"{t or 'untagged'} {fmt_val(pt[t])}" for t in order if pt.get(t))
+                                         or "nothing") for i, pt in enumerate(per)]
+            self.lines(x, y, w, h, series, tip, tips, labels, fmt_axis, top)
+            if section_y is not None:
+                self.legend(section_y, series)
+        else:
+            stacks = [[(pt[t], self.col(t)) for t in order if pt.get(t)] for pt in per]
+            self.bars(x, y, w, h, vals, tip, [f"{names[i]}: {fmt_val(v)}" for i, v in enumerate(vals)],
+                      labels, fmt_axis, cum, top, stacks)
+
+    def order(self):
+        return [self.tag_filter] if self.tag_filter else self.tag_list + [None]
 
     def pill(self, x, y, w, f, h=6):
         self.c.create_line(x, y, x + w, y, width=h * self.k, capstyle="round", fill="#1E1E1E")
@@ -251,20 +318,69 @@ class Stats(tk.Toplevel):
                 it = self.text(tx, y, lab, fg, self.f_ui)
                 self.clickable(it, lambda n=name: self._set_tag(n))
                 tx += self.measure(lab) + 18
-                if tx > X + W - 80:
+                if tx > X + W - 170:
                     tx, y = X, y + 22
+        if not self.tag_list:
+            y += 40
+        px = X + W                                   # bars / lines switch
+        for mode in ("lines", "bars"):
+            it = self.text(px, y, mode, FG if self.mode == mode else DIM, self.f_ui, anchor="e")
+            self.clickable(it, lambda m=mode: self._set_chart_mode(m))
+            px -= self.measure(mode) + 14
+        self.text(px, y, "view", DIM, anchor="e")
         return y + 52
 
     def _today(self, y):
-        X, today = self.X, self.today
-        self.section(y, "Today")
+        X, W, c, today = self.X, self.W, self.c, self.today
+        tip = self.section(y, "Today")
+        sess = [x for x in self.ss if x[0].date() == today]
         t_sec = self.by_day.get(today, 0)
-        t_n = sum(1 for s in self.ss if s[0].date() == today)
-        wk = sum(self.by_day.get(today - timedelta(days=i), 0) for i in range(today.weekday() + 1))
-        self.text(X, y + 24, f"Focused {dur(t_sec)} across {t_n} session{'s' * (t_n != 1)} today."
-                  if t_n else "No deep work logged yet today.", DIM, self.f_ui)
-        self.text(X, y + 44, f"This week: {dur(wk)}", DIM, self.f_ui)
-        return y + 82
+        rated = [x[3] for x in sess if x[3]]
+
+        def change(prev):
+            if not t_sec and not prev:
+                return "–", DIM
+            d = t_sec - prev
+            if abs(d) < 60:
+                return "→ same", DIM
+            return (f"▲ {dur(d)}", GREEN) if d > 0 else (f"▼ {dur(-d)}", RED)
+
+        tiles = [("focused", dur(t_sec), FG, self.f_big), ("sessions", str(len(sess)), FG, self.f_big),
+                 ("average focus", stars(round(statistics.mean(rated) * 2) / 2) if rated else "–",
+                  GREEN if rated else DIM, self.f_big_stars if rated else self.f_big),
+                 ("vs yesterday", *change(self.by_day.get(today - timedelta(days=1), 0)), self.f_big),
+                 (f"vs last {today:%A}", *change(self.by_day.get(today - timedelta(days=7), 0)), self.f_big)]
+        tw = W / len(tiles)
+        for i, (label, value, colour, font) in enumerate(tiles):
+            self.text(X + i * tw, y + 40, value, colour, font)
+            self.text(X + i * tw, y + 66, label, DIM)
+
+        ty = y + 102                                 # timeline of today's focus, coloured by tag
+        day0 = datetime.combine(today, datetime.min.time())
+        spans = []
+        for a, b, lab in self.iv:
+            a2, b2 = max(a, day0), min(b, day0 + timedelta(days=1))
+            if b2 > a2:
+                spans.append((a2, b2, lab))
+        h0 = min([7] + [a.hour for a, _, _ in spans])
+        hours = 24 - h0
+
+        def px(t):
+            return X + W * ((t - day0).total_seconds() / 3600 - h0) / hours
+
+        c.create_rectangle(X, ty - 6, X + W, ty + 6, fill="#1A1A1A", outline="")
+        for a, b, lab in spans:
+            it = c.create_rectangle(px(a), ty - 6, max(px(a) + 2, px(b)), ty + 6, fill=self.col(lab), outline="")
+            self.hover(it, tip, f"{('#' + lab) if lab else 'untagged'}   {a:%H:%M}–{b:%H:%M}   "
+                                f"{dur((b - a).total_seconds())}")
+        for hh in range(h0, 25, 3 if hours > 12 else 2):
+            self.text(X + W * (hh - h0) / hours, ty + 18, f"{hh % 24:02d}", DIM, anchor="center")
+        now = datetime.now()
+        if now.date() == today:
+            c.create_line(px(now), ty - 10, px(now), ty + 10, fill=ACCENT2, width=1.5 * self.k)
+        if not spans:
+            self.text(X + W / 2, ty, "no deep work logged yet today", DIM, anchor="center")
+        return ty + 56
 
     def col(self, tag):
         """A tag's colour; untagged is grey."""
@@ -482,35 +598,28 @@ class Stats(tk.Toplevel):
     def _focus_time(self, y):
         X, W, today, days, cutoff = self.X, self.W, self.today, self.days, self.cutoff
         weekly = days > 120
-        tip = self.section(y, "Focus time",
-                           ("Per week" if weekly else "Per day") + " in the selected period, with cumulative total")
-        vals, tips, labels, stacks = [], [], [], []
-        order = [self.tag_filter] if self.tag_filter else self.tag_list + [None]
-
-        def segs(days_list):                       # minutes per tag, stacked in tag colours
-            out = [(sum(self.tag_day.get((t, d), 0) for d in days_list) / 60, self.col(t)) for t in order]
-            return [x for x in out if x[0] > 0]
+        tip = self.section(y, "Focus time", ("Per week" if weekly else "Per day") + " in the selected period" +
+                           ("  ·  one line per tag" if self.mode == "lines" else ", with cumulative total"))
+        buckets, labels = [], []
         if weekly:
             first, k = week_start(cutoff), 0
             while first + timedelta(weeks=k) <= today:
                 wk0 = first + timedelta(weeks=k)
-                v = sum(self.by_day.get(wk0 + timedelta(days=j), 0) for j in range(7)) / 60
-                vals.append(v)
-                stacks.append(segs([wk0 + timedelta(days=j) for j in range(7)]))
-                tips.append(f"Week of {wk0.strftime('%d %b %Y')}: {dur(v * 60)}")
+                buckets.append((f"Week of {wk0.strftime('%d %b %Y')}", [wk0 + timedelta(days=j) for j in range(7)]))
                 if wk0.day <= 7:
                     labels.append((k, wk0.strftime("%b")))
                 k += 1
         else:
             for i in range(days):
                 d = cutoff + timedelta(days=i)
-                v = self.by_day.get(d, 0) / 60
-                vals.append(v)
-                stacks.append(segs([d]))
-                tips.append(f"{d.strftime('%a %d %b')}: {dur(v * 60)}")
+                buckets.append((d.strftime("%a %d %b"), [d]))
                 if days <= 31 and d.weekday() == 0 or days > 31 and d.day == 1:
                     labels.append((i, d.strftime("%d %b") if days <= 31 else d.strftime("%b")))
-        self.bars(X + 52, y + 50, W - 112, 140, vals, tip, tips, labels, cum=True, stacks=stacks)
+        order = self.order()
+        per = [{t: sum(self.tag_day.get((t, d), 0) for d in ds) / 60 for t in order} for _, ds in buckets]
+        vals = [sum(self.by_day.get(d, 0) for d in ds) / 60 for _, ds in buckets]
+        self.plot(X + 52, y + 50, W - 112, 140, tip, [n for n, _ in buckets], per, order, vals, labels,
+                  cum=True, section_y=y)
         p_total = sum(self.by_day.get(cutoff + timedelta(days=i), 0) for i in range(days))
         p_days = sum(1 for i in range(days) if self.by_day.get(cutoff + timedelta(days=i), 0) >= 60)
         self.text(X, y + 222, f"Total {dur(p_total)}   ·   Days studied {p_days}/{days}   ·   "
@@ -521,18 +630,16 @@ class Stats(tk.Toplevel):
     def _hourly(self, y):
         X, W = self.X, self.W
         tip = self.section(y, "Hourly breakdown", "When in the day you do deep work")
-        hours = [0.0] * 24
+        order = self.order()
         per = [defaultdict(float) for _ in range(24)]
         for a, b, lab in self.iv:
             if b > self.cut_dt:
-                for s, sec in split(max(a, self.cut_dt), b, "hour"):
-                    hours[s.hour] += sec / 60
-                    per[s.hour][lab] += sec / 60
-        order = [self.tag_filter] if self.tag_filter else self.tag_list + [None]
-        stacks = [[(p[t], self.col(t)) for t in order if p.get(t)] for p in per]
-        self.bars(X + 52, y + 50, W - 112, 120, hours, tip,
-                  [f"{h:02d}:00–{(h + 1) % 24:02d}:00: {dur(v * 60)}" for h, v in enumerate(hours)],
-                  [(h, f"{h:02d}") for h in range(0, 24, 3)], stacks=stacks)
+                for st, sec in split(max(a, self.cut_dt), b, "hour"):
+                    per[st.hour][lab] += sec / 60
+        hours = [sum(pt.values()) for pt in per]
+        self.plot(X + 52, y + 50, W - 112, 120, tip, [f"{h:02d}:00–{(h + 1) % 24:02d}:00" for h in range(24)],
+                  [{t: pt.get(t, 0) for t in order} for pt in per], order, hours,
+                  [(h, f"{h:02d}") for h in range(0, 24, 3)], section_y=y)
         if sum(hours):
             peak = max(range(24), key=lambda h: hours[h])
             self.text(X, y + 200, f"Most productive hour {peak:02d}:00–{peak + 1:02d}:00", DIM)
@@ -540,28 +647,42 @@ class Stats(tk.Toplevel):
 
     def _quality(self, y):
         X, W = self.X, self.W
-        rated = [s for s in self.ss if s[3] and s[0] >= self.cut_dt]
+        rated = [x for x in self.ss if x[3] and x[0] >= self.cut_dt]
         tip = self.section(y, "Focus quality", "Average focus rating by start hour (left) and session length (right)")
         if len(rated) < 3:
-            self.text(X, y + 48, "Rate at least 3 sessions (1–5 after you stop) to see when you focus best.",
-                      DIM, self.f_ui)
+            self.text(X, y + 48, "Rate at least 3 sessions after you stop to see when you focus best.", DIM, self.f_ui)
             return y + 92
-        by_h, by_len = defaultdict(list), defaultdict(list)
-        for s in rated:
-            by_h[s[0].hour].append(s[3])
-            by_len[length_bucket(s[1] / 60)].append(s[3])
+        by_h, by_len, th, tl = defaultdict(list), defaultdict(list), defaultdict(list), defaultdict(list)
+        for x in rated:
+            b = length_bucket(x[1] / 60)
+            by_h[x[0].hour].append(x[3])
+            by_len[b].append(x[3])
+            th[(x[2], x[0].hour)].append(x[3])
+            tl[(x[2], b)].append(x[3])
         lw = (W - 112) * 0.58
-        self.bars(X + 52, y + 50, lw, 100, [statistics.mean(by_h[h]) if by_h[h] else 0 for h in range(24)], tip,
-                  [f"Starting {h:02d}:00: average {statistics.mean(by_h[h]):.1f} from {len(by_h[h])} session(s)"
-                   if by_h[h] else f"Starting {h:02d}:00: no rated sessions" for h in range(24)],
-                  [(h, f"{h:02d}") for h in range(0, 24, 6)], fmt_axis=lambda v: f"{v:.1f}", top=5)
         rx = X + 52 + lw + 50
-        self.bars(rx, y + 50, X + W - 20 - rx, 100,
-                  [statistics.mean(by_len[i]) if by_len[i] else 0 for i in range(7)], tip,
-                  [f"{LENGTH_NAMES[i]}: average {statistics.mean(by_len[i]):.1f} from {len(by_len[i])} session(s)"
-                   if by_len[i] else f"{LENGTH_NAMES[i]}: no rated sessions" for i in range(7)],
-                  [(i, ["<15", "15", "30", "45", "60", "90", "2h"][i]) for i in range(7)],
-                  fmt_axis=lambda v: f"{v:.1f}", top=5)
+        hour_labels = [(h, f"{h:02d}") for h in range(0, 24, 6)]
+        len_labels = [(i, ["<15", "15", "30", "45", "60", "90", "2h"][i]) for i in range(7)]
+        axis = lambda v: f"{v:.1f}"
+        if self.mode == "lines":
+            order, rate = self.order(), (lambda v: f"{v:.1f}★")
+            mean = lambda xs: statistics.mean(xs) if xs else None
+            self.plot(X + 52, y + 50, lw, 100, tip, [f"Starting {h:02d}:00" for h in range(24)],
+                      [{t: mean(th[(t, h)]) for t in order} for h in range(24)], order, None,
+                      hour_labels, axis, rate, top=5, section_y=y)
+            self.plot(rx, y + 50, X + W - 20 - rx, 100, tip, LENGTH_NAMES,
+                      [{t: mean(tl[(t, i)]) for t in order} for i in range(7)], order, None,
+                      len_labels, axis, rate, top=5)
+        else:
+            self.bars(X + 52, y + 50, lw, 100, [statistics.mean(by_h[h]) if by_h[h] else 0 for h in range(24)], tip,
+                      [f"Starting {h:02d}:00: average {statistics.mean(by_h[h]):.1f} from {len(by_h[h])} session(s)"
+                       if by_h[h] else f"Starting {h:02d}:00: no rated sessions" for h in range(24)],
+                      hour_labels, fmt_axis=axis, top=5)
+            self.bars(rx, y + 50, X + W - 20 - rx, 100,
+                      [statistics.mean(by_len[i]) if by_len[i] else 0 for i in range(7)], tip,
+                      [f"{LENGTH_NAMES[i]}: average {statistics.mean(by_len[i]):.1f} from {len(by_len[i])} session(s)"
+                       if by_len[i] else f"{LENGTH_NAMES[i]}: no rated sessions" for i in range(7)],
+                      len_labels, fmt_axis=axis, top=5)
         notes = []
         best_h = sorted((h for h in by_h if len(by_h[h]) >= 2), key=lambda h: -statistics.mean(by_h[h]))[:2]
         if best_h:
@@ -570,7 +691,7 @@ class Stats(tk.Toplevel):
         best_l = sorted((i for i in by_len if len(by_len[i]) >= 2), key=lambda i: -statistics.mean(by_len[i]))[:1]
         if best_l:
             notes.append(f"Best length {LENGTH_NAMES[best_l[0]]} (avg {statistics.mean(by_len[best_l[0]]):.1f})")
-        no_p, with_p = [s[3] for s in rated if not s[5]], [s[3] for s in rated if s[5]]
+        no_p, with_p = [x[3] for x in rated if not x[5]], [x[3] for x in rated if x[5]]
         if no_p and with_p:
             notes.append(f"No pauses {statistics.mean(no_p):.1f} vs with pauses {statistics.mean(with_p):.1f}")
         if notes:
@@ -619,11 +740,12 @@ class Stats(tk.Toplevel):
     def _lengths(self, y):
         X, W = self.X, self.W
         tip = self.section(y, "Session lengths")
-        lens = [s[1] / 60 for s in self.ss if s[0] >= self.cut_dt]
-        counts = [sum(1 for m in lens if length_bucket(m) == i) for i in range(7)]
-        self.bars(X + 52, y + 40, W - 112, 110, counts, tip,
-                  [f"{LENGTH_NAMES[i]}: {counts[i]} session{'s' * (counts[i] != 1)}" for i in range(7)],
-                  list(enumerate(LENGTH_NAMES)), fmt_axis=lambda v: f"{v:.0f}")
+        ss = [x for x in self.ss if x[0] >= self.cut_dt]
+        order = self.order()
+        per = [{t: sum(1 for x in ss if x[2] == t and length_bucket(x[1] / 60) == i) for t in order} for i in range(7)]
+        self.plot(X + 52, y + 40, W - 112, 110, tip, LENGTH_NAMES, per, order, None, list(enumerate(LENGTH_NAMES)),
+                  lambda v: f"{v:.0f}", lambda v: f"{v:.0f} session{'s' * (v != 1)}", section_y=y)
+        lens = [x[1] / 60 for x in ss]
         if lens:
             self.text(X, y + 180, f"Sessions {len(lens)}   ·   Average {dur(statistics.mean(lens) * 60)}   ·   "
                                   f"Median {dur(statistics.median(lens) * 60)}   ·   "
@@ -633,18 +755,25 @@ class Stats(tk.Toplevel):
     def _ratings(self, y):
         X, W = self.X, self.W
         tip = self.section(y, "Focus ratings")
-        ss = [s for s in self.ss if s[0] >= self.cut_dt]
-        rated = [s for s in ss if s[3]]
-        steps = [h / 2 for h in range(1, 11)]            # ½ … ★★★★★
-        groups = [[s for s in rated if abs(s[3] - v) < 0.01] for v in steps]
-        counts = [len(g) for g in groups]
-        self.bars(X + 52, y + 40, W - 112, 100, counts, tip,
-                  [f"{stars(v)}  {n} session{'s' * (n != 1)}" + (f", average {dur(statistics.mean(x[1] for x in g))}" if g else "")
-                   for v, n, g in zip(steps, counts, groups)],
-                  [(0, "½"), (1, "★"), (3, "★★"), (5, "★★★"), (7, "★★★★"), (9, "★★★★★")],
-                  fmt_axis=lambda v: f"{v:.0f}", stacks=[[(n, GREEN)] for n in counts])
+        ss = [x for x in self.ss if x[0] >= self.cut_dt]
+        rated = [x for x in ss if x[3]]
+        steps = [h / 2 for h in range(1, 11)]
+        labels = [(0, "½"), (1, "★"), (3, "★★"), (5, "★★★"), (7, "★★★★"), (9, "★★★★★")]
+        if self.mode == "lines":
+            order = self.order()
+            per = [{t: sum(1 for x in rated if x[2] == t and abs(x[3] - v) < 0.01) for t in order} for v in steps]
+            self.plot(X + 52, y + 40, W - 112, 100, tip, [stars(v) for v in steps], per, order, None, labels,
+                      lambda v: f"{v:.0f}", lambda v: f"{v:.0f}", section_y=y)
+        else:
+            groups = [[x for x in rated if abs(x[3] - v) < 0.01] for v in steps]
+            counts = [len(g) for g in groups]
+            self.bars(X + 52, y + 40, W - 112, 100, counts, tip,
+                      [f"{stars(v)}  {n} session{'s' * (n != 1)}" +
+                       (f", average {dur(statistics.mean(x[1] for x in g))}" if g else "")
+                       for v, n, g in zip(steps, counts, groups)],
+                      labels, fmt_axis=lambda v: f"{v:.0f}", stacks=[[(n, GREEN)] for n in counts])
         if rated:
-            avg = statistics.mean(s[3] for s in rated)
+            avg = statistics.mean(x[3] for x in rated)
             self.text(X, y + 170, f"Average {avg:.1f}  {stars(round(avg * 2) / 2)}   ·   "
                                   f"Rated {len(rated)}/{len(ss)} sessions", DIM)
         return y + 210
@@ -689,6 +818,11 @@ class Stats(tk.Toplevel):
 
     def _toggle_recent(self):
         self.n_recent = {5: 25, 25: 100, 100: 5}.get(self.n_recent, 5)
+        self.draw()
+
+    def _set_chart_mode(self, mode):
+        self.mode = mode
+        self.app.store.set("chart_mode", mode)
         self.draw()
 
     def _set_year(self, y):
