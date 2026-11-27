@@ -336,6 +336,8 @@ class Stats(tk.Toplevel):
         sess = [x for x in self.ss if x[0].date() == today]
         t_sec = self.by_day.get(today, 0)
         rated = [x[3] for x in sess if x[3]]
+        days_so_far = today.weekday() + 1
+        week_total = sum(self.by_day.get(week_start(today) + timedelta(days=i), 0) for i in range(days_so_far))
 
         def change(prev):
             if not t_sec and not prev:
@@ -348,7 +350,8 @@ class Stats(tk.Toplevel):
         tiles = [("focused", dur(t_sec), FG, self.f_big), ("sessions", str(len(sess)), FG, self.f_big),
                  ("average focus", stars(round(statistics.mean(rated) * 2) / 2) if rated else "–",
                   GREEN if rated else DIM, self.f_big_stars if rated else self.f_big),
-                 ("vs yesterday", *change(self.by_day.get(today - timedelta(days=1), 0)), self.f_big),
+                 (f"daily avg this week · {days_so_far}d",
+                  dur(week_total / days_so_far), FG, self.f_big),
                  (f"vs last {today:%A}", *change(self.by_day.get(today - timedelta(days=7), 0)), self.f_big)]
         tw = W / len(tiles)
         for i, (label, value, colour, font) in enumerate(tiles):
@@ -373,8 +376,10 @@ class Stats(tk.Toplevel):
             it = c.create_rectangle(px(a), ty - 6, max(px(a) + 2, px(b)), ty + 6, fill=self.col(lab), outline="")
             self.hover(it, tip, f"{('#' + lab) if lab else 'untagged'}   {a:%H:%M}–{b:%H:%M}   "
                                 f"{dur((b - a).total_seconds())}")
-        for hh in range(h0, 25, 3 if hours > 12 else 2):
-            self.text(X + W * (hh - h0) / hours, ty + 18, f"{hh % 24:02d}", DIM, anchor="center")
+        for hh in range(h0, 25):                     # a tick and label for every hour
+            xx = X + W * (hh - h0) / hours
+            c.create_line(xx, ty + 7, xx, ty + 11, fill="#3A3A3A")
+            self.text(xx, ty + 21, f"{hh % 24:02d}", DIM, anchor="center")
         now = datetime.now()
         if now.date() == today:
             c.create_line(px(now), ty - 10, px(now), ty + 10, fill=ACCENT2, width=1.5 * self.k)
