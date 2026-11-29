@@ -376,6 +376,14 @@ class Stats(tk.Toplevel):
             it = c.create_rectangle(px(a), ty - 6, max(px(a) + 2, px(b)), ty + 6, fill=self.col(lab), outline="")
             self.hover(it, tip, f"{('#' + lab) if lab else 'untagged'}   {a:%H:%M}–{b:%H:%M}   "
                                 f"{dur((b - a).total_seconds())}")
+        manual = [m for m in self.app.store.manual_spans(today) if not self.tag_filter or m[2] == self.tag_filter]
+        for a, b, lab in manual:                     # added by hand: lighter, outlined, drawn on top
+            it = c.create_rectangle(px(a), ty - 8, max(px(a) + 3, px(b)), ty + 8,
+                                    fill=mix(self.col(lab), "#FFFFFF", 0.4), outline=FG)
+            self.hover(it, tip, f"{('#' + lab) if lab else 'untagged'}   {a:%H:%M}–{b:%H:%M}   "
+                                f"{dur((b - a).total_seconds())}   added by hand")
+        if manual:
+            self.text(X + W, ty - 18, "outlined = added by hand", DIM, anchor="e")
         for hh in range(h0, 25):                     # a tick and label for every hour
             xx = X + W * (hh - h0) / hours
             c.create_line(xx, ty + 7, xx, ty + 11, fill="#3A3A3A")

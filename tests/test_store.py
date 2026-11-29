@@ -59,6 +59,15 @@ class StoreTests(unittest.TestCase):
         self.assertIsNone(self.s.get_session(sid))
         self.assertEqual(self.s.c.execute("SELECT COUNT(*) FROM events").fetchone()[0], 0)
 
+    def test_overlaps_and_manual_spans(self):
+        a = self.timed(datetime(2026, 11, 29, 15), 47, "EC2C1")
+        m = self.s.add_manual(datetime(2026, 11, 29, 15, 22), 300, "EC2C1")
+        clash = self.s.overlapping(datetime(2026, 11, 29, 15, 22), datetime(2026, 11, 29, 15, 27), exclude=m)
+        self.assertEqual([c[0] for c in clash], [a])
+        self.assertEqual(self.s.overlapping(datetime(2026, 11, 29, 16), datetime(2026, 11, 29, 17)), [])
+        spans = self.s.manual_spans(datetime(2026, 11, 29).date())
+        self.assertEqual([(x.hour, x.minute, y.minute, t) for x, y, t in spans], [(15, 22, 27, "EC2C1")])
+
     def test_edit_keeps_pauses_when_times_unchanged(self):
         sid = self.timed(datetime(2026, 11, 4, 9), 60, "A", pause=True)
         self.s.edit_session(sid, "B", 3, "note only")
