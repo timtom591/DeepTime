@@ -85,6 +85,7 @@ class SessionDialog(_Dialog):
             buttons.append(("delete", self.delete, RED, "right"))
         self.btns = footer = self.footer(buttons)
         self.confirm = False
+        self.overlap_ok = False
         self.bind("<Return>", lambda e: self.save())
         self.e_focus.focus_set() if not sid else None
         self.grab_set()
@@ -125,6 +126,12 @@ class SessionDialog(_Dialog):
             return self.error("Focus time must be between 1 minute and 16 hours, e.g. 90m or 1h30.")
         if start + timedelta(seconds=focus) > datetime.now() + timedelta(minutes=1):
             return self.error("That session would end in the future.")
+        clash = self.store.overlapping(start, start + timedelta(seconds=focus), exclude=self.sid)
+        if clash and not self.overlap_ok:
+            _, a, b, lab = clash[0]
+            self.overlap_ok = True
+            return self.error(f"This overlaps your {a:%H:%M}–{b:%H:%M} session" + (f" (#{lab})" if lab else "") +
+                              ", so that time would count twice. Click save again to keep it anyway.")
         note = self.e_note.get().strip() or None
         if self.sid:
             same_start = d == self.orig["date"] and t == self.orig["time"]

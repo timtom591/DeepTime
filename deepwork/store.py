@@ -187,6 +187,22 @@ class Store:
         if label:
             self.add_tag(label)
 
+    def manual_spans(self, day):
+        """(start, end, tag) of sessions added by hand that started on day."""
+        rows = self.c.execute(f"SELECT start_ts, end_ts, label FROM sessions WHERE {DONE} AND manual = 1 "
+                              "AND substr(start_ts, 1, 10) = ?", (day.isoformat(),)).fetchall()
+        return [(datetime.fromisoformat(a), datetime.fromisoformat(b), lab) for a, b, lab in rows]
+
+    def overlapping(self, start, end, exclude=None):
+        """Counted sessions whose start-end span overlaps [start, end): (id, start, end, tag)."""
+        q = f"SELECT id, start_ts, end_ts, label FROM sessions WHERE {DONE} AND start_ts < ? AND end_ts > ?"
+        args = [now_iso(end), now_iso(start)]
+        if exclude:
+            q += " AND id != ?"
+            args.append(exclude)
+        return [(i, datetime.fromisoformat(a), datetime.fromisoformat(b), lab)
+                for i, a, b, lab in self.c.execute(q + " ORDER BY start_ts", args)]
+
     def delete_session(self, sid):
         with self.c:
             self.c.execute("DELETE FROM samples WHERE session_id = ?", (sid,))
