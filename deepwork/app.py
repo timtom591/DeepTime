@@ -5,10 +5,10 @@ import tkinter as tk
 from datetime import datetime, date
 
 from .config import (APP_VERSION, GAP_THRESHOLD_S, MIN_SESSION_S, DEFAULT_AVG_S,
-                     POST_SESSION_S, ICON_PATH, BG, FG, DIM, GRID, BORDER, GREEN)
+                     POST_SESSION_S, ICON_PATH, BG, FG, DIM, GRID, GREEN)
 from .store import Store
 from .util import fmt, hm, dur, now_iso, bar_color, pick_font, week_start, deadline_status
-from .widgets import link, select, entry, TagMenu, StarRating, HintEntry
+from .widgets import link, select, TagMenu, StarRating, HintEntry
 from .winapi import enable_dpi_awareness, flash_taskbar
 from .stats import Stats
 
@@ -280,6 +280,8 @@ class App(tk.Tk):
             return
         now = datetime.now()
         dt, self.last = (now - self.last).total_seconds(), now
+        if dt < 0:                                     # clock moved back (clocks going back, manual change)
+            dt = 0.0                                   # never subtract time from the session
         if dt > GAP_THRESHOLD_S:                       # PC slept or hibernated
             self.gap_s += dt
             self.ev.append((now_iso(now), "gap", round(self.elapsed, 3), round(dt, 1)))
@@ -343,6 +345,10 @@ class App(tk.Tk):
             return None
         self.running = False
         now = datetime.now()
+        try:
+            note = self.plan.value() or None
+        except tk.TclError:                            # window already gone
+            note = None
         self.ev.append((now_iso(now), "stop", round(self.elapsed, 3), None))
         status = "done" if self.elapsed >= MIN_SESSION_S else "short"
         self.last_sid = self.store.save_session(dict(
@@ -352,7 +358,7 @@ class App(tk.Tk):
             completed=int(self.overtime or (self.mode == "timer" and reason == "manual")),
             status=status, stop_reason=reason, pause_count=self.pauses,
             longest_stretch_s=int(max(self.longest, self.stretch)), label=self.cur_tag,
-            note=self.plan.value() or None,
+            note=note,
             tz_offset=now.astimezone().strftime("%z"), host=socket.gethostname(),
             app_version=APP_VERSION), self.ev, [])
         self.ev = None
