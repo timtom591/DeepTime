@@ -1,7 +1,7 @@
 """Shared dark-theme widgets."""
 import tkinter as tk
 
-from .config import BG, FG, DIM, PANEL, BORDER, ACCENT, ACCENT2, TAG_COLORS, GREEN
+from .config import BG, FG, DIM, PANEL, BORDER, ACCENT, TAG_COLORS, GREEN
 from .util import clean_tag, star_points, clip_left, mix
 
 

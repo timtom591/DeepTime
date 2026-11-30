@@ -4,7 +4,7 @@ from datetime import datetime, date, timedelta
 
 from .config import BG, FG, DIM, ACCENT2, RED
 from .util import dur, parse_duration
-from .widgets import link, select, entry, TagMenu, StarRating
+from .widgets import link, entry, TagMenu, StarRating
 
 
 class _Dialog(tk.Toplevel):
@@ -83,7 +83,7 @@ class SessionDialog(_Dialog):
         buttons = [("save", self.save, ACCENT2, "left"), ("cancel", self.destroy, DIM, "left")]
         if sid:
             buttons.append(("delete", self.delete, RED, "right"))
-        self.btns = footer = self.footer(buttons)
+        self.btns = self.footer(buttons)
         self.confirm = False
         self.overlap_ok = False
         self.bind("<Return>", lambda e: self.save())

@@ -305,6 +305,16 @@ class Stats(tk.Toplevel):
         if self._scroll_job is None:
             self._pending = 0.0
 
+    def destroy(self):
+        """Cancel pending resize / scroll animations so nothing fires after the window is gone."""
+        for job in (getattr(self, "_resize_job", None), getattr(self, "_scroll_job", None)):
+            if job:
+                try:
+                    self.after_cancel(job)
+                except Exception:
+                    pass
+        super().destroy()
+
     def _on_resize(self, e):
         """Redraw to the new width, debounced so dragging the edge stays smooth."""
         if self._drawn_w is not None and abs(e.width - self._drawn_w) < 2:
@@ -760,7 +770,7 @@ class Stats(tk.Toplevel):
         return gy + rows * ch + 58
 
     def _cal_week(self, y, tip, heat):
-        X, W, c, today = self.X, self.W, self.c, self.today
+        X, W, today = self.X, self.W, self.today
         s0, _ = self._cal_bounds()
         day0 = datetime.combine(s0, datetime.min.time())
         day_end = day0 + timedelta(days=7)
