@@ -1,0 +1,25 @@
+# Changelog
+
+Versions are `vX.Y`: **X** goes up for major changes (new data model, big redesigns) and Y restarts at 1;
+**Y** goes up for minor changes (features, improvements, fixes). Each version is a git tag.
+
+## v2 — privacy and insight
+
+- **v2.11** Calendar heatmaps for year, month (calendar grid) and week (hour-by-hour), each navigable. Version shown in the stats window title.
+- **v2.10** Review section: week / month switch, step back through past periods, best day and days studied.
+- **v2.9** Countdown end is silent: visual flash only.
+- **v2.8** Countdown keeps counting overtime with a flash and taskbar alert; weekly review compares against all of last week using daily rates.
+- **v2.7** Hand-added sessions stand out on the Today timeline; add/edit warns about overlapping sessions.
+- **v2.6** Today timeline labels every hour; "daily average this week" replaces "vs yesterday".
+- **v2.5** Richer Today section with a timeline of the day; bars / lines view with one line per tag.
+- **v2.4** Progress bar uses a weighted recent average (last 10 sessions, newest 5 count double); session note can be written before and during a session.
+- **v2.3** Smooth eased scrolling in stats; charts and calendar drawn as single images (about 2× faster).
+- **v2.2** Letterboxd-style 5-star focus ratings with half stars.
+- **v2.1** Foreground-window logging removed and erased; goal pace; per-tag deadline targets; tag colours across stats.
+
+## v1 — modular app
+
+- **v1.4** Build script closes the app through its visible window so it reliably saves and exits before building.
+- **v1.3** Calendar and goal bars scale sensibly on wide windows; build script waits for the app to exit.
+- **v1.2** Stats window layout follows the window width; keyboard scrolling.
+- **v1.1** Modular package with tests; manual session editing; goals; session notes; weekly review; focus-quality stats; CSV export; analysis notebook; save on shutdown; build script.
