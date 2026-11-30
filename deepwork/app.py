@@ -5,11 +5,11 @@ import tkinter as tk
 from datetime import datetime, date
 
 from .config import (APP_VERSION, GAP_THRESHOLD_S, MIN_SESSION_S, DEFAULT_AVG_S,
-                     POST_SESSION_S, ICON_PATH, BG, FG, DIM, GRID, BORDER)
+                     POST_SESSION_S, ICON_PATH, BG, FG, DIM, GRID, BORDER, GREEN)
 from .store import Store
 from .util import fmt, hm, dur, now_iso, bar_color, pick_font, week_start, deadline_status
 from .widgets import link, select, entry, TagMenu, StarRating, HintEntry
-from .winapi import enable_dpi_awareness
+from .winapi import enable_dpi_awareness, flash_taskbar
 from .stats import Stats
 
 
@@ -257,6 +257,7 @@ class App(tk.Tk):
             self.elapsed = self.paused_s = self.gap_s = 0.0
             self.stretch = self.longest = 0.0
             self.pauses = 0
+            self.overtime = False                       # countdown passed zero
             self.ev = [(now_iso(now), "start", 0.0, None)]
             self.avg = self.store.avg_duration() or DEFAULT_AVG_S
             self.bar.pack(after=self.clock, pady=(2, 0))
@@ -271,7 +272,7 @@ class App(tk.Tk):
                 self.pauses += 1
                 self.longest, self.stretch = max(self.longest, self.stretch), 0.0
             self.ev.append((now_iso(), "pause" if self.paused else "resume", round(self.elapsed, 3), None))
-            self.clock.config(fg=DIM if self.paused else FG)
+            self.clock.config(fg=DIM if self.paused else self._clock_fg())
             self.start_btn.config(text="resume" if self.paused else "pause")
 
     def _tick(self):
@@ -290,16 +291,39 @@ class App(tk.Tk):
         self._draw_bar()
         if self.mode == "countdown":
             left = self.planned - self.elapsed
-            self.clock.config(text=fmt(left + 0.999))
-            if left <= 0:
-                self._stop("countdown_done")
-                self.bell()
-                self.deiconify()
-                self.lift()
-                return
+            if left > 0:
+                self.clock.config(text=fmt(left + 0.999))
+            else:                                   # keep going: count overtime until you stop
+                if not self.overtime:
+                    self.overtime = True
+                    self._countdown_alert()
+                self.clock.config(text="+" + fmt(-left))
         else:
             self.clock.config(text=fmt(self.elapsed))
         self.after(1000 - datetime.now().microsecond // 1000, self._tick)   # wake once per second
+
+    def _clock_fg(self):
+        return GREEN if self.mode == "countdown" and getattr(self, "overtime", False) else FG
+
+    def _countdown_alert(self):
+        """Countdown reached zero: chime, bring the window forward, flash the clock and taskbar button.
+        The session carries on counting overtime until you stop it."""
+        self.bell()
+        self.deiconify()
+        self.lift()
+        self.attributes("-topmost", True)
+        self.after(1500, lambda: self.attributes("-topmost", False))
+        flash_taskbar(self)
+
+        def blink(n=0):
+            if not self.running or self.paused:
+                return
+            if n >= 10:
+                self.clock.config(fg=self._clock_fg())
+                return
+            self.clock.config(fg=GREEN if n % 2 == 0 else FG)
+            self.after(350, blink, n + 1)
+        blink()
 
     def _draw_bar(self):
         """Pill progress bar: share of your average session, red -> amber -> green -> blue."""
@@ -326,7 +350,7 @@ class App(tk.Tk):
             start_ts=now_iso(self.start_dt), end_ts=now_iso(now),
             duration_s=int(self.elapsed), paused_s=int(self.paused_s), gap_s=int(self.gap_s),
             mode=self.mode, planned_s=self.planned if self.mode == "countdown" else None,
-            completed=int(reason == "countdown_done" or (self.mode == "timer" and reason == "manual")),
+            completed=int(self.overtime or (self.mode == "timer" and reason == "manual")),
             status=status, stop_reason=reason, pause_count=self.pauses,
             longest_stretch_s=int(max(self.longest, self.stretch)), label=self.cur_tag,
             note=self.plan.value() or None,
