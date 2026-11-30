@@ -306,9 +306,8 @@ class App(tk.Tk):
         return GREEN if self.mode == "countdown" and getattr(self, "overtime", False) else FG
 
     def _countdown_alert(self):
-        """Countdown reached zero: chime, bring the window forward, flash the clock and taskbar button.
+        """Countdown reached zero: silently bring the window forward and flash the clock and taskbar button.
         The session carries on counting overtime until you stop it."""
-        self.bell()
         self.deiconify()
         self.lift()
         self.attributes("-topmost", True)
