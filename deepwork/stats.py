@@ -52,6 +52,7 @@ class Stats(tk.Toplevel):
         self.period, self.year, self.tag_filter = 91, date.today().year, None
         self.n_recent, self.pop, self.status_msg = 5, None, ""
         self.mode = app.store.get("chart_mode") or "bars"          # bars | lines
+        self.review_kind, self.review_offset = "week", 0            # 0 = current period, -1 = previous ...
         self.reload()
 
     # ------------------------------------------------------------ data
@@ -472,40 +473,82 @@ class Stats(tk.Toplevel):
         return gy + 24
 
     def _weekly(self, y):
-        X, today = self.X, self.today
-        ws, n = week_start(today), today.weekday() + 1
-        lws = ws - timedelta(days=7)
+        """Review of a week or month (navigable) compared with the one before it."""
+        X, W, today = self.X, self.W, self.today
+        kind, off = self.review_kind, self.review_offset
+
+        def bounds(k):
+            if kind == "week":
+                s0 = week_start(today) + timedelta(weeks=k)
+                return s0, s0 + timedelta(days=6)
+            m = today.month - 1 + k
+            yr, mo = today.year + m // 12, m % 12 + 1
+            s0 = date(yr, mo, 1)
+            nxt = date(yr + (mo == 12), mo % 12 + 1, 1)
+            return s0, nxt - timedelta(days=1)
+
+        def span(s0, s1):
+            return f"{s0:%a %d %b} – {s1:%a %d %b}" if kind == "week" else f"{s0:%B %Y}"
+
+        def col_name(s0, k):
+            if kind == "week":
+                return {0: "this week", -1: "last week"}.get(k) or f"w/c {s0:%d %b}"
+            return {0: "this month", -1: "last month"}.get(k) or f"{s0:%B}"
+
+        (a0, a1), (b0, b1) = bounds(off), bounds(off - 1)
+        a_end = min(a1, today)
+        na, nb = (a_end - a0).days + 1, (b1 - b0).days + 1
+        partial = a1 > today
+
+        # title line: Review  ‹ period ›  (back to now)              week  month
+        self.text(X, y, "Review", FG, self.f_head)
+        it = self.text(X + 84, y, "‹", DIM, self.f_head)
+        self.clickable(it, lambda: self._review_step(-1))
+        label = span(a0, a1) + ("  (so far)" if partial else "")
+        self.text(X + 102, y, label, FG, self.f_ui)
+        nx = X + 102 + self.measure(label) + 10
+        it = self.text(nx, y, "›", DIM if off < 0 else GRID, self.f_head)
+        if off < 0:
+            self.clickable(it, lambda: self._review_step(1))
+            it = self.text(nx + 22, y, "back to now", ACCENT2, self.f_small)
+            self.clickable(it, self._review_now)
+        px = X + W
+        for k in ("month", "week"):
+            it = self.text(px, y, k, FG if kind == k else DIM, self.f_ui, anchor="e")
+            self.clickable(it, lambda k=k: self._review_kind(k))
+            px -= self.measure(k) + 14
+        self.text(X, y + 20, f"{na} day{'s' * (na != 1)}{' so far' if partial else ''} vs {span(b0, b1)} "
+                             f"({nb} days)", DIM)
 
         def window(start, days):
-            ds = {start + timedelta(days=i) for i in range(days)}
-            sess = [x for x in self.ss if x[0].date() in ds]
+            ds = [start + timedelta(days=i) for i in range(days)]
+            dset = set(ds)
+            sess = [x for x in self.ss if x[0].date() in dset]
             rated = [x[3] for x in sess if x[3]]
             return dict(time=sum(self.by_day.get(d, 0) for d in ds), n=len(sess),
                         avg=sum(x[1] for x in sess) / len(sess) if sess else None,
-                        focus=statistics.mean(rated) if rated else None)
+                        focus=statistics.mean(rated) if rated else None, days=ds)
 
-        a, b = window(ws, n), window(lws, 7)
-        self.section(y, "Weekly review", f"This week so far ({n} day{'s' * (n != 1)}) vs all of last week, "
-                                         f"{lws:%a %d %b} – {lws + timedelta(days=6):%a %d %b}")
+        a, b = window(a0, na), window(b0, nb)
         ry = y + 50
-        for cx, lab in ((200, "this week"), (330, "last week"), (460, "change")):
+        for cx, lab in ((200, col_name(a0, off)), (330, col_name(b0, off - 1)), (460, "change")):
             self.text(X + cx, ry, lab, DIM)
         ry += 24
-        for name, key, f, kind in (("Focus time", "time", dur, "rate"), ("Sessions", "n", str, "rate"),
-                                   ("Average session", "avg", dur, "pct"),
-                                   ("Average focus", "focus", lambda v: f"{v:.1f}", "abs")):
+        for name, key, f, kd in (("Focus time", "time", dur, "rate"), ("Sessions", "n", str, "rate"),
+                                 ("Average session", "avg", dur, "pct"),
+                                 ("Average focus", "focus", lambda v: f"{v:.1f}", "abs")):
             va, vb = a[key], b[key]
             self.text(X, ry, name, FG, self.f_ui)
             self.text(X + 200, ry, "–" if va is None else f(va), FG, self.f_ui)
             self.text(X + 330, ry, "–" if vb is None else f(vb), DIM, self.f_ui)
-            if kind == "rate":                       # per day, so a part-week is compared fairly
-                self.delta(X + 460, ry, va / n, vb / 7)
+            if kd == "rate":                         # per day, so a part-period is compared fairly
+                self.delta(X + 460, ry, va / na, vb / nb)
             else:
-                self.delta(X + 460, ry, va, vb, kind == "abs")
+                self.delta(X + 460, ry, va, vb, kd == "abs")
             ry += 24
         if self.tag_filter is None:
-            cur = {t: sum(self.tag_day.get((t, ws + timedelta(days=i)), 0) for i in range(n)) for t in self.tag_list}
-            prev = {t: sum(self.tag_day.get((t, lws + timedelta(days=i)), 0) for i in range(7)) for t in self.tag_list}
+            cur = {t: sum(self.tag_day.get((t, d), 0) for d in a["days"]) for t in self.tag_list}
+            prev = {t: sum(self.tag_day.get((t, d), 0) for d in b["days"]) for t in self.tag_list}
             shown = sorted((t for t in self.tag_list if cur[t] or prev[t]), key=lambda t: -(cur[t] + prev[t]))[:6]
             if shown:
                 ry += 8
@@ -513,10 +556,29 @@ class Stats(tk.Toplevel):
                     self.text(X, ry, "#" + t[:20], self.col(t), self.f_ui)
                     self.text(X + 200, ry, dur(cur[t]), FG, self.f_ui)
                     self.text(X + 330, ry, dur(prev[t]), DIM, self.f_ui)
-                    self.delta(X + 460, ry, cur[t] / n, prev[t] / 7)
+                    self.delta(X + 460, ry, cur[t] / na, prev[t] / nb)
                     ry += 24
-        self.text(X, ry + 6, "Change in focus time and sessions compares daily rates, so a part-week is judged fairly.", DIM)
-        return ry + 44
+        studied = [d for d in a["days"] if self.by_day.get(d, 0) >= 60]
+        summary = [f"Days studied {len(studied)}/{na}", f"Daily average {dur(a['time'] / na)}"]
+        if studied:
+            best = max(studied, key=lambda d: self.by_day.get(d, 0))
+            summary.insert(1, f"Best day {best:%a %d %b} ({dur(self.by_day[best])})")
+        self.text(X, ry + 6, "   ·   ".join(summary), FG)
+        self.text(X, ry + 26, "Change in focus time and sessions compares daily rates, so a part-period is judged fairly.",
+                  DIM)
+        return ry + 64
+
+    def _review_step(self, k):
+        self.review_offset = min(0, self.review_offset + k)
+        self.draw()
+
+    def _review_kind(self, k):
+        self.review_kind, self.review_offset = k, 0
+        self.draw()
+
+    def _review_now(self):
+        self.review_offset = 0
+        self.draw()
 
     def _recent(self, y):
         X, W, today = self.X, self.W, self.today
