@@ -53,6 +53,7 @@ class Stats(tk.Toplevel):
         self.n_recent, self.pop, self.status_msg = 5, None, ""
         self.mode = app.store.get("chart_mode") or "bars"          # bars | lines
         self.review_kind, self.review_offset = "week", 0            # 0 = current period, -1 = previous ...
+        self.cal_kind, self.cal_offset = "year", 0                  # calendar heatmap: year | month | week
         self.reload()
 
     # ------------------------------------------------------------ data
@@ -614,31 +615,68 @@ class Stats(tk.Toplevel):
     def _calendar(self, y):
         X, W, c, today = self.X, self.W, self.c, self.today
         tip = self.section(y, "Calendar")
-        yr = self.year
-        first_year = min([d.year for d in self.by_day] + [today.year])
-        for txt, new, xx in (("‹", yr - 1, X + 96), (str(yr), None, X + 116), ("›", yr + 1, X + 160)):
-            ok = new is None or first_year <= new <= today.year
-            it = self.text(xx, y, txt, FG if new is None else (DIM if ok else GRID), self.f_head)
-            if new is not None and ok:
-                self.clickable(it, lambda n=new: self._set_year(n))
+        kind = self.cal_kind
+        base = self.col(self.tag_filter) if self.tag_filter else None   # filtered: shades of the tag colour
+        heat = ([HEAT[0]] + [mix(HEAT[0], base, t) for t in (0.3, 0.5, 0.7, 0.9)] + [mix(base, "#FFFFFF", 0.3)]
+                if base else HEAT)
+        if kind == "year":
+            label = str(self.year)
+            first_year = min([d.year for d in self.by_day] + [today.year])
+            back, fwd = self.year > first_year, self.year < today.year
+        else:
+            s0, s1 = self._cal_bounds()
+            label = f"{s0:%B %Y}" if kind == "month" else f"{s0:%a %d %b} – {s1:%a %d %b %Y}"
+            back, fwd = True, self.cal_offset < 0
+        it = self.text(X + 96, y, "‹", DIM if back else GRID, self.f_head)
+        if back:
+            self.clickable(it, lambda: self._cal_step(-1))
+        self.text(X + 114, y, label, FG, self.f_ui)
+        nx = X + 114 + self.measure(label) + 10
+        it = self.text(nx, y, "›", DIM if fwd else GRID, self.f_head)
+        if fwd:
+            self.clickable(it, lambda: self._cal_step(1))
+        px = X + W
+        for k in ("week", "month", "year"):
+            it = self.text(px, y, k, FG if kind == k else DIM, self.f_ui, anchor="e")
+            self.clickable(it, lambda k=k: self._set_cal_kind(k))
+            px -= self.measure(k) + 14
+        lx = px - 30 - len(heat) * 14                # less ▪▪▪▪▪▪ more
+        self.text(lx - 6, y, "less", DIM, anchor="e")
+        for k, colour in enumerate(heat):
+            c.create_rectangle(lx + k * 14, y - 5, lx + 10 + k * 14, y + 5, fill=colour, outline="")
+        self.text(lx + len(heat) * 14 + 2, y, "more", DIM)
+        return {"year": self._cal_year, "month": self._cal_month, "week": self._cal_week}[kind](y, tip, heat)
+
+    @staticmethod
+    def _level(mins):
+        return max(i for i, t in enumerate(HEAT_MIN) if mins >= t) if mins > 0 else 0
+
+    def _cal_bounds(self):
+        today = self.today
+        if self.cal_kind == "week":
+            s0 = week_start(today) + timedelta(weeks=self.cal_offset)
+            return s0, s0 + timedelta(days=6)
+        m = today.month - 1 + self.cal_offset
+        yr, mo = today.year + m // 12, m % 12 + 1
+        s0 = date(yr, mo, 1)
+        return s0, date(yr + (mo == 12), mo % 12 + 1, 1) - timedelta(days=1)
+
+    def _cal_year(self, y, tip, heat):
+        X, W, c, today, yr = self.X, self.W, self.c, self.today, self.year
         jan1, dec31 = date(yr, 1, 1), date(yr, 12, 31)
         start = week_start(jan1)
         step = min(22.0, (W - 30) / 54)              # squares grow with the window
         gx, gy, cs = X + 26, y + 40, step * 0.8
         for r, lab in ((0, "Mon"), (2, "Wed"), (4, "Fri")):
             self.text(X, gy + r * step + cs / 2, lab, DIM)
-        base = self.col(self.tag_filter) if self.tag_filter else None   # filtered: shades of the tag colour
-        heat = ([HEAT[0]] + [mix(HEAT[0], base, t) for t in (0.3, 0.5, 0.7, 0.9)] + [mix(base, "#FFFFFF", 0.3)]
-                if base else HEAT)
         cells, d = [], jan1
         while d <= dec31:
             col, row = (d - start).days // 7, d.weekday()
             if d.day == 1:
                 self.text(gx + col * step, gy - 12, d.strftime("%b"), DIM)
-            mins = self.by_day.get(d, 0) / 60
-            lvl = max(i for i, t in enumerate(HEAT_MIN) if mins >= t) if mins > 0 else 0
             x0, y0 = gx + col * step, gy + row * step
-            cells.append((x0, y0, x0 + cs, y0 + cs, heat[lvl] if d <= today else "#141414"))
+            cells.append((x0, y0, x0 + cs, y0 + cs,
+                          heat[self._level(self.by_day.get(d, 0) / 60)] if d <= today else "#141414"))
             if d == today:
                 c.create_rectangle(x0 - 1.5, y0 - 1.5, x0 + cs + 1.5, y0 + cs + 1.5, outline=ACCENT2)
             d += timedelta(days=1)
@@ -667,12 +705,107 @@ class Stats(tk.Toplevel):
                   f"{yr}: days studied {len(studied)}/{span} ({100 * len(studied) // span}%)   ·   "
                   f"Total {dur(sum(self.by_day[d] for d in studied))}   ·   "
                   f"Average per studied day {dur(avg)}   ·   Current streak {cur}d   ·   Longest {longest}d", DIM)
-        lx = X + W - len(HEAT) * 14 - 230
-        self.text(lx, y, "less", DIM, anchor="e")
-        for k, col in enumerate(heat):
-            c.create_rectangle(lx + 6 + k * 14, y - 5, lx + 16 + k * 14, y + 5, fill=col, outline="")
-        self.text(lx + 10 + len(HEAT) * 14, y, "more", DIM)
         return gy + 7 * step + 64
+
+    def _cal_month(self, y, tip, heat):
+        X, W, c, today = self.X, self.W, self.c, self.today
+        s0, s1 = self._cal_bounds()
+        cw = min(110.0, W / 7)
+        ch = min(58.0, cw * 0.62)
+        gx, gy = X, y + 50
+        for i, n in enumerate(("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")):
+            self.text(gx + i * cw + 6, gy - 12, n, DIM)
+        first = week_start(s0)
+        rows = (s1 - first).days // 7 + 1
+        d = first
+        for r in range(rows):
+            for col in range(7):
+                if s0 <= d <= s1:
+                    x0, y0 = gx + col * cw, gy + r * ch
+                    secs = self.by_day.get(d, 0)
+                    lvl = self._level(secs / 60)
+                    items = [c.create_rectangle(x0 + 2, y0 + 2, x0 + cw - 2, y0 + ch - 2,
+                                                fill=heat[lvl] if d <= today else "#141414",
+                                                outline=ACCENT2 if d == today else "")]
+                    ink = BG if lvl >= 4 else (FG if d <= today else DIM)
+                    items.append(self.text(x0 + 9, y0 + 14, str(d.day), ink, self.f_small))
+                    if secs >= 60:
+                        items.append(self.text(x0 + 9, y0 + ch - 15, dur(secs), ink, self.f_ui))
+                    for it in items:
+                        self.hover(it, tip, f"{d:%a %d %b %Y}: {dur(secs)}")
+                d += timedelta(days=1)
+        last = min(s1, today)
+        n = max(0, (last - s0).days + 1)
+        days = [s0 + timedelta(days=i) for i in range(n)]
+        total = sum(self.by_day.get(x, 0) for x in days)
+        studied = [x for x in days if self.by_day.get(x, 0) >= 60]
+        parts = [f"Total {dur(total)}", f"Days studied {len(studied)}/{n}",
+                 f"Daily average {dur(total / n if n else 0)}"]
+        if studied:
+            best = max(studied, key=lambda x: self.by_day[x])
+            parts.append(f"Best day {best:%a %d} ({dur(self.by_day[best])})")
+        self.text(X, gy + rows * ch + 18, "   ·   ".join(parts), DIM)
+        return gy + rows * ch + 58
+
+    def _cal_week(self, y, tip, heat):
+        X, W, c, today = self.X, self.W, self.c, self.today
+        s0, _ = self._cal_bounds()
+        day0 = datetime.combine(s0, datetime.min.time())
+        day_end = day0 + timedelta(days=7)
+        mins = defaultdict(float)                    # (date, hour) -> focused minutes
+        for a, b, _lab in self.iv:
+            if b > day0 and a < day_end:
+                for st, sec in split(max(a, day0), min(b, day_end), "hour"):
+                    mins[(st.date(), st.hour)] += sec / 60
+        lx = X + 64
+        cw = (W - 64) / 24
+        ch = min(28.0, cw * 0.95)
+        gy = y + 50
+        for h in range(0, 24, 2):
+            self.text(lx + h * cw + cw / 2, gy - 12, f"{h:02d}", DIM, anchor="center")
+        now = datetime.now()
+        cells = []
+        for r in range(7):
+            d = s0 + timedelta(days=r)
+            self.text(X, gy + r * ch + ch / 2, f"{d:%a %d}", FG if d == today else DIM)
+            for h in range(24):
+                m = mins.get((d, h), 0)
+                lvl = 0 if m <= 0 else 1 if m < 15 else 2 if m < 30 else 3 if m < 45 else 4 if m < 55 else 5
+                future = day0 + timedelta(days=r, hours=h) > now
+                cells.append((lx + h * cw + 1, gy + r * ch + 1, lx + (h + 1) * cw - 1, gy + (r + 1) * ch - 1,
+                              "#141414" if future else heat[lvl]))
+
+        def cell_tip(px, py):
+            h, r = int(px // cw), int(py // ch)
+            if not (0 <= h < 24 and 0 <= r < 7):
+                return ""
+            d = s0 + timedelta(days=r)
+            return f"{d:%a %d %b}  {h:02d}:00–{(h + 1) % 24:02d}:00:  {dur(mins.get((d, h), 0) * 60)}"
+        self.raster(lx, gy, 24 * cw, 7 * ch, cells, cell_tip, tip)
+        total = sum(mins.values())
+        parts = [f"Total {dur(total * 60)}"]
+        if total:
+            by_hour = defaultdict(float)
+            by_day = defaultdict(float)
+            for (d, h), m in mins.items():
+                by_hour[h] += m
+                by_day[d] += m
+            bh = max(by_hour, key=by_hour.get)
+            bd = max(by_day, key=by_day.get)
+            parts += [f"Busiest hour {bh:02d}:00–{(bh + 1) % 24:02d}:00", f"Best day {bd:%a %d} ({dur(by_day[bd] * 60)})"]
+        self.text(X, gy + 7 * ch + 18, "   ·   ".join(parts) + "   ·   each square is one hour, fuller = more of it focused", DIM)
+        return gy + 7 * ch + 58
+
+    def _cal_step(self, k):
+        if self.cal_kind == "year":
+            self.year += k
+        else:
+            self.cal_offset = min(0, self.cal_offset + k)
+        self.draw()
+
+    def _set_cal_kind(self, k):
+        self.cal_kind, self.cal_offset = k, 0
+        self.draw()
 
     def _focus_time(self, y):
         X, W, today, days, cutoff = self.X, self.W, self.today, self.days, self.cutoff
