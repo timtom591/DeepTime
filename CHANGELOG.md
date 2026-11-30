@@ -5,6 +5,7 @@ Versions are `vX.Y`: **X** goes up for major changes (new data model, big redesi
 
 ## v2 — privacy and insight
 
+- **v2.12** Calendar and review periods get proper ‹ › buttons with hover and a larger click area, a "back to now" link, and ← / → keys to step through past weeks, months and years.
 - **v2.11** Calendar heatmaps for year, month (calendar grid) and week (hour-by-hour), each navigable. Version shown in the stats window title.
 - **v2.10** Review section: week / month switch, step back through past periods, best day and days studied.
 - **v2.9** Countdown end is silent: visual flash only.

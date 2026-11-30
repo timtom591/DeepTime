@@ -45,6 +45,8 @@ class Stats(tk.Toplevel):
         self.bind("<Down>", lambda e: self._smooth(80))
         self.bind("<Prior>", lambda e: self._smooth(-0.9 * self.c.winfo_height() / self.k))
         self.bind("<Next>", lambda e: self._smooth(0.9 * self.c.winfo_height() / self.k))
+        self.bind("<Left>", lambda e: self._cal_step(-1))         # ← / → step the calendar period
+        self.bind("<Right>", lambda e: self._cal_step(1))
         self.bind("<Home>", lambda e: self.c.yview_moveto(0))
         self.bind("<End>", lambda e: self.c.yview_moveto(1))
         self._resize_job, self._drawn_w = None, None
@@ -187,6 +189,30 @@ class Stats(tk.Toplevel):
 
     def order(self):
         return [self.tag_filter] if self.tag_filter else self.tag_list + [None]
+
+    def nav(self, x, y, label, step, can_back, can_fwd, reset=None):
+        """[‹]  label  [›]  (back to now): real buttons with a generous click area and hover state."""
+        c = self.c
+
+        def button(bx, text, enabled, cb):
+            w = max(28, self.measure(text) + 16)
+            r = c.create_rectangle(bx, y - 11, bx + w, y + 11, fill="#1A1A1A" if enabled else BG,
+                                   outline="#2C2C2C" if enabled else "#1A1A1A")
+            t = self.text(bx + w / 2, y, text, FG if enabled else GRID, self.f_ui, anchor="center")
+            if enabled:
+                for it in (r, t):
+                    c.tag_bind(it, "<Button-1>", lambda e: cb())
+                    c.tag_bind(it, "<Enter>", lambda e: (c.config(cursor="hand2"), c.itemconfig(r, fill="#2A2A2A")))
+                    c.tag_bind(it, "<Leave>", lambda e: (c.config(cursor=""), c.itemconfig(r, fill="#1A1A1A")))
+            return bx + w
+
+        bx = button(x, "‹", can_back, lambda: step(-1)) + 10
+        self.text(bx, y, label, FG, self.f_ui)
+        bx = button(bx + self.measure(label) + 10, "›", can_fwd, lambda: step(1))
+        if reset:
+            it = self.text(bx + 12, y, "back to now", ACCENT2, self.f_small)
+            self.clickable(it, reset)
+        return bx
 
     def pill(self, x, y, w, f, h=6):
         self.c.create_line(x, y, x + w, y, width=h * self.k, capstyle="round", fill="#1E1E1E")
@@ -503,16 +529,8 @@ class Stats(tk.Toplevel):
 
         # title line: Review  ‹ period ›  (back to now)              week  month
         self.text(X, y, "Review", FG, self.f_head)
-        it = self.text(X + 84, y, "‹", DIM, self.f_head)
-        self.clickable(it, lambda: self._review_step(-1))
         label = span(a0, a1) + ("  (so far)" if partial else "")
-        self.text(X + 102, y, label, FG, self.f_ui)
-        nx = X + 102 + self.measure(label) + 10
-        it = self.text(nx, y, "›", DIM if off < 0 else GRID, self.f_head)
-        if off < 0:
-            self.clickable(it, lambda: self._review_step(1))
-            it = self.text(nx + 22, y, "back to now", ACCENT2, self.f_small)
-            self.clickable(it, self._review_now)
+        self.nav(X + 84, y, label, self._review_step, True, off < 0, self._review_now if off < 0 else None)
         px = X + W
         for k in ("month", "week"):
             it = self.text(px, y, k, FG if kind == k else DIM, self.f_ui, anchor="e")
@@ -625,16 +643,10 @@ class Stats(tk.Toplevel):
             back, fwd = self.year > first_year, self.year < today.year
         else:
             s0, s1 = self._cal_bounds()
-            label = f"{s0:%B %Y}" if kind == "month" else f"{s0:%a %d %b} – {s1:%a %d %b %Y}"
+            label = f"{s0:%B %Y}" if kind == "month" else f"{s0:%d %b} – {s1:%d %b %Y}"
             back, fwd = True, self.cal_offset < 0
-        it = self.text(X + 96, y, "‹", DIM if back else GRID, self.f_head)
-        if back:
-            self.clickable(it, lambda: self._cal_step(-1))
-        self.text(X + 114, y, label, FG, self.f_ui)
-        nx = X + 114 + self.measure(label) + 10
-        it = self.text(nx, y, "›", DIM if fwd else GRID, self.f_head)
-        if fwd:
-            self.clickable(it, lambda: self._cal_step(1))
+        away = self.year != today.year if kind == "year" else self.cal_offset < 0
+        self.nav(X + 96, y, label, self._cal_step, back, fwd, self._cal_now if away else None)
         px = X + W
         for k in ("week", "month", "year"):
             it = self.text(px, y, k, FG if kind == k else DIM, self.f_ui, anchor="e")
@@ -798,9 +810,14 @@ class Stats(tk.Toplevel):
 
     def _cal_step(self, k):
         if self.cal_kind == "year":
-            self.year += k
+            first = min([d.year for d in self.by_day] + [date.today().year])
+            self.year = max(first, min(date.today().year, self.year + k))
         else:
             self.cal_offset = min(0, self.cal_offset + k)
+        self.draw()
+
+    def _cal_now(self):
+        self.year, self.cal_offset = date.today().year, 0
         self.draw()
 
     def _set_cal_kind(self, k):
