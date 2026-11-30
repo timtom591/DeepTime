@@ -35,3 +35,7 @@ Nothing about your keyboard, mouse or other windows is recorded.
 
 A session lives in memory and is written once when it stops, when the window closes, or when
 Windows logs off, restarts or shuts down.
+
+## Versions
+
+`vX.Y`: X for major changes, Y for minor ones. Every version is a git tag; see CHANGELOG.md.

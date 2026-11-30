@@ -6,7 +6,7 @@ import tkinter.font as tkfont
 from collections import defaultdict
 from datetime import datetime, date, timedelta
 
-from .config import BG, FG, DIM, GRID, ACCENT, ACCENT2, RED, AMBER, GREEN, HEAT, HEAT_MIN, EXPORT_DIR, UNTAGGED
+from .config import APP_VERSION, BG, FG, DIM, GRID, ACCENT, ACCENT2, RED, AMBER, GREEN, HEAT, HEAT_MIN, EXPORT_DIR, UNTAGGED
 from .util import dur, split, bar_color, week_start, mix, week_pace, deadline_status, stars
 from .widgets import TagMenu
 from .editor import SessionDialog, GoalsDialog
@@ -27,7 +27,7 @@ class Stats(tk.Toplevel):
     def __init__(self, app):
         super().__init__(app)
         self.app = app
-        self.title("Deep Work · Stats")
+        self.title(f"Deep Work · Stats · v{APP_VERSION}")
         self.configure(bg=BG)
         self.k = app.k
         self.geometry(f"{int(780 * self.k)}x{int(860 * self.k)}")
