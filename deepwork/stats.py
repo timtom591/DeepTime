@@ -476,33 +476,36 @@ class Stats(tk.Toplevel):
         ws, n = week_start(today), today.weekday() + 1
         lws = ws - timedelta(days=7)
 
-        def window(start):
-            ds = {start + timedelta(days=i) for i in range(n)}
-            sess = [s for s in self.ss if s[0].date() in ds]
-            rated = [s[3] for s in sess if s[3]]
+        def window(start, days):
+            ds = {start + timedelta(days=i) for i in range(days)}
+            sess = [x for x in self.ss if x[0].date() in ds]
+            rated = [x[3] for x in sess if x[3]]
             return dict(time=sum(self.by_day.get(d, 0) for d in ds), n=len(sess),
-                        avg=sum(s[1] for s in sess) / len(sess) if sess else None,
+                        avg=sum(x[1] for x in sess) / len(sess) if sess else None,
                         focus=statistics.mean(rated) if rated else None)
 
-        a, b = window(ws), window(lws)
-        self.section(y, "Weekly review",
-                     f"This week so far vs last week up to {(lws + timedelta(days=n - 1)):%A}")
+        a, b = window(ws, n), window(lws, 7)
+        self.section(y, "Weekly review", f"This week so far ({n} day{'s' * (n != 1)}) vs all of last week, "
+                                         f"{lws:%a %d %b} – {lws + timedelta(days=6):%a %d %b}")
         ry = y + 50
         for cx, lab in ((200, "this week"), (330, "last week"), (460, "change")):
             self.text(X + cx, ry, lab, DIM)
         ry += 24
-        for name, key, f, absolute in (("Focus time", "time", dur, False), ("Sessions", "n", str, False),
-                                       ("Average session", "avg", dur, False),
-                                       ("Average focus", "focus", lambda v: f"{v:.1f}", True)):
+        for name, key, f, kind in (("Focus time", "time", dur, "rate"), ("Sessions", "n", str, "rate"),
+                                   ("Average session", "avg", dur, "pct"),
+                                   ("Average focus", "focus", lambda v: f"{v:.1f}", "abs")):
             va, vb = a[key], b[key]
             self.text(X, ry, name, FG, self.f_ui)
             self.text(X + 200, ry, "–" if va is None else f(va), FG, self.f_ui)
             self.text(X + 330, ry, "–" if vb is None else f(vb), DIM, self.f_ui)
-            self.delta(X + 460, ry, va, vb, absolute)
+            if kind == "rate":                       # per day, so a part-week is compared fairly
+                self.delta(X + 460, ry, va / n, vb / 7)
+            else:
+                self.delta(X + 460, ry, va, vb, kind == "abs")
             ry += 24
         if self.tag_filter is None:
             cur = {t: sum(self.tag_day.get((t, ws + timedelta(days=i)), 0) for i in range(n)) for t in self.tag_list}
-            prev = {t: sum(self.tag_day.get((t, lws + timedelta(days=i)), 0) for i in range(n)) for t in self.tag_list}
+            prev = {t: sum(self.tag_day.get((t, lws + timedelta(days=i)), 0) for i in range(7)) for t in self.tag_list}
             shown = sorted((t for t in self.tag_list if cur[t] or prev[t]), key=lambda t: -(cur[t] + prev[t]))[:6]
             if shown:
                 ry += 8
@@ -510,9 +513,10 @@ class Stats(tk.Toplevel):
                     self.text(X, ry, "#" + t[:20], self.col(t), self.f_ui)
                     self.text(X + 200, ry, dur(cur[t]), FG, self.f_ui)
                     self.text(X + 330, ry, dur(prev[t]), DIM, self.f_ui)
-                    self.delta(X + 460, ry, cur[t], prev[t])
+                    self.delta(X + 460, ry, cur[t] / n, prev[t] / 7)
                     ry += 24
-        return ry + 30
+        self.text(X, ry + 6, "Change in focus time and sessions compares daily rates, so a part-week is judged fairly.", DIM)
+        return ry + 44
 
     def _recent(self, y):
         X, W, today = self.X, self.W, self.today
