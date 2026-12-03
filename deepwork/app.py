@@ -210,8 +210,7 @@ class App(tk.Tk):
                 s += f" / {hm(goal)}" + ("  ✓" if secs >= goal else "")
             return s
         return "   ·   ".join([part("today", self.store.total(t.isoformat()), g.get(("", "day"))),
-                               part("week", self.store.total(week_start(t).isoformat()), g.get(("", "week"))),
-                               f"all {hm(self.store.total())}"])
+                               part("week", self.store.total(week_start(t).isoformat()), g.get(("", "week")))])
 
     def refresh(self):
         for m, b in self.mode_btns.items():
