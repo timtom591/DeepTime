@@ -35,11 +35,13 @@ def week_start(d):
 
 
 def split(a, b, unit):
-    """Split an interval at day or hour boundaries -> [(start, seconds), ...]."""
+    """Split an interval at day, hour or quarter-hour boundaries -> [(start, seconds), ...]."""
     out = []
     while a < b:
         if unit == "day":
             nxt = datetime.combine(a.date() + timedelta(days=1), datetime.min.time())
+        elif unit == "quarter":
+            nxt = a.replace(minute=a.minute // 15 * 15, second=0, microsecond=0) + timedelta(minutes=15)
         else:
             nxt = a.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
         e = min(b, nxt)
