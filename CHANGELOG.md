@@ -5,6 +5,7 @@ Versions are `vX.Y`: **X** goes up for major changes (new data model, big redesi
 
 ## v2 — privacy and insight
 
+- **v2.15** Week heatmap hides 22:00–05:00 unless you worked then; all-time total moves from the main window into an "All time" line in stats; new Distributions section (focus per studied day, session length, start time) with median, middle half, average and max, one curve per tag in line view.
 - **v2.14** Visual fixes: line-view tag key moves to the subtitle line and shortens or summarises (+N more) instead of running off the window; long tag names are shortened with … in every column; the tags table's share bar no longer hits the date; the year summary wraps; hover read-outs never cover section titles. Added tools/visual_check.py.
 - **v2.13** Bug fixes: the timer no longer loses time if the PC clock moves back during a session (e.g. when the clocks go back); closing stats mid-resize or mid-scroll no longer leaves a stray timer; saving a session is safe even if the window is already gone; unused code removed.
 - **v2.12** Calendar and review periods get proper ‹ › buttons with hover and a larger click area, a "back to now" link, and ← / → keys to step through past weeks, months and years.

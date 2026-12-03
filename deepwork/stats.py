@@ -310,7 +310,7 @@ class Stats(tk.Toplevel):
         self.cutoff = today - timedelta(days=self.days - 1)
         self.cut_dt = datetime.combine(self.cutoff, datetime.min.time())
         y = self._header(36)
-        for part in (self._today, self._goals, self._deadlines, self._weekly, self._recent, self._calendar, self._focus_time,
+        for part in (self._alltime, self._today, self._goals, self._deadlines, self._weekly, self._recent, self._calendar, self._focus_time,
                      self._hourly, self._quality, self._tags, self._lengths, self._ratings):
             y = part(y)
         c.scale("all", 0, 0, self.k, self.k)
@@ -395,6 +395,19 @@ class Stats(tk.Toplevel):
             px -= self.measure(mode) + 14
         self.text(px, y, "view", DIM, anchor="e")
         return y + 52
+
+    def _alltime(self, y):
+        """One line: everything so far (follows the tag filter)."""
+        X, W = self.X, self.W
+        total, n = sum(self.by_day.values()), len(self.ss)
+        studied = sum(1 for v in self.by_day.values() if v >= 60)
+        parts = [dur(total), f"{n} session{'s' * (n != 1)}"]
+        if self.by_day:
+            parts += [f"since {min(self.by_day):%d %b %Y}", f"{studied} day{'s' * (studied != 1)} studied",
+                      f"{dur(total / studied if studied else 0)} per studied day"]
+        self.text(X, y, "All time", FG, self.f_head)
+        self.text(X + 96, y, self.fit("   ·   ".join(parts), W - 96), DIM, self.f_ui)
+        return y + 50
 
     def _today(self, y):
         X, W, c, today = self.X, self.W, self.c, self.today
@@ -808,43 +821,49 @@ class Stats(tk.Toplevel):
             if b > day0 and a < day_end:
                 for st, sec in split(max(a, day0), min(b, day_end), "hour"):
                     mins[(st.date(), st.hour)] += sec / 60
+        # night hours (22:00-05:00) only appear if you actually worked then this week
+        active = {h for (_d, h), m in mins.items() if m > 0}
+        lo, hi = min([5] + list(active)), max([22] + [h + 1 for h in active])
+        hours = list(range(lo, hi))
+        nh = len(hours)
         lx = X + 64
-        cw = (W - 64) / 24
+        cw = (W - 64) / nh
         ch = min(28.0, cw * 0.95)
         gy = y + 50
-        for h in range(0, 24, 2):
-            self.text(lx + h * cw + cw / 2, gy - 12, f"{h:02d}", DIM, anchor="center")
+        for j, h in enumerate(hours):
+            if h % 2 == 0 or nh <= 14:
+                self.text(lx + j * cw + cw / 2, gy - 12, f"{h:02d}", DIM, anchor="center")
         now = datetime.now()
         cells = []
         for r in range(7):
             d = s0 + timedelta(days=r)
             self.text(X, gy + r * ch + ch / 2, f"{d:%a %d}", FG if d == today else DIM)
-            for h in range(24):
+            for j, h in enumerate(hours):
                 m = mins.get((d, h), 0)
                 lvl = 0 if m <= 0 else 1 if m < 15 else 2 if m < 30 else 3 if m < 45 else 4 if m < 55 else 5
                 future = day0 + timedelta(days=r, hours=h) > now
-                cells.append((lx + h * cw + 1, gy + r * ch + 1, lx + (h + 1) * cw - 1, gy + (r + 1) * ch - 1,
+                cells.append((lx + j * cw + 1, gy + r * ch + 1, lx + (j + 1) * cw - 1, gy + (r + 1) * ch - 1,
                               "#141414" if future else heat[lvl]))
 
         def cell_tip(px, py):
-            h, r = int(px // cw), int(py // ch)
-            if not (0 <= h < 24 and 0 <= r < 7):
+            j, r = int(px // cw), int(py // ch)
+            if not (0 <= j < nh and 0 <= r < 7):
                 return ""
-            d = s0 + timedelta(days=r)
+            d, h = s0 + timedelta(days=r), hours[j]
             return f"{d:%a %d %b}  {h:02d}:00–{(h + 1) % 24:02d}:00:  {dur(mins.get((d, h), 0) * 60)}"
-        self.raster(lx, gy, 24 * cw, 7 * ch, cells, cell_tip, tip)
+        self.raster(lx, gy, nh * cw, 7 * ch, cells, cell_tip, tip)
         total = sum(mins.values())
         parts = [f"Total {dur(total * 60)}"]
         if total:
-            by_hour = defaultdict(float)
-            by_day = defaultdict(float)
+            by_hour, by_day = defaultdict(float), defaultdict(float)
             for (d, h), m in mins.items():
                 by_hour[h] += m
                 by_day[d] += m
             bh = max(by_hour, key=by_hour.get)
             bd = max(by_day, key=by_day.get)
             parts += [f"Busiest hour {bh:02d}:00–{(bh + 1) % 24:02d}:00", f"Best day {bd:%a %d} ({dur(by_day[bd] * 60)})"]
-        self.text(X, gy + 7 * ch + 18, "   ·   ".join(parts) + "   ·   each square is one hour, fuller = more of it focused", DIM, width=W)
+        note = "22:00–05:00 hidden when unused" if lo == 5 and hi == 22 else "showing late or early hours you worked"
+        self.text(X, gy + 7 * ch + 18, "   ·   ".join(parts + [note]), DIM, width=W)
         return gy + 7 * ch + 58
 
     def _cal_step(self, k):
@@ -1006,19 +1025,64 @@ class Stats(tk.Toplevel):
         return ty + 30
 
     def _lengths(self, y):
-        X, W = self.X, self.W
-        tip = self.section(y, "Session lengths")
+        """Distributions of daily focus, session length and start time, each with its median marked."""
+        X, W, c = self.X, self.W, self.c
         ss = [x for x in self.ss if x[0] >= self.cut_dt]
-        order = self.order()
-        per = [{t: sum(1 for x in ss if x[2] == t and length_bucket(x[1] / 60) == i) for t in order} for i in range(7)]
-        self.plot(X + 52, y + 40, W - 112, 110, tip, LENGTH_NAMES, per, order, None, list(enumerate(LENGTH_NAMES)),
-                  lambda v: f"{v:.0f}", lambda v: f"{v:.0f} session{'s' * (v != 1)}", section_y=y)
-        lens = [x[1] / 60 for x in ss]
-        if lens:
-            self.text(X, y + 180, f"Sessions {len(lens)}   ·   Average {dur(statistics.mean(lens) * 60)}   ·   "
-                                  f"Median {dur(statistics.median(lens) * 60)}   ·   "
-                                  f"Longest {dur(max(lens) * 60)}", DIM)
-        return y + 220
+        lines = self.mode == "lines"
+        tags = self.order()
+        tip = self.section(y, "Distributions", "How your days and sessions are spread  ·  dashed line = median")
+        sec_y = y
+        y += 44
+        days = [self.cutoff + timedelta(days=i) for i in range(self.days)]
+        daily_total = [self.by_day[d] / 60 for d in days if self.by_day.get(d, 0) >= 60]
+        if lines:                                    # one curve per tag
+            daily = {t: [self.tag_day[(t, d)] / 60 for d in days if self.tag_day.get((t, d), 0) >= 60] for t in tags}
+        else:                                        # a day's total can't be split by tag, so one colour
+            daily = {"__all__": daily_total}
+        lengths = {t: [x[1] / 60 for x in ss if x[2] == t] for t in tags}
+        starts = {t: [x[0].hour + x[0].minute / 60 for x in ss if x[2] == t] for t in tags}
+        inf = float("inf")
+
+        def hm_edge(m):
+            return f"{int(m // 60)}h" if m >= 60 and m % 60 == 0 else (f"{int(m)}m" if m < 60 else f"{int(m // 60)}h{int(m % 60):02d}")
+
+        def clock(h):
+            return f"{int(h):02d}:{int(round(h % 1 * 60)) % 60:02d}"
+
+        charts = [("Focus per studied day", list(range(0, 361, 30)) + [inf], daily, daily_total, hm_edge,
+                   lambda m: dur(m * 60), 2, "days"),
+                  ("Session length", list(range(0, 181, 10)) + [inf], lengths,
+                   [x[1] / 60 for x in ss], hm_edge, lambda m: dur(m * 60), 3, "sessions"),
+                  ("Start time", list(range(0, 25)), starts,
+                   [x[0].hour + x[0].minute / 60 for x in ss], lambda h: f"{int(h) % 24:02d}", clock, 3, "sessions")]
+        if lines:
+            shown = [(t, self.col(t), [1]) for t in tags if any(lengths.get(t)) or any(daily.get(t, []))]
+            self.legend(sec_y, shown)
+        for title, edges, by_tag, overall, fmt_edge, fmt_val, every, unit in charts:
+            n = len(edges) - 1
+            order = list(by_tag)
+            per = [{t: sum(1 for v in by_tag[t] if edges[i] <= v < edges[i + 1]) for t in order} for i in range(n)]
+            names = [f"{fmt_edge(edges[i])}–{fmt_edge(edges[i + 1])}" if edges[i + 1] != inf else f"{fmt_edge(edges[i])}+"
+                     for i in range(n)]
+            self.text(X, y, title, FG, self.f_ui)
+            cx, cw, ch = X + 52, W - 112, 80
+            self.plot(cx, y + 18, cw, ch, tip, names, per, order, None,
+                      [(i, fmt_edge(edges[i])) for i in range(0, n, every)],
+                      lambda v: f"{v:.0f}", lambda v: f"{v:.0f} {unit}")
+            vals = sorted(overall)
+            if len(vals) >= 2:
+                q1, med, q3 = statistics.quantiles(vals, n=4)
+                i = next((k for k in range(n) if edges[k] <= med < edges[k + 1]), n - 1)
+                frac = 0.5 if edges[i + 1] == inf else (med - edges[i]) / (edges[i + 1] - edges[i])
+                mx = cx + cw * (i + frac) / n
+                c.create_line(mx, y + 14, mx, y + 18 + ch, fill=FG, dash=(3, 3))
+                summary = (f"median {fmt_val(med)}   ·   middle half {fmt_val(q1)}–{fmt_val(q3)}   ·   "
+                           f"average {fmt_val(statistics.mean(vals))}   ·   max {fmt_val(vals[-1])}   ·   {len(vals)} {unit}")
+            else:
+                summary = f"{len(vals)} {unit}" + ("  ·  not enough data yet" if len(vals) < 2 else "")
+            self.text(X, y + ch + 46, summary, DIM, width=W)
+            y += ch + 82
+        return y + 8
 
     def _ratings(self, y):
         X, W = self.X, self.W
