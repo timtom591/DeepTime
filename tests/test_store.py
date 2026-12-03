@@ -218,6 +218,10 @@ class UtilTests(unittest.TestCase):
         self.assertEqual(clean_tag("  EC2A1   maths "), "EC2A1 maths")
         self.assertIsNone(clean_tag("   "))
 
+    def test_split_quarters(self):
+        parts = split(datetime(2026, 11, 1, 9, 10), datetime(2026, 11, 1, 9, 50), "quarter")
+        self.assertEqual([(s.minute, round(sec / 60)) for s, sec in parts], [(10, 5), (15, 15), (30, 15), (45, 5)])
+
     def test_split_across_midnight(self):
         parts = split(datetime(2026, 11, 1, 23, 30), datetime(2026, 11, 2, 0, 30), "day")
         self.assertEqual([round(s) for _, s in parts], [1800, 1800])

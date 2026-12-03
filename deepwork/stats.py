@@ -841,54 +841,62 @@ class Stats(tk.Toplevel):
         return gy + rows * ch + 58
 
     def _cal_week(self, y, tip, heat):
+        """Week heatmap: days down, time across, one box per 15 minutes."""
         X, W, today = self.X, self.W, self.today
         s0, _ = self._cal_bounds()
         day0 = datetime.combine(s0, datetime.min.time())
         day_end = day0 + timedelta(days=7)
-        mins = defaultdict(float)                    # (date, hour) -> focused minutes
+        mins = defaultdict(float)                    # (date, hour, quarter) -> focused minutes (0-15)
         for a, b, _lab in self.iv:
             if b > day0 and a < day_end:
-                for st, sec in split(max(a, day0), min(b, day_end), "hour"):
-                    mins[(st.date(), st.hour)] += sec / 60
-        # night hours (22:00-05:00) only appear if you actually worked then this week
-        active = {h for (_d, h), m in mins.items() if m > 0}
+                for st, sec in split(max(a, day0), min(b, day_end), "quarter"):
+                    mins[(st.date(), st.hour, st.minute // 15)] += sec / 60
+        # night hours only appear if you actually worked then this week (see Settings)
+        active = {h for (_d, h, _q), m in mins.items() if m > 0}
         n_from, n_to = (int(v) for v in str(self.app.setting("night_hours")).split("-"))
         lo_d, hi_d = (0, 24) if n_from == n_to else (n_to, n_from)
         lo, hi = min([lo_d] + list(active)), max([hi_d] + [h + 1 for h in active])
         hours = list(range(lo, hi))
         nh = len(hours)
         lx = X + 64
-        cw = (W - 64) / nh
-        ch = min(28.0, cw * 0.95)
+        hour_w = (W - 64) / nh
+        qw = hour_w / 4                              # one 15-minute box
+        ch = min(24.0, hour_w * 0.8)
         gy = y + 50
-        tip = self.text(X, gy + 7 * ch + 18, "", DIM, width=W)    # summary line, doubles as hover read-out
+        tip = self.text(X, gy + 7 * ch + 18, "", DIM, width=W)   # summary line, doubles as hover read-out
         for j, h in enumerate(hours):
             if h % 2 == 0 or nh <= 14:
-                self.text(lx + j * cw + cw / 2, gy - 12, f"{h:02d}", DIM, anchor="center")
+                self.text(lx + j * hour_w + hour_w / 2, gy - 12, f"{h:02d}", DIM, anchor="center")
         now = datetime.now()
         cells = []
         for r in range(7):
             d = s0 + timedelta(days=r)
             self.text(X, gy + r * ch + ch / 2, f"{d:%a %d}", FG if d == today else DIM)
             for j, h in enumerate(hours):
-                m = mins.get((d, h), 0)
-                lvl = 0 if m <= 0 else 1 if m < 15 else 2 if m < 30 else 3 if m < 45 else 4 if m < 55 else 5
-                future = day0 + timedelta(days=r, hours=h) > now
-                cells.append((lx + j * cw + 1, gy + r * ch + 1, lx + (j + 1) * cw - 1, gy + (r + 1) * ch - 1,
-                              "#141414" if future else heat[lvl]))
+                for q in range(4):
+                    m = mins.get((d, h, q), 0)
+                    lvl = 0 if m <= 0 else 1 if m < 4 else 2 if m < 8 else 3 if m < 11 else 4 if m < 14 else 5
+                    future = day0 + timedelta(days=r, hours=h, minutes=15 * q) > now
+                    x0 = lx + j * hour_w + q * qw
+                    left_gap = 2 if q == 0 else 0.5         # wider gap between hours
+                    right_gap = 2 if q == 3 else 0.5
+                    cells.append((x0 + left_gap, gy + r * ch + 1, x0 + qw - right_gap, gy + (r + 1) * ch - 1,
+                                  "#141414" if future else heat[lvl]))
 
         def cell_tip(px, py):
-            j, r = int(px // cw), int(py // ch)
-            if not (0 <= j < nh and 0 <= r < 7):
+            col, r = int(px // qw), int(py // ch)
+            if not (0 <= col < nh * 4 and 0 <= r < 7):
                 return ""
-            d, h = s0 + timedelta(days=r), hours[j]
-            return f"{d:%a %d %b}  {h:02d}:00–{(h + 1) % 24:02d}:00:  {dur(mins.get((d, h), 0) * 60)}"
-        self.raster(lx, gy, nh * cw, 7 * ch, cells, cell_tip, tip)
+            d, h, q = s0 + timedelta(days=r), hours[col // 4], col % 4
+            start = datetime.combine(d, datetime.min.time()) + timedelta(hours=h, minutes=15 * q)
+            end = start + timedelta(minutes=15)
+            return f"{d:%a %d %b}  {start:%H:%M}–{end:%H:%M}:  {dur(mins.get((d, h, q), 0) * 60)}"
+        self.raster(lx, gy, nh * hour_w, 7 * ch, cells, cell_tip, tip)
         total = sum(mins.values())
         parts = [f"Total {dur(total * 60)}"]
         if total:
             by_hour, by_day = defaultdict(float), defaultdict(float)
-            for (d, h), m in mins.items():
+            for (d, h, _q), m in mins.items():
                 by_hour[h] += m
                 by_day[d] += m
             bh = max(by_hour, key=by_hour.get)
@@ -900,7 +908,7 @@ class Stats(tk.Toplevel):
             note = f"{hi_d:02d}:00–{lo_d:02d}:00 hidden when unused"
         else:
             note = "showing late or early hours you worked"
-        self._summary(tip, "   ·   ".join(parts + [note]))
+        self._summary(tip, "   ·   ".join(parts + ["each box is 15 minutes", note]))
         return gy + 7 * ch + 58
 
     def _cal_step(self, k):
