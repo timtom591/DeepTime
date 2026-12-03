@@ -99,8 +99,17 @@ class Stats(tk.Toplevel):
             text = text[:-1]
         return text.rstrip() + "…"
 
+    def _summary(self, item, text):
+        """Fill a summary line that also serves as the section's hover read-out (restored on leave)."""
+        self.c.itemconfig(item, text=text)
+        self.tip_restore[item] = (text, DIM)
+
     def tipset(self, tip, msg):
         """Hover read-out, shortened so it never runs over the section title."""
+        if tip in getattr(self, "tip_restore", {}):
+            text, colour = self.tip_restore[tip]
+            self.c.itemconfig(tip, text=msg or text, fill=ACCENT2 if msg else colour)
+            return
         self.c.itemconfig(tip, text=self.fit(msg or "", self.W - 190, self.f_small))
 
     def measure(self, s):
@@ -301,6 +310,7 @@ class Stats(tk.Toplevel):
         c.delete("all")
         self.images = []
         self.sub_end = {}
+        self.tip_restore = {}                        # summary lines that double as hover read-outs
         cw = c.winfo_width()
         if cw > 1:                                   # fit the layout to the window width
             self.W = max(self.MIN_W, cw / self.k - 2 * self.X)
@@ -731,6 +741,7 @@ class Stats(tk.Toplevel):
         start = week_start(jan1)
         step = min(22.0, (W - 30) / 54)              # squares grow with the window
         gx, gy, cs = X + 26, y + 40, step * 0.8
+        tip = self.text(X, gy + 7 * step + 22, "", DIM, width=W)   # summary line, doubles as hover read-out
         for r, lab in ((0, "Mon"), (2, "Wed"), (4, "Fri")):
             self.text(X, gy + r * step + cs / 2, lab, DIM)
         cells, d = [], jan1
@@ -765,10 +776,10 @@ class Stats(tk.Toplevel):
                 d += timedelta(days=1)
         span = max(1, (min(dec31, today) - jan1).days + 1)
         avg = sum(self.by_day[d] for d in studied) / len(studied) if studied else 0
-        self.text(X, gy + 7 * step + 22,
+        self._summary(tip,
                   f"{yr}: days studied {len(studied)}/{span} ({100 * len(studied) // span}%)   ·   "
                   f"Total {dur(sum(self.by_day[d] for d in studied))}   ·   "
-                  f"Average per studied day {dur(avg)}   ·   Current streak {cur}d   ·   Longest {longest}d", DIM, width=W)
+                  f"Average per studied day {dur(avg)}   ·   Current streak {cur}d   ·   Longest {longest}d")
         return gy + 7 * step + 64
 
     def _cal_month(self, y, tip, heat):
@@ -781,6 +792,7 @@ class Stats(tk.Toplevel):
             self.text(gx + i * cw + 6, gy - 12, n, DIM)
         first = week_start(s0)
         rows = (s1 - first).days // 7 + 1
+        tip = self.text(X, gy + rows * ch + 18, "", DIM, width=W)  # summary line, doubles as hover read-out
         d = first
         for r in range(rows):
             for col in range(7):
@@ -808,7 +820,7 @@ class Stats(tk.Toplevel):
         if studied:
             best = max(studied, key=lambda x: self.by_day[x])
             parts.append(f"Best day {best:%a %d} ({dur(self.by_day[best])})")
-        self.text(X, gy + rows * ch + 18, "   ·   ".join(parts), DIM, width=W)
+        self._summary(tip, "   ·   ".join(parts))
         return gy + rows * ch + 58
 
     def _cal_week(self, y, tip, heat):
@@ -830,6 +842,7 @@ class Stats(tk.Toplevel):
         cw = (W - 64) / nh
         ch = min(28.0, cw * 0.95)
         gy = y + 50
+        tip = self.text(X, gy + 7 * ch + 18, "", DIM, width=W)    # summary line, doubles as hover read-out
         for j, h in enumerate(hours):
             if h % 2 == 0 or nh <= 14:
                 self.text(lx + j * cw + cw / 2, gy - 12, f"{h:02d}", DIM, anchor="center")
@@ -863,7 +876,7 @@ class Stats(tk.Toplevel):
             bd = max(by_day, key=by_day.get)
             parts += [f"Busiest hour {bh:02d}:00–{(bh + 1) % 24:02d}:00", f"Best day {bd:%a %d} ({dur(by_day[bd] * 60)})"]
         note = "22:00–05:00 hidden when unused" if lo == 5 and hi == 22 else "showing late or early hours you worked"
-        self.text(X, gy + 7 * ch + 18, "   ·   ".join(parts + [note]), DIM, width=W)
+        self._summary(tip, "   ·   ".join(parts + [note]))
         return gy + 7 * ch + 58
 
     def _cal_step(self, k):
