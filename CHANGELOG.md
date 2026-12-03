@@ -5,6 +5,7 @@ Versions are `vX.Y`: **X** goes up for major changes (new data model, big redesi
 
 ## v2 — privacy and insight
 
+- **v2.17** Settings window (timer, progress bar, pause/play key, mini mode, plan, night hours, data folders); Insert (configurable) starts/pauses/resumes from any app; today's plan per tag from goals and deadlines on the timer and in stats; mini mode, an always-on-top draggable pill.
 - **v2.16** Calendar hover read-out no longer clashes with the title bar: it temporarily replaces the summary line under the grid and is restored when the mouse leaves.
 - **v2.15** Week heatmap hides 22:00–05:00 unless you worked then; all-time total moves from the main window into an "All time" line in stats; new Distributions section (focus per studied day, session length, start time) with median, middle half, average and max, one curve per tag in line view.
 - **v2.14** Visual fixes: line-view tag key moves to the subtitle line and shortens or summarises (+N more) instead of running off the window; long tag names are shortened with … in every column; the tags table's share bar no longer hits the date; the year summary wraps; hover read-outs never cover section titles. Added tools/visual_check.py.

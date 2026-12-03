@@ -2,7 +2,7 @@
 import sys
 from pathlib import Path
 
-APP_VERSION = "2.16"     # vX.Y: X = major, Y = minor (see CHANGELOG.md)
+APP_VERSION = "2.17"     # vX.Y: X = major, Y = minor (see CHANGELOG.md)
 GAP_THRESHOLD_S = 10         # a tick gap longer than this means the PC slept; not counted as focus
 MIN_SESSION_S = 60           # shorter sessions are kept but marked 'short' and left out of stats
 DEFAULT_AVG_S = 25 * 60      # progress-bar baseline until you have finished sessions
@@ -35,3 +35,18 @@ UNTAGGED = "#6B6B6B"
 
 # progress-bar baseline: weighted average of your most recent sessions
 AVG_LAST_N, AVG_RECENT_N, AVG_RECENT_WEIGHT = 10, 5, 2.0   # last 10 sessions, newest 5 count double
+
+# user settings (Settings window) and their defaults; stored in the settings table as "opt_<key>"
+SETTINGS = {
+    "countdown_min": 50,          # default countdown length
+    "flash": True,                # flash when a countdown ends
+    "post_session_s": 45,         # rating / note prompt stays this long (0 = until closed)
+    "avg_last_n": 10,             # progress bar: average of the last N sessions ...
+    "avg_recent_weight": 2.0,     # ... with the newest half counting this many times
+    "hotkey": "insert",           # system-wide pause / play key: insert | pause | scroll | f8 | off
+    "mini_auto": False,           # switch to mini mode when a session starts
+    "mini_alpha": 0.92,           # mini mode opacity
+    "mini_pos": "",               # last mini position "x,y"
+    "show_plan": True,            # today's plan on the timer window
+    "night_hours": "22-5",        # week heatmap hides from-to unless used ("0-0" = never)
+}

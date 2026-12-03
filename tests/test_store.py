@@ -6,6 +6,7 @@ from pathlib import Path
 import sqlite3
 
 from deepwork.store import Store
+from deepwork.plan import todays_plan
 from deepwork.util import (parse_duration, bar_color, clean_tag, now_iso, split, deadline_status, week_pace,
                            mix, stars, weighted_recent_avg)
 
@@ -134,6 +135,21 @@ class StoreTests(unittest.TestCase):
         for i in range(5):                                      # newest 5
             self.timed(base + timedelta(days=7 + i), 60)
         self.assertAlmostEqual(self.s.avg_duration(), 50 * 60)  # (5*60*2 + 5*30) / 15
+
+    def test_total_between_and_plan(self):
+        self.timed(datetime(2026, 11, 30, 9), 120, "MA221")      # Monday: counts towards this week
+        self.timed(datetime(2026, 12, 2, 9), 30, "MA221")        # today (Wednesday)
+        self.assertEqual(self.s.total_between(date(2026, 11, 30), date(2026, 12, 1), "MA221"), 7200)
+        self.assertEqual(self.s.total_between(date(2026, 12, 2), date(2026, 12, 1)), 0)
+        self.s.set_goal("MA221", "week", 12 * 3600)
+        self.s.set_goal("", "day", 3 * 3600)
+        self.s.set_deadline("EC2A1", 10 * 3600, date(2026, 12, 11), date(2026, 12, 1))
+        plan = {p["tag"]: p for p in todays_plan(self.s, date(2026, 12, 2))}
+        self.assertAlmostEqual(plan["MA221"]["need"], 10 * 3600 / 5)   # 10h left over Wed-Sun
+        self.assertEqual(plan["MA221"]["done"], 1800)
+        self.assertEqual(plan[None]["need"], 3 * 3600)
+        self.assertAlmostEqual(plan["EC2A1"]["need"], 3600)               # 10h over 10 days
+        self.assertEqual(list(plan)[0], None)                             # overall first
 
     def test_tag_colours_and_deadlines(self):
         self.s.add_tag("A")

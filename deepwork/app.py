@@ -5,12 +5,15 @@ import tkinter as tk
 from datetime import datetime, date
 
 from .config import (APP_VERSION, GAP_THRESHOLD_S, MIN_SESSION_S, DEFAULT_AVG_S,
-                     POST_SESSION_S, ICON_PATH, BG, FG, DIM, GRID, GREEN)
+                     SETTINGS, ICON_PATH, BG, FG, DIM, GRID, GREEN)
 from .store import Store
 from .util import fmt, hm, dur, now_iso, bar_color, pick_font, week_start, deadline_status
 from .widgets import link, select, TagMenu, StarRating, HintEntry
-from .winapi import enable_dpi_awareness, flash_taskbar
+from .winapi import enable_dpi_awareness, flash_taskbar, GlobalHotkey, HOTKEYS
 from .stats import Stats
+from .plan import todays_plan
+from .mini import Mini
+from .settings import SettingsDialog
 
 
 
@@ -30,7 +33,8 @@ class App(tk.Tk):
         self.ui = pick_font(self, "Segoe UI Variable Text", "Segoe UI")
         self.f_clock, self.f_ui, self.f_small = (self.thin, 56), (self.ui, 10), (self.ui, 9)
 
-        self.mode, self.planned = "timer", 50 * 60
+        self.mode = "timer"
+        self.planned = self.setting("countdown_min") * 60
         self.running = self.paused = False
         self.elapsed = 0.0
         self.last_sid = None
@@ -38,6 +42,9 @@ class App(tk.Tk):
         self.post_visible = False
         self.stats_win = None
         self.tag_pop = None
+        self.mini = None
+        self.hotkey, self.hotkey_key = None, None
+        self.tag_colour = None
 
         # mode switch + stats
         row = tk.Frame(self, bg=BG)
@@ -49,6 +56,8 @@ class App(tk.Tk):
             self.mode_btns[m] = b
         tk.Label(row, text="·", bg=BG, fg=GRID, font=self.f_small).pack(side="left", padx=4)
         link(row, "stats", self._open_stats, self.f_small).pack(side="left", padx=8)
+        link(row, "mini", self.enter_mini, self.f_small).pack(side="left", padx=8)
+        link(row, "settings", self._open_settings, self.f_small).pack(side="left", padx=8)
 
         # clock + progress pill
         self.clock = tk.Label(self, bg=BG, fg=FG, font=self.f_clock)
@@ -76,6 +85,7 @@ class App(tk.Tk):
         self.tag_lbl.bind("<Enter>", lambda e: self.tag_lbl.config(highlightbackground="#3A3A3A"))
         self.tag_lbl.bind("<Leave>", lambda e: self.tag_lbl.config(highlightbackground="#262626"))
         self.dl_lbl = tk.Label(self, bg=BG, fg=DIM, font=self.f_small)   # deadline progress for the tag
+        self.today_row = tk.Frame(self, bg=BG)                              # today's plan
         self._show_tag()
 
         # session note, writable before you start (Enter starts the session) and while it runs
@@ -111,12 +121,14 @@ class App(tk.Tk):
 
         # keys and window events
         self.bind("<space>", lambda e: self._key(self._toggle))
+        self.bind("m", lambda e: self._key(self.enter_mini))
         self.bind("<Escape>", lambda e: self._key(lambda: self._stop("manual")))
         for d in "12345":
             self.bind(d, lambda e, d=d: self._key(lambda: self._rate(int(d))))
         self.bind("<Button-1>", self._click_away, add="+")
         self.protocol("WM_DELETE_WINDOW", self._close)
         self.protocol("WM_SAVE_YOURSELF", self._on_shutdown)   # Windows log-off / restart / shutdown
+        self._apply_hotkey()
         atexit.register(self._finish_quietly)
         self.refresh()
 
@@ -156,7 +168,9 @@ class App(tk.Tk):
         colour = self.store.tag_colors().get(self.cur_tag) or FG
         self.tag_lbl.config(text=f"#  {self.cur_tag}" if self.cur_tag else "+  add tag",
                             fg=colour if self.cur_tag else DIM)
+        self.tag_colour = colour if self.cur_tag else None
         self._show_deadline()
+        self._show_today_plan()
 
     def _show_deadline(self):
         """Under the tag: what is left of its deadline target, if it has one."""
@@ -229,6 +243,9 @@ class App(tk.Tk):
         if not self.post_visible:
             self.bottom.config(text=self._totals_text())
         self._show_deadline()
+        self._show_today_plan()
+        if self.mini is not None and self.mini.winfo_exists():
+            self.mini.draw()
 
     def _set_mode(self, m):
         if not self.running:
@@ -258,12 +275,15 @@ class App(tk.Tk):
             self.pauses = 0
             self.overtime = False                       # countdown passed zero
             self.ev = [(now_iso(now), "start", 0.0, None)]
-            self.avg = self.store.avg_duration() or DEFAULT_AVG_S
+            self.avg = (self.store.avg_duration(self.setting("avg_last_n"), self.setting("avg_recent_weight"))
+                        or DEFAULT_AVG_S)
             self.bar.pack(after=self.clock, pady=(2, 0))
             self._draw_bar()
             self.start_btn.config(text="pause")
             self.stop_btn.pack(side="left", padx=10)
             self.refresh()
+            if self.setting("mini_auto") and self.mini is None:
+                self.enter_mini()
             self._tick()
         else:
             self.paused = not self.paused
@@ -301,6 +321,8 @@ class App(tk.Tk):
                 self.clock.config(text="+" + fmt(-left))
         else:
             self.clock.config(text=fmt(self.elapsed))
+        if self.mini is not None and self.mini.winfo_exists():
+            self.mini.draw()
         self.after(1000 - datetime.now().microsecond // 1000, self._tick)   # wake once per second
 
     def _clock_fg(self):
@@ -309,6 +331,12 @@ class App(tk.Tk):
     def _countdown_alert(self):
         """Countdown reached zero: silently bring the window forward and flash the clock and taskbar button.
         The session carries on counting overtime until you stop it."""
+        if self.mini is not None and self.mini.winfo_exists():
+            if self.setting("flash"):
+                self.mini.flash()
+            return
+        if not self.setting("flash"):
+            return
         self.deiconify()
         self.lift()
         self.attributes("-topmost", True)
@@ -388,6 +416,10 @@ class App(tk.Tk):
         if self.tag_pop is not None and self.tag_pop.winfo_exists():
             self.tag_pop.destroy()
         self._finish("window_closed")
+        if self.hotkey is not None:
+            self.hotkey.stop()
+        if self.mini is not None and self.mini.winfo_exists():
+            self.mini.destroy()
         self.destroy()
 
     # ------------------------------------------------------------ session note: before, during and after
@@ -412,7 +444,8 @@ class App(tk.Tk):
     def _arm_post_timer(self):
         if self.post_job:
             self.after_cancel(self.post_job)
-        self.post_job = self.after(POST_SESSION_S * 1000, self._end_post)
+        secs = self.setting("post_session_s")
+        self.post_job = self.after(secs * 1000, self._end_post) if secs else None
 
     def _end_post(self):
         if self.post_job:
@@ -452,6 +485,85 @@ class App(tk.Tk):
         self._end_post()
         return "break"
 
+
+    # ------------------------------------------------------------ settings, pause/play key, mini mode, plan
+    def setting(self, key):
+        default = SETTINGS[key]
+        raw = self.store.get("opt_" + key)
+        if raw is None:
+            return default
+        try:
+            return raw == "1" if isinstance(default, bool) else type(default)(raw)
+        except ValueError:
+            return default
+
+    def set_setting(self, key, value):
+        self.store.set("opt_" + key, ("1" if value else "0") if isinstance(value, bool) else str(value))
+
+    def apply_settings(self):
+        if not self.running:
+            self.planned = self.setting("countdown_min") * 60
+        self._apply_hotkey()
+        if self.mini is not None and self.mini.winfo_exists():
+            self.mini.attributes("-alpha", self.setting("mini_alpha"))
+        self.refresh()
+        self._refresh_stats()
+
+    def _open_settings(self):
+        if getattr(self, "settings_win", None) is not None and self.settings_win.winfo_exists():
+            self.settings_win.lift()
+            return
+        self.settings_win = SettingsDialog(self, self)
+
+    def _apply_hotkey(self):
+        key = self.setting("hotkey")
+        if key == self.hotkey_key:
+            return
+        if self.hotkey is not None:
+            self.hotkey.stop()
+            self.hotkey = None
+        self.hotkey_key = key
+        if HOTKEYS.get(key):
+            self.hotkey = GlobalHotkey(self, HOTKEYS[key], self._hotkey_pressed)
+
+    def _hotkey_pressed(self):
+        if self.tag_pop is not None and self.tag_pop.winfo_exists():
+            return
+        self._toggle()                               # start, pause or resume
+        if self.mini is not None and self.mini.winfo_exists():
+            self.mini.draw()
+
+    def enter_mini(self):
+        if self.mini is None or not self.mini.winfo_exists():
+            self.mini = Mini(self)
+        self.withdraw()
+
+    def exit_mini(self):
+        if self.mini is not None and self.mini.winfo_exists():
+            self.mini.destroy()
+        self.mini = None
+        self.deiconify()
+        self.lift()
+        self.refresh()
+
+    def _show_today_plan(self):
+        """Compact 'today  MA221 55m  EC2A1 30m  total 2h' line; click a tag to switch to it."""
+        for w in self.today_row.winfo_children():
+            w.destroy()
+        items = todays_plan(self.store) if self.setting("show_plan") else []
+        if not items:
+            self.today_row.pack_forget()
+            return
+        tk.Label(self.today_row, text="today", bg=BG, fg=DIM, font=self.f_small).pack(side="left", padx=(0, 4))
+        colours = self.store.tag_colors()
+        for it in items[:4]:
+            name = "total" if it["tag"] is None else it["tag"][:14]
+            left = it["need"] - it["done"]
+            text = f"✓ {name}" if left <= 0 else f"{name} {dur(left)}"
+            colour = DIM if left <= 0 else (colours.get(it["tag"]) or FG)
+            cmd = (lambda t=it["tag"]: self._choose_tag(t)) if it["tag"] else (lambda: None)
+            link(self.today_row, text, cmd, self.f_small, colour).pack(side="left", padx=5)
+        self.today_row.pack(after=self.dl_lbl if self.dl_lbl.winfo_ismapped() else self.tag_lbl, pady=(6, 0))
 
 
 def main():
