@@ -236,3 +236,26 @@ class HintEntry(tk.Entry):
             self.insert(0, self.hint)
             self.config(fg=DIM)
             self.empty = True
+
+
+class Choice(tk.Frame):
+    """Segmented control: options [(value, label)]; the current one is highlighted."""
+
+    def __init__(self, parent, font, options, value, on_change, bg=BG):
+        super().__init__(parent, bg=bg)
+        self.on_change, self.btns, self.bg, self.value = on_change, {}, bg, None
+        for v, lab in options:
+            b = tk.Label(self, text=lab, font=font, bg=bg, fg=DIM, padx=9, pady=3, cursor="hand2")
+            b.pack(side="left", padx=(0, 4))
+            b.bind("<Button-1>", lambda e, v=v: self.set(v, True))
+            b.bind("<Enter>", lambda e, b=b: b.config(fg=FG))
+            b.bind("<Leave>", lambda e, b=b, v=v: b.config(fg=FG if v == self.value else DIM))
+            self.btns[v] = b
+        self.set(value)
+
+    def set(self, v, user=False):
+        self.value = v
+        for k, b in self.btns.items():
+            b.config(bg="#262626" if k == v else self.bg, fg=FG if k == v else DIM)
+        if user:
+            self.on_change(v)

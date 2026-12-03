@@ -10,6 +10,7 @@ from .config import APP_VERSION, BG, FG, DIM, GRID, ACCENT, ACCENT2, RED, AMBER,
 from .util import dur, split, bar_color, week_start, mix, week_pace, deadline_status, stars
 from .widgets import TagMenu
 from .editor import SessionDialog, GoalsDialog
+from .plan import todays_plan
 
 LENGTH_EDGES = [0, 15, 30, 45, 60, 90, 120, 10_000]
 LENGTH_NAMES = ["<15m", "15–30m", "30–45m", "45–60m", "60–90m", "90–120m", "2h+"]
@@ -482,6 +483,22 @@ class Stats(tk.Toplevel):
             c.create_line(px(now), ty - 10, px(now), ty + 10, fill=ACCENT2, width=1.5 * self.k)
         if not spans:
             self.text(X + W / 2, ty, "no deep work logged yet today", DIM, anchor="center")
+        plan = todays_plan(self.app.store)          # what to do today to stay on track (all tags)
+        if plan:
+            py, pw = ty + 52, max(160, min(520, W - 440))
+            self.text(X, py, "Plan for today", FG, self.f_ui)
+            py += 28
+            for it in plan:
+                name = "Total" if it["tag"] is None else "#" + it["tag"]
+                f = it["done"] / it["need"] if it["need"] else 1
+                self.text(X, py, self.fit(name, 185), FG if it["tag"] is None else self.col(it["tag"]), self.f_ui)
+                self.pill(X + 200, py, pw, f)
+                self.text(X + 220 + pw, py, f"{dur(it['done'])} / {dur(it['need'])}", DIM, self.f_ui)
+                self.text(X + W, py, "✓ done" if f >= 1 else f"{dur(it['need'] - it['done'])} left",
+                          GREEN if f >= 1 else DIM, self.f_ui, anchor="e")
+                self.text(X + 200, py + 17, self.fit(it["why"], W - 200, self.f_small), DIM)
+                py += 46
+            return py + 8
         return ty + 56
 
     def col(self, tag):
@@ -835,7 +852,9 @@ class Stats(tk.Toplevel):
                     mins[(st.date(), st.hour)] += sec / 60
         # night hours (22:00-05:00) only appear if you actually worked then this week
         active = {h for (_d, h), m in mins.items() if m > 0}
-        lo, hi = min([5] + list(active)), max([22] + [h + 1 for h in active])
+        n_from, n_to = (int(v) for v in str(self.app.setting("night_hours")).split("-"))
+        lo_d, hi_d = (0, 24) if n_from == n_to else (n_to, n_from)
+        lo, hi = min([lo_d] + list(active)), max([hi_d] + [h + 1 for h in active])
         hours = list(range(lo, hi))
         nh = len(hours)
         lx = X + 64
@@ -875,7 +894,12 @@ class Stats(tk.Toplevel):
             bh = max(by_hour, key=by_hour.get)
             bd = max(by_day, key=by_day.get)
             parts += [f"Busiest hour {bh:02d}:00–{(bh + 1) % 24:02d}:00", f"Best day {bd:%a %d} ({dur(by_day[bd] * 60)})"]
-        note = "22:00–05:00 hidden when unused" if lo == 5 and hi == 22 else "showing late or early hours you worked"
+        if (lo_d, hi_d) == (0, 24):
+            note = "all hours shown"
+        elif (lo, hi) == (lo_d, hi_d):
+            note = f"{hi_d:02d}:00–{lo_d:02d}:00 hidden when unused"
+        else:
+            note = "showing late or early hours you worked"
         self._summary(tip, "   ·   ".join(parts + [note]))
         return gy + 7 * ch + 58
 
