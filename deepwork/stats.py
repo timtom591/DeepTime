@@ -36,6 +36,8 @@ class Stats(tk.Toplevel):
         self.f_ui, self.f_small, self.f_note = app.f_ui, app.f_small, (app.ui, 9, "italic")
         self.f_big, self.f_big_stars = (app.thin, 22), (app.ui, 14)
         self.ui_font = tkfont.Font(font=self.f_ui)
+        self.small_font = tkfont.Font(font=self.f_small)
+        self.sub_end = {}                                           # section y -> x where its subtitle ends
         self.c = tk.Canvas(self, bg=BG, highlightthickness=0)
         self.c.pack(fill="both", expand=True)
         self.c.configure(yscrollincrement=1)          # scroll in single pixels so motion can be eased
@@ -84,8 +86,22 @@ class Stats(tk.Toplevel):
         self.draw()
 
     # ------------------------------------------------------------ drawing primitives
-    def text(self, x, y, t, color=FG, font=None, anchor="w"):
-        return self.c.create_text(x, y, text=t, fill=color, font=font or self.f_small, anchor=anchor)
+    def text(self, x, y, t, color=FG, font=None, anchor="w", width=None):
+        kw = {"width": width * self.k} if width else {}
+        return self.c.create_text(x, y, text=t, fill=color, font=font or self.f_small, anchor=anchor, **kw)
+
+    def fit(self, text, max_w, font=None):
+        """Shorten text with '…' so it is at most max_w (unscaled px) wide."""
+        f = self.small_font if font == self.f_small else self.ui_font
+        if f.measure(text) / self.k <= max_w:
+            return text
+        while text and f.measure(text + "…") / self.k > max_w:
+            text = text[:-1]
+        return text.rstrip() + "…"
+
+    def tipset(self, tip, msg):
+        """Hover read-out, shortened so it never runs over the section title."""
+        self.c.itemconfig(tip, text=self.fit(msg or "", self.W - 190, self.f_small))
 
     def measure(self, s):
         return self.ui_font.measure(s) / self.k
@@ -94,10 +110,11 @@ class Stats(tk.Toplevel):
         self.text(self.X, y, title, FG, self.f_head)
         if subtitle:
             self.text(self.X, y + 20, subtitle, DIM)
+            self.sub_end[y] = self.X + self.small_font.measure(subtitle) / self.k + 24
         return self.text(self.X + self.W - 20, y, "", ACCENT2, anchor="e")   # hover read-out
 
     def hover(self, item, tip, msg):
-        self.c.tag_bind(item, "<Enter>", lambda e: self.c.itemconfig(tip, text=msg))
+        self.c.tag_bind(item, "<Enter>", lambda e: self.tipset(tip, msg))
         self.c.tag_bind(item, "<Leave>", lambda e: self.c.itemconfig(tip, text=""))
 
     def clickable(self, item, fn):
@@ -120,7 +137,7 @@ class Stats(tk.Toplevel):
         if describe and tip is not None:
             def motion(e):
                 px, py = self.c.canvasx(e.x) / k - x, self.c.canvasy(e.y) / k - y
-                self.c.itemconfig(tip, text=describe(px, py) or "")
+                self.tipset(tip, describe(px, py))
             self.c.tag_bind(item, "<Motion>", motion)
             self.c.tag_bind(item, "<Leave>", lambda e: self.c.itemconfig(tip, text=""))
         return item
@@ -160,13 +177,22 @@ class Stats(tk.Toplevel):
         self.raster(x, y, w, h, [], lambda px, py: tips[min(n - 1, max(0, int(px // bw)))], tip)
 
     def legend(self, sy, series):
-        """Tag colour key on a section's title line (line view)."""
-        lx = self.X + 190
-        for name, colour, _ in series:
-            lab = name or "untagged"
-            self.text(lx, sy, "●", colour)
-            self.text(lx + 11, sy, lab, DIM)
-            lx += 11 + self.measure(lab) * 0.9 + 16
+        """Tag colour key on the section's subtitle line, right-aligned. Long names are shortened;
+        if the key still doesn't fit, the rest are summarised as '+N more'."""
+        right, left, y = self.X + self.W, self.sub_end.get(sy, self.X), sy + 20
+        items = [(self.fit(name or "untagged", 110, self.f_small), colour) for name, colour, _ in series]
+        widths = [11 + self.small_font.measure(lab) / self.k + 14 for lab, _ in items]
+        keep, more_w = len(items), 0
+        while keep and sum(widths[:keep]) + more_w > right - left:
+            keep -= 1
+            more_w = 60
+        x = right - sum(widths[:keep]) - more_w
+        for (lab, colour), w in zip(items[:keep], widths):
+            self.text(x, y, "●", colour)
+            self.text(x + 11, y, lab, DIM)
+            x += w
+        if keep < len(items):
+            self.text(x, y, f"+{len(items) - keep} more", DIM)
 
     def plot(self, x, y, w, h, tip, names, per, order, vals=None, labels=(), fmt_axis=lambda v: dur(v * 60),
              fmt_val=lambda v: dur(v * 60), cum=False, top=None, section_y=None):
@@ -212,6 +238,7 @@ class Stats(tk.Toplevel):
         if reset:
             it = self.text(bx + 12, y, "back to now", ACCENT2, self.f_small)
             self.clickable(it, reset)
+            bx += 12 + self.small_font.measure("back to now") / self.k
         return bx
 
     def pill(self, x, y, w, f, h=6):
@@ -251,7 +278,7 @@ class Stats(tk.Toplevel):
                 run += v
                 pts += [x + (i + 1) * bw, y + h - h * run / total]
             c.create_line(x, y + h, *pts, fill=ACCENT2, width=1.5)
-            self.text(x + w + 8, y, dur(total * 60), ACCENT2)
+            self.text(x + w + 60, y - 12, dur(total * 60), ACCENT2, anchor="e")   # cumulative total, top right
 
     def delta(self, x, y, a, b, absolute=False):
         """'▲ +12%' / '▼ -0.4' comparison read-out."""
@@ -273,6 +300,7 @@ class Stats(tk.Toplevel):
         c = self.c
         c.delete("all")
         self.images = []
+        self.sub_end = {}
         cw = c.winfo_width()
         if cw > 1:                                   # fit the layout to the window width
             self.W = max(self.MIN_W, cw / self.k - 2 * self.X)
@@ -425,7 +453,7 @@ class Stats(tk.Toplevel):
         for hh in range(h0, 25):                     # a tick and label for every hour
             xx = X + W * (hh - h0) / hours
             c.create_line(xx, ty + 7, xx, ty + 11, fill="#3A3A3A")
-            self.text(xx, ty + 21, f"{hh % 24:02d}", DIM, anchor="center")
+            self.text(xx, ty + 21, f"{hh % 24:02d}", DIM, anchor="e" if hh == 24 else "center")
         now = datetime.now()
         if now.date() == today:
             c.create_line(px(now), ty - 10, px(now), ty + 10, fill=ACCENT2, width=1.5 * self.k)
@@ -462,7 +490,7 @@ class Stats(tk.Toplevel):
         gy, pw = y + 34, max(160, min(520, W - 440))
         for label, lcol, done, target, kind in rows:
             f = done / target if target else 0
-            self.text(X, gy, label[:26], lcol, self.f_ui)
+            self.text(X, gy, self.fit(label, 185), lcol, self.f_ui)
             self.pill(X + 200, gy, pw, f)
             self.text(X + 220 + pw, gy, f"{dur(done)} / {dur(target)}", DIM, self.f_ui)
             self.text(X + W, gy, "✓ done" if f >= 1 else f"{f * 100:.0f}%",
@@ -472,9 +500,9 @@ class Stats(tk.Toplevel):
                     pace = f"{dur(target - done)} to go today"
                 else:
                     proj, per_day, left = week_pace(done, target, today.weekday())
-                    pace = (f"On pace for {dur(proj)}  ·  {dur(per_day)} a day for the {left} day"
-                            f"{'s' * (left != 1)} left (including today) gets you there")
-                self.text(X + 200, gy + 17, pace, DIM)
+                    pace = (f"On pace for {dur(proj)}  ·  {dur(per_day)}/day for the {left} day"
+                            f"{'s' * (left != 1)} left gets you there")
+                self.text(X + 200, gy + 17, self.fit(pace, W - 200, self.f_small), DIM)
                 gy += 17
             gy += 30
         return gy + 24
@@ -493,7 +521,7 @@ class Stats(tk.Toplevel):
             done = sum(v for (t, d), v in self.tag_day.items() if t == tag and since <= d <= due)
             recent = sum(self.tag_day.get((tag, today - timedelta(days=i)), 0) for i in range(14)) / 14
             st = deadline_status(done, target, today, due, recent)
-            self.text(X, gy, ("#" + tag)[:20], self.col(tag), self.f_ui)
+            self.text(X, gy, self.fit("#" + tag, 185), self.col(tag), self.f_ui)
             self.pill(X + 200, gy, pw, done / target)
             self.text(X + 220 + pw, gy, f"{dur(done)} / {dur(target)}", DIM, self.f_ui)
             label, colour = states[st["state"]]
@@ -503,9 +531,9 @@ class Stats(tk.Toplevel):
             elif st["state"] == "overdue":
                 detail = f"Was due {due:%a %d %b}; finished {dur(target - st['left'])}, {dur(st['left'])} short"
             else:
-                detail = (f"{dur(st['left'])} to go by {due:%a %d %b} ({st['days_left']} days)  ·  "
-                          f"need {dur(st['per_day'])} a day  ·  your last 14 days: {dur(recent)} a day")
-            self.text(X + 200, gy + 17, detail, DIM)
+                detail = (f"{dur(st['left'])} to go by {due:%a %d %b} ({st['days_left']}d)  ·  "
+                          f"need {dur(st['per_day'])}/day  ·  last 14 days {dur(recent)}/day")
+            self.text(X + 200, gy + 17, self.fit(detail, W - 200, self.f_small), DIM)
             gy += 47
         return gy + 24
 
@@ -582,7 +610,7 @@ class Stats(tk.Toplevel):
             if shown:
                 ry += 8
                 for t in shown:
-                    self.text(X, ry, "#" + t[:20], self.col(t), self.f_ui)
+                    self.text(X, ry, self.fit("#" + t, 190), self.col(t), self.f_ui)
                     self.text(X + 200, ry, dur(cur[t]), FG, self.f_ui)
                     self.text(X + 330, ry, dur(prev[t]), DIM, self.f_ui)
                     self.delta(X + 460, ry, cur[t] / na, prev[t] / nb)
@@ -627,7 +655,7 @@ class Stats(tk.Toplevel):
             it = self.text(X, ry, f"{when}   {st:%H:%M}–{en:%H:%M}", DIM, self.f_ui)
             self.clickable(it, lambda i=sid: self._edit_session(i))
             self.text(X + 230, ry, dur(secs), FG, self.f_ui)
-            it = self.text(X + 320, ry, ("#" + label) if label else "+ add tag",
+            it = self.text(X + 320, ry, self.fit("#" + label, 150) if label else "+ add tag",
                            self.col(label) if label else DIM, self.f_ui)
             self.clickable(it, lambda i=sid, l=label: self._retag_menu(i, l))
             extra = "added by hand" if manual else (f"{pauses} pause{'s' * (pauses != 1)}" if pauses else "no pauses")
@@ -656,17 +684,18 @@ class Stats(tk.Toplevel):
             label = f"{s0:%B %Y}" if kind == "month" else f"{s0:%d %b} – {s1:%d %b %Y}"
             back, fwd = True, self.cal_offset < 0
         away = self.year != today.year if kind == "year" else self.cal_offset < 0
-        self.nav(X + 96, y, label, self._cal_step, back, fwd, self._cal_now if away else None)
+        nav_end = self.nav(X + 96, y, label, self._cal_step, back, fwd, self._cal_now if away else None)
         px = X + W
         for k in ("week", "month", "year"):
             it = self.text(px, y, k, FG if kind == k else DIM, self.f_ui, anchor="e")
             self.clickable(it, lambda k=k: self._set_cal_kind(k))
             px -= self.measure(k) + 14
-        lx = px - 30 - len(heat) * 14                # less ▪▪▪▪▪▪ more
-        self.text(lx - 6, y, "less", DIM, anchor="e")
-        for k, colour in enumerate(heat):
-            c.create_rectangle(lx + k * 14, y - 5, lx + 10 + k * 14, y + 5, fill=colour, outline="")
-        self.text(lx + len(heat) * 14 + 2, y, "more", DIM)
+        lx = px - 30 - len(heat) * 14                # less ▪▪▪▪▪▪ more, only if there is room
+        if lx - 6 - self.small_font.measure("less") / self.k > nav_end + 16:
+            self.text(lx - 6, y, "less", DIM, anchor="e")
+            for k, colour in enumerate(heat):
+                c.create_rectangle(lx + k * 14, y - 5, lx + 10 + k * 14, y + 5, fill=colour, outline="")
+            self.text(lx + len(heat) * 14 + 2, y, "more", DIM)
         return {"year": self._cal_year, "month": self._cal_month, "week": self._cal_week}[kind](y, tip, heat)
 
     @staticmethod
@@ -726,7 +755,7 @@ class Stats(tk.Toplevel):
         self.text(X, gy + 7 * step + 22,
                   f"{yr}: days studied {len(studied)}/{span} ({100 * len(studied) // span}%)   ·   "
                   f"Total {dur(sum(self.by_day[d] for d in studied))}   ·   "
-                  f"Average per studied day {dur(avg)}   ·   Current streak {cur}d   ·   Longest {longest}d", DIM)
+                  f"Average per studied day {dur(avg)}   ·   Current streak {cur}d   ·   Longest {longest}d", DIM, width=W)
         return gy + 7 * step + 64
 
     def _cal_month(self, y, tip, heat):
@@ -766,7 +795,7 @@ class Stats(tk.Toplevel):
         if studied:
             best = max(studied, key=lambda x: self.by_day[x])
             parts.append(f"Best day {best:%a %d} ({dur(self.by_day[best])})")
-        self.text(X, gy + rows * ch + 18, "   ·   ".join(parts), DIM)
+        self.text(X, gy + rows * ch + 18, "   ·   ".join(parts), DIM, width=W)
         return gy + rows * ch + 58
 
     def _cal_week(self, y, tip, heat):
@@ -815,7 +844,7 @@ class Stats(tk.Toplevel):
             bh = max(by_hour, key=by_hour.get)
             bd = max(by_day, key=by_day.get)
             parts += [f"Busiest hour {bh:02d}:00–{(bh + 1) % 24:02d}:00", f"Best day {bd:%a %d} ({dur(by_day[bd] * 60)})"]
-        self.text(X, gy + 7 * ch + 18, "   ·   ".join(parts) + "   ·   each square is one hour, fuller = more of it focused", DIM)
+        self.text(X, gy + 7 * ch + 18, "   ·   ".join(parts) + "   ·   each square is one hour, fuller = more of it focused", DIM, width=W)
         return gy + 7 * ch + 58
 
     def _cal_step(self, k):
@@ -958,14 +987,14 @@ class Stats(tk.Toplevel):
             rated = [v[3] for v in lst if v[3]]
             last = max(v[0] for v in lst)
             col = DIM if name == "untagged" else self.col(name)
-            it = self.text(X, ty, name[:16], col, self.f_ui)
+            it = self.text(X, ty, self.fit(name, 140), col, self.f_ui)
             if name != "untagged":
                 self.clickable(it, lambda n=name: self._set_tag(n))
             self.text(X + 150, ty, str(len(lst)), DIM, self.f_ui)
             self.text(X + 230, ty, dur(total), FG, self.f_ui)
             self.text(X + 320, ty, dur(total / len(lst)), DIM, self.f_ui)
             self.text(X + 420, ty, f"{statistics.mean(rated):.1f} ★" if rated else "–", DIM, self.f_ui)
-            bw = 80 * total / top
+            bw = max(30, min(80, W - 600)) * total / top   # narrower bar on small windows
             c.create_rectangle(X + 510, ty - 4, X + 510 + max(2, bw), ty + 4, fill=self.col(name), outline="")
             self.text(X + 516 + bw, ty, f"{100 * total / grand:.0f}%", DIM)
             self.text(X + W, ty, "today" if last.date() == today else last.strftime("%d %b"), DIM,
