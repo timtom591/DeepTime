@@ -628,7 +628,7 @@ class Stats(tk.Toplevel):
 
         a, b = window(a0, na), window(b0, nb)
         ry = y + 50
-        for cx, lab in ((200, col_name(a0, off)), (330, col_name(b0, off - 1)), (460, "change")):
+        for cx, lab in ((200, col_name(a0, off)), (310, col_name(b0, off - 1)), (420, "per day"), (560, "change")):
             self.text(X + cx, ry, lab, DIM)
         ry += 24
         for name, key, f, kd in (("Focus time", "time", dur, "rate"), ("Sessions", "n", str, "rate"),
@@ -637,11 +637,13 @@ class Stats(tk.Toplevel):
             va, vb = a[key], b[key]
             self.text(X, ry, name, FG, self.f_ui)
             self.text(X + 200, ry, "–" if va is None else f(va), FG, self.f_ui)
-            self.text(X + 330, ry, "–" if vb is None else f(vb), DIM, self.f_ui)
-            if kd == "rate":                         # per day, so a part-period is compared fairly
-                self.delta(X + 460, ry, va / na, vb / nb)
+            self.text(X + 310, ry, "–" if vb is None else f(vb), DIM, self.f_ui)
+            if kd == "rate":                         # compare per-day averages, shown so the % is checkable
+                pf = dur if key == "time" else (lambda v: f"{v:.1f}")
+                self.text(X + 420, ry, f"{pf(va / na)} vs {pf(vb / nb)}", DIM)
+                self.delta(X + 560, ry, va / na, vb / nb)
             else:
-                self.delta(X + 460, ry, va, vb, kd == "abs")
+                self.delta(X + 560, ry, va, vb, kd == "abs")
             ry += 24
         if self.tag_filter is None:
             cur = {t: sum(self.tag_day.get((t, d), 0) for d in a["days"]) for t in self.tag_list}
@@ -652,8 +654,9 @@ class Stats(tk.Toplevel):
                 for t in shown:
                     self.text(X, ry, self.fit("#" + t, 190), self.col(t), self.f_ui)
                     self.text(X + 200, ry, dur(cur[t]), FG, self.f_ui)
-                    self.text(X + 330, ry, dur(prev[t]), DIM, self.f_ui)
-                    self.delta(X + 460, ry, cur[t] / na, prev[t] / nb)
+                    self.text(X + 310, ry, dur(prev[t]), DIM, self.f_ui)
+                    self.text(X + 420, ry, f"{dur(cur[t] / na)} vs {dur(prev[t] / nb)}", DIM)
+                    self.delta(X + 560, ry, cur[t] / na, prev[t] / nb)
                     ry += 24
         studied = [d for d in a["days"] if self.by_day.get(d, 0) >= 60]
         summary = [f"Days studied {len(studied)}/{na}", f"Daily average {dur(a['time'] / na)}"]
@@ -661,8 +664,8 @@ class Stats(tk.Toplevel):
             best = max(studied, key=lambda d: self.by_day.get(d, 0))
             summary.insert(1, f"Best day {best:%a %d %b} ({dur(self.by_day[best])})")
         self.text(X, ry + 6, "   ·   ".join(summary), FG)
-        self.text(X, ry + 26, "Change in focus time and sessions compares daily rates, so a part-period is judged fairly.",
-                  DIM)
+        self.text(X, ry + 26, f"Change for time and sessions compares the per-day column ({na} day{'s' * (na != 1)} vs "
+                              f"{nb} days), so an unfinished period is judged fairly.", DIM, width=W)
         return ry + 64
 
     def _review_step(self, k):
