@@ -8,7 +8,7 @@ import sqlite3
 from deepwork.store import Store
 from deepwork.plan import todays_plan
 from deepwork.util import (parse_duration, bar_color, clean_tag, now_iso, split, deadline_status, week_pace,
-                           mix, stars, weighted_recent_avg)
+                           mix, stars, weighted_recent_avg, decreasing_weighted_avg)
 
 
 class StoreTests(unittest.TestCase):
@@ -134,7 +134,9 @@ class StoreTests(unittest.TestCase):
             self.timed(base + timedelta(days=2 + i), 30)
         for i in range(5):                                      # newest 5
             self.timed(base + timedelta(days=7 + i), 60)
-        self.assertAlmostEqual(self.s.avg_duration(), 50 * 60)  # (5*60*2 + 5*30) / 15
+        # newest five (60m) get weights 10..6, the five before (30m) 5..1, out of 55
+        self.assertAlmostEqual(self.s.avg_duration(), (40 * 60 + 15 * 30) / 55 * 60)
+        self.assertAlmostEqual(self.s.avg_duration(weighting="equal"), 45 * 60)
 
     def test_total_between_and_plan(self):
         self.timed(datetime(2026, 11, 30, 9), 120, "MA221")      # Monday: counts towards this week
@@ -193,6 +195,13 @@ class UtilTests(unittest.TestCase):
         self.assertEqual(weighted_recent_avg([40]), 40)
         self.assertAlmostEqual(weighted_recent_avg([60] * 5 + [30] * 5), 50)
         self.assertAlmostEqual(weighted_recent_avg([60, 30]), 45)   # fewer than 5: all equal weight
+
+    def test_decreasing_weighted_avg(self):
+        self.assertIsNone(decreasing_weighted_avg([]))
+        self.assertEqual(decreasing_weighted_avg([40]), 40)
+        self.assertAlmostEqual(decreasing_weighted_avg([60, 30]), 50)          # (2*60 + 1*30) / 3
+        ten = [43.2, 28.0, 50.4, 93.5, 49.9, 52.4, 5.0, 30.6, 21.6, 8.3]       # the worked example
+        self.assertAlmostEqual(decreasing_weighted_avg(ten), 44.84, places=2)
 
     def test_stars(self):
         self.assertEqual([stars(v) for v in (None, 0.5, 1, 3.5, 5)], ["", "½", "★", "★★★½", "★★★★★"])

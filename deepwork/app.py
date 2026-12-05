@@ -275,7 +275,7 @@ class App(tk.Tk):
             self.pauses = 0
             self.overtime = False                       # countdown passed zero
             self.ev = [(now_iso(now), "start", 0.0, None)]
-            self.avg = (self.store.avg_duration(self.setting("avg_last_n"), self.setting("avg_recent_weight"))
+            self.avg = (self.store.avg_duration(self.setting("avg_last_n"), self.setting("avg_weighting"))
                         or DEFAULT_AVG_S)
             self.bar.pack(after=self.clock, pady=(2, 0))
             self._draw_bar()

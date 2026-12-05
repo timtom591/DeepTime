@@ -6,8 +6,8 @@ from datetime import datetime, date, timedelta
 from pathlib import Path
 
 from .config import (APP_VERSION, DB_PATH, BACKUPS_KEPT, MIN_SESSION_S, TAG_COLORS,
-                     AVG_LAST_N, AVG_RECENT_WEIGHT)
-from .util import now_iso, weighted_recent_avg
+                     AVG_LAST_N)
+from .util import now_iso, decreasing_weighted_avg
 
 SCHEMA_VERSION = 6
 DONE = "status IN ('done','recovered')"   # sessions that count towards stats
@@ -231,12 +231,14 @@ class Store:
             args.append(tag)
         return self.c.execute(q, args).fetchone()[0]
 
-    def avg_duration(self, last_n=AVG_LAST_N, recent_weight=AVG_RECENT_WEIGHT):
-        """Your recent average session: the last AVG_LAST_N sessions, the newest AVG_RECENT_N weighted
-        AVG_RECENT_WEIGHT times as much, so the progress bar follows how you work now."""
+    def avg_duration(self, last_n=AVG_LAST_N, weighting="decreasing"):
+        """Expected session length for the progress bar: your last last_n sessions, either weighted
+        equally or with weights decreasing by position (newest counts most; see decreasing_weighted_avg)."""
         rows = [r[0] for r in self.c.execute(
             f"SELECT duration_s FROM sessions WHERE {DONE} ORDER BY start_ts DESC LIMIT ?", (last_n,))]
-        return weighted_recent_avg(rows, max(1, last_n // 2), recent_weight)
+        if weighting == "equal":
+            return sum(rows) / len(rows) if rows else None
+        return decreasing_weighted_avg(rows)
 
     def sessions(self):
         """(start dt, focus s, tag, rating, id, pauses, note) for every counted session, oldest first."""

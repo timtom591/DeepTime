@@ -5,6 +5,7 @@ Versions are `vX.Y`: **X** goes up for major changes (new data model, big redesi
 
 ## v2 — privacy and insight
 
+- **v2.21** Expected session length uses weights decreasing by position (last 10 sessions: 0.10, 0.09 … 0.01, normalised); Settings: weighting decreasing or equal.
 - **v2.20** Review back to this / last / change columns, with change computed directly between the two numbers shown (per-day column removed).
 - **v2.19** Review shows a per-day column so the % change is visibly comparing per-day averages (e.g. 2h 21m vs 2h 10m = +8%), with the day counts stated.
 - **v2.18** Week heatmap shows 15-minute boxes (four per hour, wider gaps between hours); hover shows the exact quarter.

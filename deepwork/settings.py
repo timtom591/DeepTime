@@ -26,7 +26,7 @@ class SettingsDialog(_Dialog):
         row("Rating and note prompt stays", "post_session_s", [(30, "30s"), (45, "45s"), (90, "90s"), (0, "until closed")])
         section("Progress bar")
         row("Average of your last", "avg_last_n", [(6, "6 sessions"), (10, "10"), (20, "20")])
-        row("Newest half of those counts", "avg_recent_weight", [(1.0, "1×"), (2.0, "2×"), (3.0, "3×")])
+        row("Weighting", "avg_weighting", [("decreasing", "decreasing (newest counts most)"), ("equal", "equal")])
         section("Pause / play key  ·  works in any app")
         row("Key", "hotkey", [("insert", "Insert"), ("pause", "Pause"), ("scroll", "Scroll Lock"), ("f8", "F8"), ("off", "off")])
         self.hk_status = tk.Label(self, text="", bg=BG, fg=DIM, font=self.f_small, anchor="w")
