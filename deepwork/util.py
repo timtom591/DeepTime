@@ -168,3 +168,13 @@ def weighted_recent_avg(values, recent=5, w_recent=2.0, w_old=1.0):
         return None
     ws = [w_recent if i < recent else w_old for i in range(len(values))]
     return sum(v * w for v, w in zip(values, ws)) / sum(ws)
+
+
+def decreasing_weighted_avg(values):
+    """Expected value with linearly decreasing weights by position, values given newest first.
+    With n values the weights are n, n-1, ..., 1, normalised to sum to 1
+    (for 10 values: 0.10, 0.09, ..., 0.01, each divided by 0.55). None if empty."""
+    if not values:
+        return None
+    n = len(values)
+    return sum(v * (n - i) for i, v in enumerate(values)) / (n * (n + 1) / 2)
