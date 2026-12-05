@@ -440,7 +440,7 @@ class Stats(tk.Toplevel):
         tiles = [("focused", dur(t_sec), FG, self.f_big), ("sessions", str(len(sess)), FG, self.f_big),
                  ("average focus", stars(round(statistics.mean(rated) * 2) / 2) if rated else "–",
                   GREEN if rated else DIM, self.f_big_stars if rated else self.f_big),
-                 (f"daily avg this week · {days_so_far}d",
+                 ("per day this week",
                   dur(week_total / days_so_far), FG, self.f_big),
                  (f"vs last {today:%A}", *change(self.by_day.get(today - timedelta(days=7), 0)), self.f_big)]
         tw = W / len(tiles)
@@ -494,10 +494,13 @@ class Stats(tk.Toplevel):
                 self.text(X, py, self.fit(name, 185), FG if it["tag"] is None else self.col(it["tag"]), self.f_ui)
                 self.pill(X + 200, py, pw, f)
                 self.text(X + 220 + pw, py, f"{dur(it['done'])} / {dur(it['need'])}", DIM, self.f_ui)
-                self.text(X + W, py, "✓ done" if f >= 1 else f"{dur(it['need'] - it['done'])} left",
-                          GREEN if f >= 1 else DIM, self.f_ui, anchor="e")
+                self.text(X + W, py, "✓ done" if it["left"] <= 0 else f"{dur(it['left'])} left",
+                          GREEN if it["left"] <= 0 else DIM, self.f_ui, anchor="e")
                 self.text(X + 200, py + 17, self.fit(it["why"], W - 200, self.f_small), DIM)
                 py += 46
+            if plan[0]["tag"] is None and plan[0].get("note"):
+                self.text(X, py, plan[0]["note"], AMBER, width=W)
+                py += 26
             return py + 8
         return ty + 56
 
