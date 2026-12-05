@@ -5,6 +5,7 @@ Versions are `vX.Y`: **X** goes up for major changes (new data model, big redesi
 
 ## v2 — privacy and insight
 
+- **v2.19** Review shows a per-day column so the % change is visibly comparing per-day averages (e.g. 2h 21m vs 2h 10m = +8%), with the day counts stated.
 - **v2.18** Week heatmap shows 15-minute boxes (four per hour, wider gaps between hours); hover shows the exact quarter.
 - **v2.17** Settings window (timer, progress bar, pause/play key, mini mode, plan, night hours, data folders); Insert (configurable) starts/pauses/resumes from any app; today's plan per tag from goals and deadlines on the timer and in stats; mini mode, an always-on-top draggable pill.
 - **v2.16** Calendar hover read-out no longer clashes with the title bar: it temporarily replaces the summary line under the grid and is restored when the mouse leaves.
