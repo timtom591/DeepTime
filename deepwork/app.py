@@ -558,7 +558,7 @@ class App(tk.Tk):
         colours = self.store.tag_colors()
         for it in items[:4]:
             name = "total" if it["tag"] is None else it["tag"][:14]
-            left = it["need"] - it["done"]
+            left = it["left"]
             text = f"✓ {name}" if left <= 0 else f"{name} {dur(left)}"
             colour = DIM if left <= 0 else (colours.get(it["tag"]) or FG)
             cmd = (lambda t=it["tag"]: self._choose_tag(t)) if it["tag"] else (lambda: None)

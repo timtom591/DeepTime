@@ -147,11 +147,18 @@ class StoreTests(unittest.TestCase):
         self.s.set_goal("", "day", 3 * 3600)
         self.s.set_deadline("EC2A1", 10 * 3600, date(2026, 12, 11), date(2026, 12, 1))
         plan = {p["tag"]: p for p in todays_plan(self.s, date(2026, 12, 2))}
-        self.assertAlmostEqual(plan["MA221"]["need"], 10 * 3600 / 5)   # 10h left over Wed-Sun
-        self.assertEqual(plan["MA221"]["done"], 1800)
-        self.assertEqual(plan[None]["need"], 3 * 3600)
-        self.assertAlmostEqual(plan["EC2A1"]["need"], 3600)               # 10h over 10 days
         self.assertEqual(list(plan)[0], None)                             # overall first
+        self.assertEqual((plan[None]["need"], plan[None]["left"]), (3 * 3600, 2.5 * 3600))   # daily goal 3h, 30m done
+        self.assertAlmostEqual(plan["MA221"]["need"], 2 * 3600)          # pace 10h / 5 days fits inside 3h
+        self.assertAlmostEqual(plan["MA221"]["left"], 1.5 * 3600)
+        self.assertAlmostEqual(plan["EC2A1"]["need"], 3600)              # deadline pace 10h / 10 days
+        self.assertIsNone(plan[None]["note"])
+        # a weekly goal far beyond the daily goal: the plan is scaled to 3h and a note explains
+        self.s.set_goal("MA221", "week", 40 * 3600)
+        plan = {p["tag"]: p for p in todays_plan(self.s, date(2026, 12, 2))}
+        self.assertAlmostEqual(plan["MA221"]["need"] + plan["EC2A1"]["need"], 3 * 3600)
+        self.assertAlmostEqual(sum(p["left"] for t, p in plan.items() if t), plan[None]["left"])
+        self.assertIsNotNone(plan[None]["note"])
 
     def test_tag_colours_and_deadlines(self):
         self.s.add_tag("A")

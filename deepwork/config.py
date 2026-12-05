@@ -2,7 +2,7 @@
 import sys
 from pathlib import Path
 
-APP_VERSION = "2.21"     # vX.Y: X = major, Y = minor (see CHANGELOG.md)
+APP_VERSION = "2.22"     # vX.Y: X = major, Y = minor (see CHANGELOG.md)
 GAP_THRESHOLD_S = 10         # a tick gap longer than this means the PC slept; not counted as focus
 MIN_SESSION_S = 60           # shorter sessions are kept but marked 'short' and left out of stats
 DEFAULT_AVG_S = 25 * 60      # progress-bar baseline until you have finished sessions
