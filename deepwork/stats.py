@@ -732,7 +732,7 @@ class Stats(tk.Toplevel):
             self.clickable(it, lambda k=k: self._set_cal_kind(k))
             px -= self.measure(k) + 14
         lx = px - 30 - len(heat) * 14                # less ▪▪▪▪▪▪ more, only if there is room
-        if lx - 6 - self.small_font.measure("less") / self.k > nav_end + 16:
+        if kind != "week" and lx - 6 - self.small_font.measure("less") / self.k > nav_end + 16:
             self.text(lx - 6, y, "less", DIM, anchor="e")
             for k, colour in enumerate(heat):
                 c.create_rectangle(lx + k * 14, y - 5, lx + 10 + k * 14, y + 5, fill=colour, outline="")
@@ -842,75 +842,79 @@ class Stats(tk.Toplevel):
         return gy + rows * ch + 58
 
     def _cal_week(self, y, tip, heat):
-        """Week heatmap: days down, time across, one box per 15 minutes."""
-        X, W, today = self.X, self.W, self.today
+        """Week view: one timeline per day, like Today's strip. Sessions are blocks in their tag
+        colour, accurate to the minute; pauses show as gaps; hand-added sessions are outlined."""
+        X, W, c, today = self.X, self.W, self.c, self.today
         s0, _ = self._cal_bounds()
-        day0 = datetime.combine(s0, datetime.min.time())
-        day_end = day0 + timedelta(days=7)
-        mins = defaultdict(float)                    # (date, hour, quarter) -> focused minutes (0-15)
-        for a, b, _lab in self.iv:
-            if b > day0 and a < day_end:
-                for st, sec in split(max(a, day0), min(b, day_end), "quarter"):
-                    mins[(st.date(), st.hour, st.minute // 15)] += sec / 60
+        days = [s0 + timedelta(days=r) for r in range(7)]
+        spans = defaultdict(list)                    # date -> [(start, end, tag)] clipped to that day
+        for a, b, lab in self.iv:
+            for d in days:
+                d0 = datetime.combine(d, datetime.min.time())
+                a2, b2 = max(a, d0), min(b, d0 + timedelta(days=1))
+                if b2 > a2:
+                    spans[d].append((a2, b2, lab))
         # night hours only appear if you actually worked then this week (see Settings)
-        active = {h for (_d, h, _q), m in mins.items() if m > 0}
+        active = {t.hour for v in spans.values() for a, b, _ in v for t in (a, b - timedelta(seconds=1))}
         n_from, n_to = (int(v) for v in str(self.app.setting("night_hours")).split("-"))
         lo_d, hi_d = (0, 24) if n_from == n_to else (n_to, n_from)
         lo, hi = min([lo_d] + list(active)), max([hi_d] + [h + 1 for h in active])
-        hours = list(range(lo, hi))
-        nh = len(hours)
-        lx = X + 64
-        hour_w = (W - 64) / nh
-        qw = hour_w / 4                              # one 15-minute box
-        ch = min(24.0, hour_w * 0.8)
-        gy = y + 50
-        tip = self.text(X, gy + 7 * ch + 18, "", DIM, width=W)   # summary line, doubles as hover read-out
-        for j, h in enumerate(hours):
-            if h % 2 == 0 or nh <= 14:
-                self.text(lx + j * hour_w + hour_w / 2, gy - 12, f"{h:02d}", DIM, anchor="center")
-        now = datetime.now()
-        cells = []
-        for r in range(7):
-            d = s0 + timedelta(days=r)
-            self.text(X, gy + r * ch + ch / 2, f"{d:%a %d}", FG if d == today else DIM)
-            for j, h in enumerate(hours):
-                for q in range(4):
-                    m = mins.get((d, h, q), 0)
-                    lvl = 0 if m <= 0 else 1 if m < 4 else 2 if m < 8 else 3 if m < 11 else 4 if m < 14 else 5
-                    future = day0 + timedelta(days=r, hours=h, minutes=15 * q) > now
-                    x0 = lx + j * hour_w + q * qw
-                    left_gap = 2 if q == 0 else 0.5         # wider gap between hours
-                    right_gap = 2 if q == 3 else 0.5
-                    cells.append((x0 + left_gap, gy + r * ch + 1, x0 + qw - right_gap, gy + (r + 1) * ch - 1,
-                                  "#141414" if future else heat[lvl]))
+        hours = hi - lo
+        lx, tw = X + 64, W - 64
+        rh, th = 26.0, 12.0                          # row pitch and track height
+        gy = y + 54
+        tip = self.text(X, gy + 7 * rh + 8, "", DIM, width=W)   # summary line, doubles as hover read-out
 
-        def cell_tip(px, py):
-            col, r = int(px // qw), int(py // ch)
-            if not (0 <= col < nh * 4 and 0 <= r < 7):
-                return ""
-            d, h, q = s0 + timedelta(days=r), hours[col // 4], col % 4
-            start = datetime.combine(d, datetime.min.time()) + timedelta(hours=h, minutes=15 * q)
-            end = start + timedelta(minutes=15)
-            return f"{d:%a %d %b}  {start:%H:%M}–{end:%H:%M}:  {dur(mins.get((d, h, q), 0) * 60)}"
-        self.raster(lx, gy, nh * hour_w, 7 * ch, cells, cell_tip, tip)
-        total = sum(mins.values())
-        parts = [f"Total {dur(total * 60)}"]
+        def px(t, d0):
+            return lx + tw * ((t - d0).total_seconds() / 3600 - lo) / hours
+
+        step = 1 if tw / hours >= 34 else 2
+        for h in range(lo, hi + 1, step):            # hour labels on top, faint gridlines through the rows
+            x = lx + tw * (h - lo) / hours
+            c.create_line(x, gy - 10, x, gy + 6 * rh + th / 2 + 2, fill="#1C1C1C")
+            self.text(x, gy - 20, f"{h % 24:02d}", DIM, anchor="e" if h == hi else "center")
+        now = datetime.now()
+        for r, d in enumerate(days):
+            d0 = datetime.combine(d, datetime.min.time())
+            cy = gy + r * rh
+            self.text(X, cy, f"{d:%a %d}", FG if d == today else DIM)
+            c.create_rectangle(lx, cy - th / 2, lx + tw, cy + th / 2,
+                               fill="#1A1A1A" if d <= today else "#141414", outline="")
+            for a, b, lab in spans.get(d, []):
+                it = c.create_rectangle(px(a, d0), cy - th / 2, max(px(a, d0) + 1.5, px(b, d0)), cy + th / 2,
+                                        fill=self.col(lab), outline="")
+                self.hover(it, tip, f"{d:%a %d %b}   {('#' + lab) if lab else 'untagged'}   "
+                                    f"{a:%H:%M}–{b:%H:%M}   {dur((b - a).total_seconds())}")
+            for a, b, lab in self.app.store.manual_spans(d):
+                if self.tag_filter and lab != self.tag_filter:
+                    continue
+                it = c.create_rectangle(px(a, d0), cy - th / 2 - 2, max(px(a, d0) + 3, px(b, d0)), cy + th / 2 + 2,
+                                        fill=mix(self.col(lab), "#FFFFFF", 0.4), outline=FG)
+                self.hover(it, tip, f"{d:%a %d %b}   {('#' + lab) if lab else 'untagged'}   "
+                                    f"{a:%H:%M}–{b:%H:%M}   {dur((b - a).total_seconds())}   added by hand")
+            if d == today:
+                c.create_line(px(now, d0), cy - th / 2 - 4, px(now, d0), cy + th / 2 + 4, fill=ACCENT2, width=1.5 * self.k)
+
+        by_hour, by_day = defaultdict(float), defaultdict(float)
+        for d, v in spans.items():
+            for a, b, _ in v:
+                by_day[d] += (b - a).total_seconds()
+                for st, sec in split(a, b, "hour"):
+                    by_hour[st.hour] += sec
+        total = sum(by_day.values())
+        parts = [f"Total {dur(total)}"]
         if total:
-            by_hour, by_day = defaultdict(float), defaultdict(float)
-            for (d, h, _q), m in mins.items():
-                by_hour[h] += m
-                by_day[d] += m
             bh = max(by_hour, key=by_hour.get)
             bd = max(by_day, key=by_day.get)
-            parts += [f"Busiest hour {bh:02d}:00–{(bh + 1) % 24:02d}:00", f"Best day {bd:%a %d} ({dur(by_day[bd] * 60)})"]
+            parts += [f"Busiest hour {bh:02d}:00–{(bh + 1) % 24:02d}:00", f"Best day {bd:%a %d} ({dur(by_day[bd])})"]
         if (lo_d, hi_d) == (0, 24):
             note = "all hours shown"
         elif (lo, hi) == (lo_d, hi_d):
             note = f"{hi_d:02d}:00–{lo_d:02d}:00 hidden when unused"
         else:
             note = "showing late or early hours you worked"
-        self._summary(tip, "   ·   ".join(parts + ["each box is 15 minutes", note]))
-        return gy + 7 * ch + 58
+        self._summary(tip, "   ·   ".join(parts + [note]))
+        return gy + 7 * rh + 46
 
     def _cal_step(self, k):
         if self.cal_kind == "year":
