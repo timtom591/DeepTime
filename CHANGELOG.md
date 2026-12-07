@@ -5,6 +5,7 @@ Versions are `vX.Y`: **X** goes up for major changes (new data model, big redesi
 
 ## v2 — privacy and insight
 
+- **v2.24** Click a timeline block (Today or week) to edit that session; clicking a plan item sets the tag and a countdown for what's left; sessions under 10 minutes are ignored in the expected session (setting); live stats while a session runs (refresh each minute, plan and totals include it); undo stop for 10 s (link or Ctrl+Z).
 - **v2.23** Week view is seven stacked day timelines like Today's: tag-coloured blocks to the minute, pauses as gaps, hand-added sessions outlined, hover for details.
 - **v2.22** Today's plan sticks to today's target (daily goal): split between tags by what each needs, counts what you've done, spare time goes to tags still behind; a note says when goals would need more than that.
 - **v2.21** Expected session length uses weights decreasing by position (last 10 sessions: 0.10, 0.09 … 0.01, normalised); Settings: weighting decreasing or equal.

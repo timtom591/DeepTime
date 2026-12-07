@@ -12,7 +12,7 @@ from datetime import date, timedelta
 from .util import dur, week_start
 
 
-def todays_plan(store, today=None):
+def todays_plan(store, today=None, live=None):
     """[{tag (None = overall), need (today's share, s), done (s), left (s), why, note?}], overall first."""
     today = today or date.today()
     yday = today - timedelta(days=1)
@@ -51,6 +51,10 @@ def todays_plan(store, today=None):
     share = {t: v * scale for t, v in tag_pace.items()}
     done = {t: store.total_between(today, today, t) for t in share}
     done_total = store.total_between(today, today)
+    if live and live[1] > 0:                                       # the session in progress counts too
+        done_total += live[1]
+        if live[0] in done:
+            done[live[0]] += live[1]
     left_total = max(0.0, target - done_total)
     left = {t: max(0.0, share[t] - done[t]) for t in share}
     if sum(left.values()) > left_total:                            # spare time today goes to tags still behind

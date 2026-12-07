@@ -2,10 +2,10 @@
 import atexit
 import socket
 import tkinter as tk
-from datetime import datetime, date
+from datetime import datetime, date, timedelta
 
 from .config import (APP_VERSION, GAP_THRESHOLD_S, MIN_SESSION_S, DEFAULT_AVG_S,
-                     SETTINGS, ICON_PATH, BG, FG, DIM, GRID, GREEN)
+                     SETTINGS, ICON_PATH, BG, FG, DIM, GRID, GREEN, ACCENT2)
 from .store import Store
 from .util import fmt, hm, dur, now_iso, bar_color, pick_font, week_start, deadline_status
 from .widgets import link, select, TagMenu, StarRating, HintEntry
@@ -45,6 +45,7 @@ class App(tk.Tk):
         self.mini = None
         self.hotkey, self.hotkey_key = None, None
         self.tag_colour = None
+        self._undo, self._undo_job = None, None
 
         # mode switch + stats
         row = tk.Frame(self, bg=BG)
@@ -101,6 +102,7 @@ class App(tk.Tk):
         self.start_btn = link(ctl, "start", self._toggle, self.f_ui)
         self.start_btn.pack(side="left", padx=10)
         self.stop_btn = link(ctl, "stop", lambda: self._stop("manual"), self.f_ui)
+        self.undo_btn = link(ctl, "undo stop", self._undo_stop, self.f_ui, ACCENT2)
 
         # totals, or the post-session rating + note
         self.bottom = tk.Label(self, bg=BG, fg=DIM, font=self.f_small)
@@ -122,6 +124,7 @@ class App(tk.Tk):
         # keys and window events
         self.bind("<space>", lambda e: self._key(self._toggle))
         self.bind("m", lambda e: self._key(self.enter_mini))
+        self.bind("<Control-z>", lambda e: self._key(self._undo_stop))
         self.bind("<Escape>", lambda e: self._key(lambda: self._stop("manual")))
         for d in "12345":
             self.bind(d, lambda e, d=d: self._key(lambda: self._rate(int(d))))
@@ -217,14 +220,15 @@ class App(tk.Tk):
     # ------------------------------------------------------------ display
     def _totals_text(self):
         t, g = date.today(), self.store.goals()
+        live = self.elapsed if self.running else 0           # the session in progress counts too
 
         def part(name, secs, goal):
             s = f"{name} {hm(secs)}"
             if goal:
                 s += f" / {hm(goal)}" + ("  ✓" if secs >= goal else "")
             return s
-        return "   ·   ".join([part("today", self.store.total(t.isoformat()), g.get(("", "day"))),
-                               part("week", self.store.total(week_start(t).isoformat()), g.get(("", "week")))])
+        return "   ·   ".join([part("today", self.store.total(t.isoformat()) + live, g.get(("", "day"))),
+                               part("week", self.store.total(week_start(t).isoformat()) + live, g.get(("", "week")))])
 
     def refresh(self):
         for m, b in self.mode_btns.items():
@@ -266,6 +270,7 @@ class App(tk.Tk):
     def _toggle(self):
         self.focus_set()
         if not self.running:
+            self._clear_undo()
             self._end_post()
             now = datetime.now()
             self.running, self.paused = True, False
@@ -275,7 +280,8 @@ class App(tk.Tk):
             self.pauses = 0
             self.overtime = False                       # countdown passed zero
             self.ev = [(now_iso(now), "start", 0.0, None)]
-            self.avg = (self.store.avg_duration(self.setting("avg_last_n"), self.setting("avg_weighting"))
+            self.avg = (self.store.avg_duration(self.setting("avg_last_n"), self.setting("avg_weighting"),
+                                                self.setting("avg_min_min") * 60)
                         or DEFAULT_AVG_S)
             self.bar.pack(after=self.clock, pady=(2, 0))
             self._draw_bar()
@@ -321,6 +327,12 @@ class App(tk.Tk):
                 self.clock.config(text="+" + fmt(-left))
         else:
             self.clock.config(text=fmt(self.elapsed))
+        minute = int(self.elapsed // 60)
+        if minute != getattr(self, "_live_min", None):     # once a minute: live plan line and totals
+            self._live_min = minute
+            self._show_today_plan()
+            if not self.post_visible:
+                self.bottom.config(text=self._totals_text())
         if self.mini is not None and self.mini.winfo_exists():
             self.mini.draw()
         self.after(1000 - datetime.now().microsecond // 1000, self._tick)   # wake once per second
@@ -392,6 +404,7 @@ class App(tk.Tk):
         return status
 
     def _stop(self, reason):
+        snap = self._snapshot() if self.running else None
         status = self._finish(reason)
         if status is None:
             return
@@ -399,6 +412,8 @@ class App(tk.Tk):
         self._refresh_stats()
         if status == "done" and reason in ("manual", "countdown_done"):
             self._start_post()
+        if snap is not None and reason == "manual":
+            self._offer_undo(snap)
 
     def _finish_quietly(self):
         try:
@@ -550,7 +565,8 @@ class App(tk.Tk):
         """Compact 'today  MA221 55m  EC2A1 30m  total 2h' line; click a tag to switch to it."""
         for w in self.today_row.winfo_children():
             w.destroy()
-        items = todays_plan(self.store) if self.setting("show_plan") else []
+        live = (self.cur_tag, self.elapsed) if self.running else None
+        items = todays_plan(self.store, live=live) if self.setting("show_plan") else []
         if not items:
             self.today_row.pack_forget()
             return
@@ -561,9 +577,100 @@ class App(tk.Tk):
             left = it["left"]
             text = f"✓ {name}" if left <= 0 else f"{name} {dur(left)}"
             colour = DIM if left <= 0 else (colours.get(it["tag"]) or FG)
-            cmd = (lambda t=it["tag"]: self._choose_tag(t)) if it["tag"] else (lambda: None)
+            cmd = lambda t=it["tag"], left=left: self._plan_pick(t, left)
             link(self.today_row, text, cmd, self.f_small, colour).pack(side="left", padx=5)
         self.today_row.pack(after=self.dl_lbl if self.dl_lbl.winfo_ismapped() else self.tag_lbl, pady=(6, 0))
+
+    # ------------------------------------------------------------ live session, plan countdown, undo stop
+    def live_intervals(self):
+        """Focused spans of the session in progress (not saved yet), like Store.intervals()."""
+        if not self.running:
+            return []
+        out, open_ts = [], None
+        for ts, kind, _el, value in self.ev:
+            t = datetime.fromisoformat(ts)
+            if kind in ("start", "resume"):
+                open_ts = t
+            elif kind == "gap" and open_ts:
+                end = t - timedelta(seconds=value or 0)
+                if end > open_ts:
+                    out.append((open_ts, end, self.cur_tag))
+                open_ts = t
+            elif kind == "pause" and open_ts:
+                out.append((open_ts, t, self.cur_tag))
+                open_ts = None
+        if open_ts and not self.paused:
+            out.append((open_ts, datetime.now(), self.cur_tag))
+        return out
+
+    def live_session(self):
+        """The session in progress in Store.sessions() form."""
+        return (self.start_dt, self.elapsed, self.cur_tag, None, None, self.pauses, None)
+
+    def _plan_pick(self, tag, left):
+        """Click a plan item: switch to its tag and, when idle, count down what is left of it today."""
+        if tag:
+            self._choose_tag(tag)
+        if not self.running and left >= 60:
+            self.mode = "countdown"
+            self.planned = max(60, int(round(left / 60)) * 60)
+            self.refresh()
+
+    def _snapshot(self):
+        return dict(start_dt=self.start_dt, elapsed=self.elapsed, paused_s=self.paused_s, gap_s=self.gap_s,
+                    stretch=self.stretch, longest=self.longest, pauses=self.pauses, ev=list(self.ev),
+                    paused=self.paused, overtime=getattr(self, "overtime", False), avg=self.avg,
+                    note=self.plan.value(), stopped=datetime.now())
+
+    def _offer_undo(self, snap):
+        self._clear_undo()
+        snap["sid"] = self.last_sid
+        self._undo = snap
+        self.undo_btn.pack(side="left", padx=10)
+        self._undo_job = self.after(10_000, self._clear_undo)
+
+    def _clear_undo(self):
+        if self._undo_job:
+            try:
+                self.after_cancel(self._undo_job)
+            except Exception:
+                pass
+        self._undo, self._undo_job = None, None
+        self.undo_btn.pack_forget()
+
+    def _undo_stop(self):
+        """Bring back the session just stopped, exactly where it was; the gap counts as a pause."""
+        u = self._undo
+        if not u or self.running:
+            return
+        self._clear_undo()
+        self.store.delete_session(u["sid"])
+        if self.post_job:
+            self.after_cancel(self.post_job)
+            self.post_job = None
+        if self.post_visible:                        # drop the rating / note prompt without saving it
+            self.post_visible = False
+            self.post.pack_forget()
+            self.bottom.pack(pady=(14, 0))
+            self.plan.pack(before=self.ctl, pady=(10, 0), ipady=3)
+        now = datetime.now()
+        for k in ("start_dt", "elapsed", "paused_s", "gap_s", "stretch", "longest", "pauses", "ev", "avg", "overtime"):
+            setattr(self, k, u[k])
+        if not u["paused"]:
+            self.ev += [(now_iso(u["stopped"]), "pause", round(self.elapsed, 3), None),
+                        (now_iso(now), "resume", round(self.elapsed, 3), None)]
+            self.pauses += 1
+        self.paused_s += (now - u["stopped"]).total_seconds()
+        self.paused, self.running, self.last = u["paused"], True, now
+        self.last_sid = None
+        self.plan.set_value(u["note"] or "")
+        self.bar.pack(after=self.clock, pady=(2, 0))
+        self.stop_btn.pack(side="left", padx=10)
+        self.start_btn.config(text="resume" if self.paused else "pause")
+        self.clock.config(fg=DIM if self.paused else self._clock_fg())
+        self.refresh()
+        self._refresh_stats()
+        self._tick()
 
 
 def main():
