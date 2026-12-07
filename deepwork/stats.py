@@ -56,6 +56,7 @@ class Stats(tk.Toplevel):
         self.c.bind("<Configure>", self._on_resize)
         self.period, self.year, self.tag_filter = 91, date.today().year, None
         self.n_recent, self.pop, self.status_msg = 5, None, ""
+        self._live_job = self.after(60_000, self._live_tick)   # live refresh while a session runs
         self.mode = app.store.get("chart_mode") or "bars"          # bars | lines
         self.review_kind, self.review_offset = "week", 0            # 0 = current period, -1 = previous ...
         self.cal_kind, self.cal_offset = "year", 0                  # calendar heatmap: year | month | week
@@ -65,6 +66,9 @@ class Stats(tk.Toplevel):
     def reload(self):
         st = self.app.store
         self.all_iv, self.all_ss = st.intervals(), st.sessions()
+        if self.app.running:                          # include the session in progress (live stats)
+            self.all_iv = self.all_iv + self.app.live_intervals()
+            self.all_ss = self.all_ss + [self.app.live_session()]
         self.tag_list, self.goals = st.stat_tags(), st.goals()
         self.colors, self.deadlines = st.tag_colors(), st.deadlines()
         self.day_all, self.tag_day = defaultdict(float), defaultdict(float)
@@ -346,13 +350,32 @@ class Stats(tk.Toplevel):
 
     def destroy(self):
         """Cancel pending resize / scroll animations so nothing fires after the window is gone."""
-        for job in (getattr(self, "_resize_job", None), getattr(self, "_scroll_job", None)):
+        for job in (getattr(self, "_resize_job", None), getattr(self, "_scroll_job", None),
+                    getattr(self, "_live_job", None)):
             if job:
                 try:
                     self.after_cancel(job)
                 except Exception:
                     pass
         super().destroy()
+
+    def _live_tick(self):
+        """While a session runs, refresh once a minute (keeping the scroll position)."""
+        if self.app.running:
+            top = self.c.yview()[0]
+            self.reload()
+            self.c.yview_moveto(top)
+        self._live_job = self.after(60_000, self._live_tick)
+
+    def click_edit(self, item, when, manual=None):
+        """Clicking a timeline block opens that session's edit dialog."""
+        def go():
+            sid = self.app.store.session_at(when, manual)
+            if sid:
+                self._edit_session(sid)
+        self.c.tag_bind(item, "<Button-1>", lambda e: go())
+        self.c.tag_bind(item, "<Enter>", lambda e: self.c.config(cursor="hand2"), add="+")
+        self.c.tag_bind(item, "<Leave>", lambda e: self.c.config(cursor=""), add="+")
 
     def _on_resize(self, e):
         """Redraw to the new width, debounced so dragging the edge stays smooth."""
@@ -466,12 +489,14 @@ class Stats(tk.Toplevel):
             it = c.create_rectangle(px(a), ty - 6, max(px(a) + 2, px(b)), ty + 6, fill=self.col(lab), outline="")
             self.hover(it, tip, f"{('#' + lab) if lab else 'untagged'}   {a:%H:%M}–{b:%H:%M}   "
                                 f"{dur((b - a).total_seconds())}")
+            self.click_edit(it, a + (b - a) / 2)
         manual = [m for m in self.app.store.manual_spans(today) if not self.tag_filter or m[2] == self.tag_filter]
         for a, b, lab in manual:                     # added by hand: lighter, outlined, drawn on top
             it = c.create_rectangle(px(a), ty - 8, max(px(a) + 3, px(b)), ty + 8,
                                     fill=mix(self.col(lab), "#FFFFFF", 0.4), outline=FG)
             self.hover(it, tip, f"{('#' + lab) if lab else 'untagged'}   {a:%H:%M}–{b:%H:%M}   "
                                 f"{dur((b - a).total_seconds())}   added by hand")
+            self.click_edit(it, a + (b - a) / 2, manual=True)
         if manual:
             self.text(X + W, ty - 18, "outlined = added by hand", DIM, anchor="e")
         for hh in range(h0, 25):                     # a tick and label for every hour
@@ -483,7 +508,7 @@ class Stats(tk.Toplevel):
             c.create_line(px(now), ty - 10, px(now), ty + 10, fill=ACCENT2, width=1.5 * self.k)
         if not spans:
             self.text(X + W / 2, ty, "no deep work logged yet today", DIM, anchor="center")
-        plan = todays_plan(self.app.store)          # what to do today to stay on track (all tags)
+        plan = todays_plan(self.app.store, live=(self.app.cur_tag, self.app.elapsed) if self.app.running else None)
         if plan:
             py, pw = ty + 52, max(160, min(520, W - 440))
             self.text(X, py, "Plan for today", FG, self.f_ui)
@@ -885,6 +910,7 @@ class Stats(tk.Toplevel):
                                         fill=self.col(lab), outline="")
                 self.hover(it, tip, f"{d:%a %d %b}   {('#' + lab) if lab else 'untagged'}   "
                                     f"{a:%H:%M}–{b:%H:%M}   {dur((b - a).total_seconds())}")
+                self.click_edit(it, a + (b - a) / 2)
             for a, b, lab in self.app.store.manual_spans(d):
                 if self.tag_filter and lab != self.tag_filter:
                     continue
@@ -892,6 +918,7 @@ class Stats(tk.Toplevel):
                                         fill=mix(self.col(lab), "#FFFFFF", 0.4), outline=FG)
                 self.hover(it, tip, f"{d:%a %d %b}   {('#' + lab) if lab else 'untagged'}   "
                                     f"{a:%H:%M}–{b:%H:%M}   {dur((b - a).total_seconds())}   added by hand")
+                self.click_edit(it, a + (b - a) / 2, manual=True)
             if d == today:
                 c.create_line(px(now, d0), cy - th / 2 - 4, px(now, d0), cy + th / 2 + 4, fill=ACCENT2, width=1.5 * self.k)
 

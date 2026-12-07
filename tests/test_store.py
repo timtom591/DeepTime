@@ -160,6 +160,25 @@ class StoreTests(unittest.TestCase):
         self.assertAlmostEqual(sum(p["left"] for t, p in plan.items() if t), plan[None]["left"])
         self.assertIsNotNone(plan[None]["note"])
 
+    def test_session_at_and_short_sessions(self):
+        a = self.timed(datetime(2026, 12, 1, 9), 60, "X")
+        m = self.s.add_manual(datetime(2026, 12, 1, 9, 30), 600, "X")
+        self.assertEqual(self.s.session_at(datetime(2026, 12, 1, 9, 15)), a)
+        self.assertEqual(self.s.session_at(datetime(2026, 12, 1, 9, 35), manual=True), m)
+        self.assertEqual(self.s.session_at(datetime(2026, 12, 1, 9, 35), manual=False), a)
+        self.assertIsNone(self.s.session_at(datetime(2026, 12, 1, 11)))
+        self.timed(datetime(2026, 12, 1, 12), 5, "X")                     # a false start
+        self.assertLess(self.s.avg_duration(weighting="equal"), 60 * 60)
+        self.assertAlmostEqual(self.s.avg_duration(weighting="equal", min_s=600), (60 + 10) / 2 * 60)
+
+    def test_plan_counts_live_session(self):
+        self.s.set_goal("", "day", 3 * 3600)
+        self.s.set_goal("MA221", "week", 7 * 3600)
+        before = {p["tag"]: p for p in todays_plan(self.s, date(2026, 12, 7))}
+        after = {p["tag"]: p for p in todays_plan(self.s, date(2026, 12, 7), live=("MA221", 1800))}
+        self.assertEqual(after["MA221"]["done"] - before["MA221"]["done"], 1800)
+        self.assertEqual(after[None]["done"] - before[None]["done"], 1800)
+
     def test_tag_colours_and_deadlines(self):
         self.s.add_tag("A")
         self.s.add_tag("B")

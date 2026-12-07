@@ -203,6 +203,17 @@ class Store:
         return [(i, datetime.fromisoformat(a), datetime.fromisoformat(b), lab)
                 for i, a, b, lab in self.c.execute(q + " ORDER BY start_ts", args)]
 
+    def session_at(self, when, manual=None):
+        """Id of the counted session whose span contains the moment `when` (newest if several).
+        manual=True / False restricts to hand-added / timed sessions."""
+        q = f"SELECT id FROM sessions WHERE {DONE} AND start_ts <= ? AND end_ts >= ?"
+        args = [now_iso(when), now_iso(when)]
+        if manual is not None:
+            q += " AND COALESCE(manual, 0) = ?"
+            args.append(1 if manual else 0)
+        r = self.c.execute(q + " ORDER BY start_ts DESC LIMIT 1", args).fetchone()
+        return r[0] if r else None
+
     def delete_session(self, sid):
         with self.c:
             self.c.execute("DELETE FROM samples WHERE session_id = ?", (sid,))
@@ -231,11 +242,12 @@ class Store:
             args.append(tag)
         return self.c.execute(q, args).fetchone()[0]
 
-    def avg_duration(self, last_n=AVG_LAST_N, weighting="decreasing"):
+    def avg_duration(self, last_n=AVG_LAST_N, weighting="decreasing", min_s=0):
         """Expected session length for the progress bar: your last last_n sessions, either weighted
         equally or with weights decreasing by position (newest counts most; see decreasing_weighted_avg)."""
         rows = [r[0] for r in self.c.execute(
-            f"SELECT duration_s FROM sessions WHERE {DONE} ORDER BY start_ts DESC LIMIT ?", (last_n,))]
+            f"SELECT duration_s FROM sessions WHERE {DONE} AND duration_s >= ? ORDER BY start_ts DESC LIMIT ?",
+            (min_s, last_n))]
         if weighting == "equal":
             return sum(rows) / len(rows) if rows else None
         return decreasing_weighted_avg(rows)
