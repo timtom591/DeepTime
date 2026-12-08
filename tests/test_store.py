@@ -167,6 +167,14 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(self.s.focus_paused(date(2026, 12, 1)), (3600, 600))      # hand-added excluded
         self.assertEqual(self.s.focus_paused(date(2026, 12, 2)), (0, 0))
 
+    def test_pause_rows(self):
+        a = self.timed(datetime(2026, 12, 1, 9), 60, "X")
+        self.s.update(a, paused_s=300, pause_count=2)
+        self.s.add_manual(datetime(2026, 12, 1, 12), 1800, "Y")
+        rows = self.s.pause_rows(date(2026, 12, 1))
+        self.assertEqual([(r[1], r[2], r[3]) for r in rows], [(3600, 300, 2)])
+        self.assertEqual(self.s.pause_rows(date(2026, 12, 1), "Y"), [])
+
     def test_session_at_and_short_sessions(self):
         a = self.timed(datetime(2026, 12, 1, 9), 60, "X")
         m = self.s.add_manual(datetime(2026, 12, 1, 9, 30), 600, "X")
@@ -245,6 +253,9 @@ class UtilTests(unittest.TestCase):
         self.assertLess(keys.index("calendar"), keys.index("today"))
         self.assertIn(("today", False), order)
         self.assertEqual([k for k, _ in parse_layout("alltime,today")][:3], ["alltime", "overview", "today"])
+        old = parse_layout("hourly,-ratings,today")                     # retired sections are dropped
+        self.assertNotIn("hourly", [k for k, _ in old])
+        self.assertIn(("when", True), old)
         self.assertEqual(len(order), len(SECTIONS))                       # missing ones appended, dupes dropped
         self.assertEqual(parse_layout(format_layout(order)), order)
 

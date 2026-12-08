@@ -5,6 +5,7 @@ Versions are `vX.Y`: **X** goes up for major changes (new data model, big redesi
 
 ## v2 — privacy and insight
 
+- **v2.28** New: weekly rhythm heatmap (weekday × hour), ideal session length (rating vs length, best band shaded), pauses per focused hour by week, first-start-time trend, weekly progress per tag vs goal, personal records. Merged: Hourly + Focus quality → When you focus best; Distributions + Ratings → Session patterns.
 - **v2.27** Overview cards (this week vs goal with pace forecast, streak, focus efficiency, typical session with sparkline, best hours); Focus time chart gets a goal line, a 7-day / 4-week rolling average and value labels on today and the best bar.
 - **v2.26** 'paused 4:12' line while paused; stats jump bar; show/hide/reorder stats sections (⋯ sections); session summary when you stop (length, pauses, % of usual, tag total today).
 - **v2.25** While a session is paused the timer window comes to the front and stays on top of other apps (also when paused with the Insert key); back to normal on resume or stop. Setting: Stay on top while paused.
