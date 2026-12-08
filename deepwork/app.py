@@ -299,6 +299,7 @@ class App(tk.Tk):
             self.ev.append((now_iso(), "pause" if self.paused else "resume", round(self.elapsed, 3), None))
             self.clock.config(fg=DIM if self.paused else self._clock_fg())
             self.start_btn.config(text="resume" if self.paused else "pause")
+            self._apply_topmost()
 
     def _tick(self):
         if not self.running:
@@ -352,7 +353,7 @@ class App(tk.Tk):
         self.deiconify()
         self.lift()
         self.attributes("-topmost", True)
-        self.after(1500, lambda: self.attributes("-topmost", False))
+        self.after(1500, self._apply_topmost)
         flash_taskbar(self)
 
         def blink(n=0):
@@ -408,6 +409,7 @@ class App(tk.Tk):
         status = self._finish(reason)
         if status is None:
             return
+        self._apply_topmost()
         self.refresh()
         self._refresh_stats()
         if status == "done" and reason in ("manual", "countdown_done"):
@@ -516,6 +518,7 @@ class App(tk.Tk):
         self.store.set("opt_" + key, ("1" if value else "0") if isinstance(value, bool) else str(value))
 
     def apply_settings(self):
+        self._apply_topmost()
         if not self.running:
             self.planned = self.setting("countdown_min") * 60
         self._apply_hotkey()
@@ -607,6 +610,18 @@ class App(tk.Tk):
         """The session in progress in Store.sessions() form."""
         return (self.start_dt, self.elapsed, self.cur_tag, None, None, self.pauses, None)
 
+    def _apply_topmost(self):
+        """While a session is paused, keep the timer in front of every other app (Settings can turn
+        this off); otherwise it is a normal window. Mini mode is always on top anyway."""
+        on = bool(self.running and self.paused and self.setting("top_when_paused"))
+        try:
+            self.attributes("-topmost", on)
+            if on and (self.mini is None or not self.mini.winfo_exists()):
+                self.deiconify()
+                self.lift()
+        except tk.TclError:
+            pass
+
     def _plan_pick(self, tag, left):
         """Click a plan item: switch to its tag and, when idle, count down what is left of it today."""
         if tag:
@@ -670,6 +685,7 @@ class App(tk.Tk):
         self.clock.config(fg=DIM if self.paused else self._clock_fg())
         self.refresh()
         self._refresh_stats()
+        self._apply_topmost()
         self._tick()
 
 
