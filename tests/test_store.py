@@ -229,6 +229,15 @@ class UtilTests(unittest.TestCase):
         ten = [43.2, 28.0, 50.4, 93.5, 49.9, 52.4, 5.0, 30.6, 21.6, 8.3]       # the worked example
         self.assertAlmostEqual(decreasing_weighted_avg(ten), 44.84, places=2)
 
+    def test_stats_layout(self):
+        from deepwork.stats import parse_layout, format_layout, SECTIONS
+        default = parse_layout("")
+        self.assertEqual([k for k, _ in default], [k for k, _, _ in SECTIONS])
+        order = parse_layout("calendar,-today,bogus,calendar")
+        self.assertEqual(order[:2], [("calendar", True), ("today", False)])
+        self.assertEqual(len(order), len(SECTIONS))                       # missing ones appended, dupes dropped
+        self.assertEqual(parse_layout(format_layout(order)), order)
+
     def test_stars(self):
         self.assertEqual([stars(v) for v in (None, 0.5, 1, 3.5, 5)], ["", "½", "★", "★★★½", "★★★★★"])
 

@@ -5,6 +5,7 @@ Versions are `vX.Y`: **X** goes up for major changes (new data model, big redesi
 
 ## v2 — privacy and insight
 
+- **v2.26** 'paused 4:12' line while paused; stats jump bar; show/hide/reorder stats sections (⋯ sections); session summary when you stop (length, pauses, % of usual, tag total today).
 - **v2.25** While a session is paused the timer window comes to the front and stays on top of other apps (also when paused with the Insert key); back to normal on resume or stop. Setting: Stay on top while paused.
 - **v2.24** Click a timeline block (Today or week) to edit that session; clicking a plan item sets the tag and a countdown for what's left; sessions under 10 minutes are ignored in the expected session (setting); live stats while a session runs (refresh each minute, plan and totals include it); undo stop for 10 s (link or Ctrl+Z).
 - **v2.23** Week view is seven stacked day timelines like Today's: tag-coloured blocks to the minute, pauses as gaps, hand-added sessions outlined, hover for details.

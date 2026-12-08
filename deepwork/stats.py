@@ -8,7 +8,7 @@ from datetime import datetime, date, timedelta
 
 from .config import APP_VERSION, BG, FG, DIM, GRID, ACCENT, ACCENT2, RED, AMBER, GREEN, HEAT, HEAT_MIN, EXPORT_DIR, UNTAGGED
 from .util import dur, split, bar_color, week_start, mix, week_pace, deadline_status, stars
-from .widgets import TagMenu
+from .widgets import TagMenu, link
 from .editor import SessionDialog, GoalsDialog
 from .plan import todays_plan
 
@@ -18,6 +18,85 @@ LENGTH_NAMES = ["<15m", "15–30m", "30–45m", "45–60m", "60–90m", "90–12
 
 def length_bucket(minutes):
     return next(k for k in range(7) if LENGTH_EDGES[k] <= minutes < LENGTH_EDGES[k + 1])
+
+
+# stats sections: key, jump-bar label, drawing method
+SECTIONS = [("alltime", "All time", "_alltime"), ("today", "Today", "_today"), ("goals", "Goals", "_goals"),
+            ("deadlines", "Deadlines", "_deadlines"), ("review", "Review", "_weekly"),
+            ("recent", "Sessions", "_recent"), ("calendar", "Calendar", "_calendar"),
+            ("focus_time", "Focus time", "_focus_time"), ("hourly", "Hourly", "_hourly"),
+            ("quality", "Quality", "_quality"), ("tags", "Tags", "_tags"), ("lengths", "Distributions", "_lengths"),
+            ("ratings", "Ratings", "_ratings")]
+SECTION_LABEL = {k: lab for k, lab, _ in SECTIONS}
+SECTION_FN = {k: fn for k, _, fn in SECTIONS}
+
+
+def parse_layout(text):
+    """'today,-goals,...' -> [(key, shown)], in order; unknown keys dropped, new sections appended."""
+    out, seen = [], set()
+    for part in (text or "").split(","):
+        part = part.strip()
+        key, shown = (part[1:], False) if part.startswith("-") else (part, True)
+        if key in SECTION_FN and key not in seen:
+            out.append((key, shown))
+            seen.add(key)
+    return out + [(k, True) for k, _, _ in SECTIONS if k not in seen]
+
+
+def format_layout(order):
+    return ",".join(("" if shown else "-") + k for k, shown in order)
+
+
+class SectionsDialog(tk.Toplevel):
+    """Show, hide and reorder the stats sections; changes apply at once."""
+
+    def __init__(self, stats):
+        super().__init__(stats)
+        self.s = stats
+        self.title("Stats sections")
+        self.configure(bg=BG)
+        self.resizable(False, False)
+        self.transient(stats)
+        k = stats.k
+        self.body = tk.Frame(self, bg=BG, padx=int(20 * k), pady=int(16 * k))
+        self.body.pack()
+        self.render()
+        self.bind("<Escape>", lambda e: self.destroy())
+
+    def render(self):
+        for w in self.body.winfo_children():
+            w.destroy()
+        s, b = self.s, self.body
+        tk.Label(b, text="Show, hide and reorder sections", bg=BG, fg=DIM, font=s.f_small).grid(
+            row=0, column=0, columnspan=4, sticky="w", pady=(0, 10))
+        order = s.layout()
+        for i, (key, shown) in enumerate(order):
+            link(b, "shown" if shown else "hidden", lambda i=i: self.toggle(i), s.f_small,
+                 GREEN if shown else DIM).grid(row=i + 1, column=0, sticky="w", padx=(0, 14), pady=1)
+            tk.Label(b, text=SECTION_LABEL[key], bg=BG, fg=FG if shown else DIM, font=s.f_ui).grid(
+                row=i + 1, column=1, sticky="w", padx=(0, 18))
+            if i > 0:
+                link(b, "↑", lambda i=i: self.move(i, -1), s.f_ui).grid(row=i + 1, column=2, padx=4)
+            if i < len(order) - 1:
+                link(b, "↓", lambda i=i: self.move(i, 1), s.f_ui).grid(row=i + 1, column=3, padx=4)
+        link(b, "reset to default", self.reset, s.f_small, ACCENT2).grid(
+            row=len(order) + 1, column=0, columnspan=2, sticky="w", pady=(12, 0))
+
+    def toggle(self, i):
+        order = self.s.layout()
+        order[i] = (order[i][0], not order[i][1])
+        self.s.set_layout(order)
+        self.render()
+
+    def move(self, i, d):
+        order = self.s.layout()
+        order[i], order[i + d] = order[i + d], order[i]
+        self.s.set_layout(order)
+        self.render()
+
+    def reset(self):
+        self.s.set_layout(parse_layout(""))
+        self.render()
 
 
 class Stats(tk.Toplevel):
@@ -39,6 +118,9 @@ class Stats(tk.Toplevel):
         self.ui_font = tkfont.Font(font=self.f_ui)
         self.small_font = tkfont.Font(font=self.f_small)
         self.sub_end = {}                                           # section y -> x where its subtitle ends
+        self.jump = tk.Frame(self, bg=BG)                           # jump-to-section links
+        self.jump.pack(fill="x", pady=(int(8 * self.k), int(2 * self.k)))
+        self.anchors, self.anchor_h, self._jump_key = {}, {}, None
         self.c = tk.Canvas(self, bg=BG, highlightthickness=0)
         self.c.pack(fill="both", expand=True)
         self.c.configure(yscrollincrement=1)          # scroll in single pixels so motion can be eased
@@ -324,12 +406,62 @@ class Stats(tk.Toplevel):
         self.days = self.period or max(1, (today - (min(self.by_day) if self.by_day else today)).days + 1)
         self.cutoff = today - timedelta(days=self.days - 1)
         self.cut_dt = datetime.combine(self.cutoff, datetime.min.time())
-        y = self._header(36)
-        for part in (self._alltime, self._today, self._goals, self._deadlines, self._weekly, self._recent, self._calendar, self._focus_time,
-                     self._hourly, self._quality, self._tags, self._lengths, self._ratings):
-            y = part(y)
+        y = self._header(28)
+        self.anchors, self.anchor_h = {}, {}
+        for key, shown in self.layout():               # order and visibility: "⋯ sections"
+            if shown:
+                y0 = y
+                y = getattr(self, SECTION_FN[key])(y)
+                self.anchors[key], self.anchor_h[key] = y0, y - y0
         c.scale("all", 0, 0, self.k, self.k)
         c.config(scrollregion=(0, 0, (self.W + 2 * self.X) * self.k, (y + 20) * self.k))
+        self._build_jump()
+
+    # ------------------------------------------------------------ sections, jump bar
+    def layout(self):
+        return parse_layout(self.app.store.get("stats_layout"))
+
+    def set_layout(self, order):
+        self.app.store.set("stats_layout", format_layout(order))
+        self._jump_key = None
+        top = self.c.yview()[0]
+        self.draw()
+        self.c.yview_moveto(top)
+
+    def _customise(self):
+        if getattr(self, "_sec_dlg", None) is not None and self._sec_dlg.winfo_exists():
+            self._sec_dlg.lift()
+            return
+        self._sec_dlg = SectionsDialog(self)
+
+    def _jump_to(self, key):
+        y = self.anchors.get(key)
+        if y is None:
+            return
+        total = float(str(self.c.cget("scrollregion")).split()[3] or 1)
+        self.c.yview_moveto(max(0.0, (y - 14) * self.k) / total)
+
+    def _build_jump(self):
+        """Links along the top that jump to each section, wrapping onto a second row if narrow."""
+        keys = [k for k in self.anchors if self.anchor_h.get(k, 0) > 2]
+        avail = max(200, self.winfo_width() - 2 * self.X * self.k)
+        key = (tuple(keys), int(avail // 20))
+        if key == getattr(self, "_jump_key", None):
+            return
+        self._jump_key = key
+        for w in self.jump.winfo_children():
+            w.destroy()
+        items = [(SECTION_LABEL[k], lambda k=k: self._jump_to(k)) for k in keys] + [("⋯ sections", self._customise)]
+        row, used, gap = None, avail + 1, 14 * self.k
+        for lab, fn in items:
+            w = self.small_font.measure(lab) + gap
+            if used + w > avail:
+                row = tk.Frame(self.jump, bg=BG)
+                row.pack(anchor="w", padx=(int(self.X * self.k), 0))
+                used = 0
+            link(row, lab, fn, self.f_small, ACCENT2 if fn == self._customise else DIM).pack(
+                side="left", padx=(0, int(gap)))
+            used += w
 
     def _smooth(self, dist):
         """Queue a scroll of dist (unscaled px) and glide there: each frame covers a third of
