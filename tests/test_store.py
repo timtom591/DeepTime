@@ -160,6 +160,13 @@ class StoreTests(unittest.TestCase):
         self.assertAlmostEqual(sum(p["left"] for t, p in plan.items() if t), plan[None]["left"])
         self.assertIsNotNone(plan[None]["note"])
 
+    def test_focus_paused(self):
+        a = self.timed(datetime(2026, 12, 1, 9), 60, "X")
+        self.s.update(a, paused_s=600)
+        self.s.add_manual(datetime(2026, 12, 1, 12), 1800, "X")
+        self.assertEqual(self.s.focus_paused(date(2026, 12, 1)), (3600, 600))      # hand-added excluded
+        self.assertEqual(self.s.focus_paused(date(2026, 12, 2)), (0, 0))
+
     def test_session_at_and_short_sessions(self):
         a = self.timed(datetime(2026, 12, 1, 9), 60, "X")
         m = self.s.add_manual(datetime(2026, 12, 1, 9, 30), 600, "X")
@@ -234,7 +241,10 @@ class UtilTests(unittest.TestCase):
         default = parse_layout("")
         self.assertEqual([k for k, _ in default], [k for k, _, _ in SECTIONS])
         order = parse_layout("calendar,-today,bogus,calendar")
-        self.assertEqual(order[:2], [("calendar", True), ("today", False)])
+        keys = [k for k, _ in order]
+        self.assertLess(keys.index("calendar"), keys.index("today"))
+        self.assertIn(("today", False), order)
+        self.assertEqual([k for k, _ in parse_layout("alltime,today")][:3], ["alltime", "overview", "today"])
         self.assertEqual(len(order), len(SECTIONS))                       # missing ones appended, dupes dropped
         self.assertEqual(parse_layout(format_layout(order)), order)
 
