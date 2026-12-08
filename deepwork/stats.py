@@ -7,7 +7,7 @@ from collections import defaultdict
 from datetime import datetime, date, timedelta
 
 from .config import APP_VERSION, BG, FG, DIM, GRID, ACCENT, ACCENT2, RED, AMBER, GREEN, HEAT, HEAT_MIN, EXPORT_DIR, UNTAGGED
-from .util import dur, split, bar_color, week_start, mix, week_pace, deadline_status, stars
+from .util import dur, split, bar_color, week_start, mix, week_pace, deadline_status, stars, decreasing_weighted_avg
 from .widgets import TagMenu, link
 from .editor import SessionDialog, GoalsDialog
 from .plan import todays_plan
@@ -21,7 +21,8 @@ def length_bucket(minutes):
 
 
 # stats sections: key, jump-bar label, drawing method
-SECTIONS = [("alltime", "All time", "_alltime"), ("today", "Today", "_today"), ("goals", "Goals", "_goals"),
+SECTIONS = [("alltime", "All time", "_alltime"), ("overview", "Overview", "_overview"), ("today", "Today", "_today"),
+            ("goals", "Goals", "_goals"),
             ("deadlines", "Deadlines", "_deadlines"), ("review", "Review", "_weekly"),
             ("recent", "Sessions", "_recent"), ("calendar", "Calendar", "_calendar"),
             ("focus_time", "Focus time", "_focus_time"), ("hourly", "Hourly", "_hourly"),
@@ -40,7 +41,19 @@ def parse_layout(text):
         if key in SECTION_FN and key not in seen:
             out.append((key, shown))
             seen.add(key)
-    return out + [(k, True) for k, _, _ in SECTIONS if k not in seen]
+    default = [k for k, _, _ in SECTIONS]
+    for k in default:                                  # a new section goes where it sits by default
+        if k in seen:
+            continue
+        pos = 0
+        for prev in reversed(default[:default.index(k)]):
+            j = next((i for i, (kk, _) in enumerate(out) if kk == prev), None)
+            if j is not None:
+                pos = j + 1
+                break
+        out.insert(pos, (k, True))
+        seen.add(k)
+    return out
 
 
 def format_layout(order):
@@ -238,11 +251,24 @@ class Stats(tk.Toplevel):
             self.c.tag_bind(item, "<Leave>", lambda e: self.c.itemconfig(tip, text=""))
         return item
 
-    def lines(self, x, y, w, h, series, tip, tips, labels=(), fmt_axis=lambda v: dur(v * 60), top=None):
+    def goal_line(self, x, y, w, h, goal, top, fmt_axis):
+        """Dashed goal level across a chart, labelled just right of it."""
+        gy = y + h - h * min(goal, top) / top
+        self.c.create_line(x, gy, x + w, gy, fill=mix(GREEN, BG, 0.25), dash=(5, 3))
+        if fmt_axis(goal).endswith("m"):             # time: compact, so it fits in the margin
+            hh, mm = divmod(round(goal), 60)
+            lab = f"{hh}h" if not mm else f"{hh}h{mm:02d}" if hh else f"{mm}m"
+        else:
+            lab = fmt_axis(goal)
+        self.text(x + w + 6, gy, f"goal {lab}", GREEN)
+
+    def lines(self, x, y, w, h, series, tip, tips, labels=(), fmt_axis=lambda v: dur(v * 60), top=None, goal=None):
         """One line per series: (name, colour, values); None in values leaves a gap."""
         c = self.c
         allv = [v for _, _, vals in series for v in vals if v]
         top = top or (max(allv) if allv else 1)
+        if goal:
+            top = max(top, goal * 1.1)
         n = max(1, len(tips))
         bw = w / n
         for frac in (0.5, 1.0):
@@ -270,6 +296,8 @@ class Stats(tk.Toplevel):
                                   joinstyle="round", capstyle="round")
         for i, lab in labels:
             self.text(x + (i + 0.5) * bw, y + h + 12, lab, DIM, anchor="center")
+        if goal:
+            self.goal_line(x, y, w, h, goal, top, fmt_axis)
         self.raster(x, y, w, h, [], lambda px, py: tips[min(n - 1, max(0, int(px // bw)))], tip)
 
     def legend(self, sy, series):
@@ -291,7 +319,8 @@ class Stats(tk.Toplevel):
             self.text(x, y, f"+{len(items) - keep} more", DIM)
 
     def plot(self, x, y, w, h, tip, names, per, order, vals=None, labels=(), fmt_axis=lambda v: dur(v * 60),
-             fmt_val=lambda v: dur(v * 60), cum=False, top=None, section_y=None):
+             fmt_val=lambda v: dur(v * 60), cum=False, top=None, section_y=None, goal=None, avg=None,
+             avg_name="average", marks=()):
         """A chart as stacked bars or as one line per tag, depending on the view switch.
         per[i] is {tag: value} for slot i (None = no data); names[i] labels slot i in the read-out."""
         if vals is None:
@@ -301,13 +330,14 @@ class Stats(tk.Toplevel):
             series = [sr for sr in series if any(v for v in sr[2] if v)]
             tips = [f"{names[i]}:   " + ("   ".join(f"{t or 'untagged'} {fmt_val(pt[t])}" for t in order if pt.get(t))
                                          or "nothing") for i, pt in enumerate(per)]
-            self.lines(x, y, w, h, series, tip, tips, labels, fmt_axis, top)
+            self.lines(x, y, w, h, series, tip, tips, labels, fmt_axis, top, goal)
             if section_y is not None:
                 self.legend(section_y, series)
         else:
             stacks = [[(pt[t], self.col(t)) for t in order if pt.get(t)] for pt in per]
-            self.bars(x, y, w, h, vals, tip, [f"{names[i]}: {fmt_val(v)}" for i, v in enumerate(vals)],
-                      labels, fmt_axis, cum, top, stacks)
+            tips = [f"{names[i]}: {fmt_val(v)}" + (f"   ·   {avg_name} {fmt_val(avg[i])}"
+                                                    if avg and avg[i] is not None else "") for i, v in enumerate(vals)]
+            self.bars(x, y, w, h, vals, tip, tips, labels, fmt_axis, cum, top, stacks, goal, avg, marks)
 
     def order(self):
         return [self.tag_filter] if self.tag_filter else self.tag_list + [None]
@@ -343,9 +373,14 @@ class Stats(tk.Toplevel):
             self.c.create_line(x, y, x + w * min(f, 1.0) + 0.01, y, width=h * self.k,
                                capstyle="round", fill=bar_color(f))
 
-    def bars(self, x, y, w, h, vals, tip, tips, labels=(), fmt_axis=lambda v: dur(v * 60), cum=False, top=None, stacks=None):
+    def bars(self, x, y, w, h, vals, tip, tips, labels=(), fmt_axis=lambda v: dur(v * 60), cum=False, top=None,
+             stacks=None, goal=None, avg=None, marks=()):
+        """Bars (optionally stacked), with an optional goal line, rolling-average line and value labels
+        on the bars listed in marks."""
         c = self.c
         top = top or (max(vals) if vals and max(vals) > 0 else 1)
+        if goal:
+            top = max(top, goal * 1.1)
         n = max(1, len(vals))
         bw = w / n
         for frac in (0.5, 1.0):
@@ -368,6 +403,21 @@ class Stats(tk.Toplevel):
         self.raster(x, y, w, h, rects, lambda px, py: tips[min(n - 1, max(0, int(px // bw)))], tip)
         for i, lab in labels:
             self.text(x + (i + 0.5) * bw, y + h + 12, lab, DIM, anchor="center")
+        if goal:
+            self.goal_line(x, y, w, h, goal, top, fmt_axis)
+        if avg:
+            seg = []
+            for i, v in enumerate(avg + [None]):
+                if v is None:
+                    if len(seg) >= 4:
+                        c.create_line(*seg, fill="#E6E6E6", width=1.6 * self.k, joinstyle="round", capstyle="round")
+                    seg = []
+                else:
+                    seg += [x + (i + 0.5) * bw, y + h - h * min(v, top) / top]
+        for i in sorted(set(marks)):
+            if 0 <= i < len(vals) and vals[i] > 0:
+                mx = min(max(x + (i + 0.5) * bw, x + 18), x + w - 18)
+                self.text(mx, y + h - h * min(vals[i], top) / top - 3, fmt_axis(vals[i]), FG, anchor="s")
         if cum and vals and sum(vals) > 0:
             total, run, pts = sum(vals), 0, []
             for i, v in enumerate(vals):
@@ -444,7 +494,7 @@ class Stats(tk.Toplevel):
     def _build_jump(self):
         """Links along the top that jump to each section, wrapping onto a second row if narrow."""
         keys = [k for k in self.anchors if self.anchor_h.get(k, 0) > 2]
-        avail = max(200, self.winfo_width() - 2 * self.X * self.k)
+        avail = max(200, self.c.winfo_width() - 2 * self.X * self.k)
         key = (tuple(keys), int(avail // 20))
         if key == getattr(self, "_jump_key", None):
             return
@@ -454,7 +504,7 @@ class Stats(tk.Toplevel):
         items = [(SECTION_LABEL[k], lambda k=k: self._jump_to(k)) for k in keys] + [("⋯ sections", self._customise)]
         row, used, gap = None, avail + 1, 14 * self.k
         for lab, fn in items:
-            w = self.small_font.measure(lab) + gap
+            w = self.small_font.measure(lab) + gap + 8 * self.k
             if used + w > avail:
                 row = tk.Frame(self.jump, bg=BG)
                 row.pack(anchor="w", padx=(int(self.X * self.k), 0))
@@ -574,6 +624,147 @@ class Stats(tk.Toplevel):
         self.text(X, y, "All time", FG, self.f_head)
         self.text(X + 96, y, self.fit("   ·   ".join(parts), W - 96), DIM, self.f_ui)
         return y + 50
+
+    def _overview(self, y):
+        """Five cards: this week vs goal (with pace), streak, focus efficiency, typical session, best hours."""
+        X, W, c, today = self.X, self.W, self.c, self.today
+        tag, st = self.tag_filter, self.app.store
+        tip = self.section(y, "Overview")
+        per_row = 5 if (W - 40) / 5 >= 122 else 3
+        gap = 10
+        cw = (W - gap * (per_row - 1)) / per_row
+        chh = 136
+        cards = []
+
+        # 1. this week vs goal, and where this pace ends up
+        ws = week_start(today)
+        days_in = (today - ws).days + 1
+        wk = sum(self.by_day.get(ws + timedelta(days=i), 0) for i in range(days_in))
+        goal = self.goals.get((tag or "", "week"))
+        pace = wk / days_in * 7
+        if goal:
+            left, days_left = max(0, goal - wk), 7 - today.weekday()
+            lines1 = [f"of {dur(goal)} goal", "goal met ✓" if not left else f"need {dur(left / days_left)} a day"]
+            frac = wk / goal
+        else:
+            lines1, frac = ["no weekly goal set", ""], None
+        lines1.append(f"on pace for ~{dur(pace)}")
+
+        def v_week(x0, y0, x1):
+            if frac is not None:
+                self.pill(x0, y0, x1 - x0, frac, h=5)
+        cards.append(("This week", dur(wk), lines1, v_week,
+                      f"This week so far{(' (#' + tag + ')') if tag else ''}: {dur(wk)}"
+                      + (f" of your {dur(goal)} goal" if goal else "") + f"; at this pace ~{dur(pace)} by Sunday"))
+
+        # 2. streak of days meeting the daily goal (or 1h+ without one)
+        dgoal = self.goals.get((tag or "", "day"))
+        target = dgoal or 3600
+        met = lambda d: self.by_day.get(d, 0) >= target
+        d = today if met(today) else today - timedelta(days=1)          # today may still be in progress
+        cur = 0
+        while met(d):
+            cur, d = cur + 1, d - timedelta(days=1)
+        best, run = 0, 0
+        if self.by_day:
+            d = min(self.by_day)
+            while d <= today:
+                run = run + 1 if met(d) else 0
+                best = max(best, run)
+                d += timedelta(days=1)
+
+        def v_streak(x0, y0, x1):
+            n = 14
+            sw = (x1 - x0) / n
+            for i in range(n):
+                dd = today - timedelta(days=n - 1 - i)
+                fill = GREEN if met(dd) else ("#262626" if self.by_day.get(dd, 0) > 0 else "#1C1C1C")
+                c.create_rectangle(x0 + i * sw + 1, y0 - 4, x0 + (i + 1) * sw - 1, y0 + 4, fill=fill,
+                                   outline=FG if dd == today else "")
+        cards.append(("Streak", f"{cur} day{'s' * (cur != 1)}",
+                      [f"longest {best} day{'s' * (best != 1)}", f"{dur(target)}+ a day",
+                       "your daily goal" if dgoal else "no daily goal set"], v_streak,
+                      f"Days in a row with at least {dur(target)} of focus" +
+                      (" (your daily goal)" if dgoal else " (set a daily goal to use it instead)") +
+                      "; squares = last 14 days"))
+
+        # 3. focus efficiency: focused / (focused + paused) in the selected period
+        f_s, p_s = st.focus_paused(self.cutoff, tag)
+        eff = f_s / (f_s + p_s) if f_s + p_s else None
+        pname = next((n for n, dd in self.PERIODS if dd == self.period), "selected period")
+
+        def v_eff(x0, y0, x1):
+            if eff is not None:
+                c.create_line(x0, y0, x1, y0, width=5 * self.k, capstyle="round", fill="#1E1E1E")
+                c.create_line(x0, y0, x0 + (x1 - x0) * eff + 0.01, y0, width=5 * self.k, capstyle="round",
+                              fill=GREEN if eff >= 0.9 else AMBER if eff >= 0.75 else RED)
+        cards.append(("Focus efficiency", "–" if eff is None else f"{round(eff * 100)}%",
+                      ["of session time focused", f"{dur(p_s)} paused", f"in {pname}"], v_eff,
+                      "Share of session time actually focused, over the selected period (timed sessions only)"))
+
+        # 4. typical session: the expected length the progress bar uses, plus recent lengths
+        n_last, weighting = self.app.setting("avg_last_n"), self.app.setting("avg_weighting")
+        min_s = self.app.setting("avg_min_min") * 60
+        lens = [x[1] for x in reversed(self.ss) if x[1] >= max(60, min_s)][:n_last]
+        if lens:
+            expected = (sum(lens) / len(lens)) if weighting == "equal" else decreasing_weighted_avg(lens)
+        else:
+            expected = None
+        recent = [x[1] for x in self.ss if x[1] >= 60][-20:]
+
+        def v_typical(x0, y0, x1):
+            if not recent:
+                return
+            top = max(recent + [expected or 0])
+            bw = (x1 - x0) / len(recent)
+            for i, v in enumerate(recent):
+                hh = max(1.5, 16 * v / top)
+                c.create_rectangle(x0 + i * bw + 1, y0 + 5 - hh, x0 + (i + 1) * bw - 1, y0 + 5,
+                                   fill=ACCENT if v >= (expected or 0) else "#2F5F8F", outline="")
+            if expected:
+                ey = y0 + 5 - 16 * expected / top
+                c.create_line(x0, ey, x1, ey, fill=FG, dash=(2, 2))
+        cards.append(("Typical session", dur(expected) if expected else "–",
+                      ["expected length", f"from last {n_last} sessions",
+                       "equal weights" if weighting == "equal" else "newest count most"], v_typical,
+                      "Expected session length (what the progress bar measures against); bars are your last "
+                      "sessions, dashed line = expected"))
+
+        # 5. best two-hour window in the selected period
+        hours = [0.0] * 24
+        for a, b, _ in self.iv:
+            if b > self.cut_dt:
+                for s0, sec in split(max(a, self.cut_dt), b, "hour"):
+                    hours[s0.hour] += sec
+        tot = sum(hours)
+        bh = max(range(23), key=lambda h: hours[h] + hours[h + 1]) if tot else None
+        share = (hours[bh] + hours[bh + 1]) / tot if tot else 0
+
+        def v_hours(x0, y0, x1):
+            if not tot:
+                return
+            top, bw = max(hours), (x1 - x0) / 24
+            for h, v in enumerate(hours):
+                hh = max(1.0, 16 * v / top) if v else 1.0
+                c.create_rectangle(x0 + h * bw + 0.5, y0 + 5 - hh, x0 + (h + 1) * bw - 0.5, y0 + 5,
+                                   fill=ACCENT if h in (bh, bh + 1) else "#2A2A2A", outline="")
+        cards.append(("Best hours", f"{bh:02d}–{bh + 2:02d}" if tot else "–",
+                      [f"{bh:02d}:00–{bh + 2:02d}:00" if tot else "no sessions yet",
+                       f"{round(share * 100)}% of your focus" if tot else "", f"in {pname}"], v_hours,
+                      "The two-hour window where you did the most focused work in the selected period"))
+
+        for i, (title, value, sub, visual, explain) in enumerate(cards):
+            r, col_i = divmod(i, per_row)
+            x0, y0 = X + col_i * (cw + gap), y + 30 + r * (chh + gap)
+            box = c.create_rectangle(x0, y0, x0 + cw, y0 + chh, fill="#141414", outline="#232323")
+            self.text(x0 + 12, y0 + 16, self.fit(title, cw - 24, self.f_small), DIM)
+            self.text(x0 + 12, y0 + 42, value, FG, self.f_big)
+            for j, line in enumerate(sub):
+                self.text(x0 + 12, y0 + 68 + j * 16, self.fit(line, cw - 24, self.f_small), DIM)
+            visual(x0 + 12, y0 + chh - 12, x0 + cw - 12)
+            self.hover(box, tip, explain)
+        rows = (len(cards) + per_row - 1) // per_row
+        return y + 30 + rows * (chh + gap) + 26
 
     def _today(self, y):
         X, W, c, today = self.X, self.W, self.c, self.today
@@ -1094,8 +1285,15 @@ class Stats(tk.Toplevel):
     def _focus_time(self, y):
         X, W, today, days, cutoff = self.X, self.W, self.today, self.days, self.cutoff
         weekly = days > 120
-        tip = self.section(y, "Focus time", ("Per week" if weekly else "Per day") + " in the selected period" +
-                           ("  ·  one line per tag" if self.mode == "lines" else ", with cumulative total"))
+        goal_s = self.goals.get((self.tag_filter or "", "week" if weekly else "day"))
+        sub = ("Per week" if weekly else "Per day") + " in the selected period"
+        if self.mode == "lines":
+            sub += "  ·  one line per tag"
+        else:
+            sub += "  ·  white line = " + ("4-week" if weekly else "7-day") + " average"
+        if goal_s:
+            sub += "  ·  dashed = " + ("weekly" if weekly else "daily") + " goal"
+        tip = self.section(y, "Focus time", sub)
         buckets, labels = [], []
         if weekly:
             first, k = week_start(cutoff), 0
@@ -1114,8 +1312,14 @@ class Stats(tk.Toplevel):
         order = self.order()
         per = [{t: sum(self.tag_day.get((t, d), 0) for d in ds) / 60 for t in order} for _, ds in buckets]
         vals = [sum(self.by_day.get(d, 0) for d in ds) / 60 for _, ds in buckets]
+        if weekly:                                   # rolling average: 4 weeks, or 7 days (using days before the period too)
+            avg = [sum(vals[max(0, i - 3):i + 1]) / len(vals[max(0, i - 3):i + 1]) for i in range(len(vals))]
+        else:
+            avg = [sum(self.by_day.get(ds[0] - timedelta(days=j), 0) for j in range(7)) / 7 / 60 for _, ds in buckets]
+        marks = [len(vals) - 1, max(range(len(vals)), key=lambda i: vals[i])] if vals else []
         self.plot(X + 52, y + 50, W - 112, 140, tip, [n for n, _ in buckets], per, order, vals, labels,
-                  cum=True, section_y=y)
+                  section_y=y, goal=goal_s / 60 if goal_s else None, avg=avg,
+                  avg_name="4-week avg" if weekly else "7-day avg", marks=marks)
         p_total = sum(self.by_day.get(cutoff + timedelta(days=i), 0) for i in range(days))
         p_days = sum(1 for i in range(days) if self.by_day.get(cutoff + timedelta(days=i), 0) >= 60)
         self.text(X, y + 222, f"Total {dur(p_total)}   ·   Days studied {p_days}/{days}   ·   "
