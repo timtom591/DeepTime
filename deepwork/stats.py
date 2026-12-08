@@ -22,12 +22,10 @@ def length_bucket(minutes):
 
 # stats sections: key, jump-bar label, drawing method
 SECTIONS = [("alltime", "All time", "_alltime"), ("overview", "Overview", "_overview"), ("today", "Today", "_today"),
-            ("goals", "Goals", "_goals"),
-            ("deadlines", "Deadlines", "_deadlines"), ("review", "Review", "_weekly"),
-            ("recent", "Sessions", "_recent"), ("calendar", "Calendar", "_calendar"),
-            ("focus_time", "Focus time", "_focus_time"), ("hourly", "Hourly", "_hourly"),
-            ("quality", "Quality", "_quality"), ("tags", "Tags", "_tags"), ("lengths", "Distributions", "_lengths"),
-            ("ratings", "Ratings", "_ratings")]
+            ("goals", "Goals", "_goals"), ("deadlines", "Deadlines", "_deadlines"), ("review", "Review", "_weekly"),
+            ("records", "Records", "_records"), ("recent", "Sessions", "_recent"), ("calendar", "Calendar", "_calendar"),
+            ("focus_time", "Focus time", "_focus_time"), ("when", "When", "_when"),
+            ("patterns", "Patterns", "_patterns"), ("tags", "Tags", "_tags"), ("tagweeks", "By tag", "_tagweeks")]
 SECTION_LABEL = {k: lab for k, lab, _ in SECTIONS}
 SECTION_FN = {k: fn for k, _, fn in SECTIONS}
 
@@ -1327,9 +1325,9 @@ class Stats(tk.Toplevel):
                               f"Average over period {dur(p_total / days)}", DIM)
         return y + 262
 
-    def _hourly(self, y):
+    def _hourly(self, y, inner=False):
         X, W = self.X, self.W
-        tip = self.section(y, "Hourly breakdown", "When in the day you do deep work")
+        tip = self._head(y, "Hourly breakdown", "Total focus in each hour of the day", inner)
         order = self.order()
         per = [defaultdict(float) for _ in range(24)]
         for a, b, lab in self.iv:
@@ -1345,10 +1343,11 @@ class Stats(tk.Toplevel):
             self.text(X, y + 200, f"Most productive hour {peak:02d}:00–{peak + 1:02d}:00", DIM)
         return y + 240
 
-    def _quality(self, y):
+    def _quality(self, y, inner=False):
         X, W = self.X, self.W
         rated = [x for x in self.ss if x[3] and x[0] >= self.cut_dt]
-        tip = self.section(y, "Focus quality", "Average focus rating by start hour (left) and session length (right)")
+        tip = self._head(y, "Focus quality", "Average focus rating by start hour (left) and session length (right)",
+                         inner)
         if len(rated) < 3:
             self.text(X, y + 48, "Rate at least 3 sessions after you stop to see when you focus best.", DIM, self.f_ui)
             return y + 92
@@ -1437,13 +1436,13 @@ class Stats(tk.Toplevel):
             ty += 24
         return ty + 30
 
-    def _lengths(self, y):
+    def _lengths(self, y, inner=False):
         """Distributions of daily focus, session length and start time, each with its median marked."""
         X, W, c = self.X, self.W, self.c
         ss = [x for x in self.ss if x[0] >= self.cut_dt]
         lines = self.mode == "lines"
         tags = self.order()
-        tip = self.section(y, "Distributions", "How your days and sessions are spread  ·  dashed line = median")
+        tip = self._head(y, "Distributions", "How your days and sessions are spread  ·  dashed line = median", inner)
         sec_y = y
         y += 44
         days = [self.cutoff + timedelta(days=i) for i in range(self.days)]
@@ -1497,9 +1496,9 @@ class Stats(tk.Toplevel):
             y += ch + 82
         return y + 8
 
-    def _ratings(self, y):
+    def _ratings(self, y, inner=False):
         X, W = self.X, self.W
-        tip = self.section(y, "Focus ratings")
+        tip = self._head(y, "Focus ratings", "", inner)
         ss = [x for x in self.ss if x[0] >= self.cut_dt]
         rated = [x for x in ss if x[3]]
         steps = [h / 2 for h in range(1, 11)]
@@ -1522,6 +1521,316 @@ class Stats(tk.Toplevel):
             self.text(X, y + 170, f"Average {avg:.1f}  {stars(round(avg * 2) / 2)}   ·   "
                                   f"Rated {len(rated)}/{len(ss)} sessions", DIM)
         return y + 210
+
+    # ------------------------------------------------------------ merged sections and new analyses
+    def _head(self, y, title, subtitle="", inner=False):
+        """A section title, or a sub-heading when the chart sits inside a merged section."""
+        if not inner:
+            return self.section(y, title, subtitle)
+        self.text(self.X, y, title, FG, self.f_ui)
+        if subtitle:
+            self.text(self.X, y + 20, subtitle, DIM)
+            self.sub_end[y] = self.X + self.small_font.measure(subtitle) / self.k + 24
+        return self.text(self.X + self.W - 20, y, "", ACCENT2, anchor="e")
+
+    def _when(self, y):
+        self.section(y, "When you focus best", "Your weekly rhythm, the hours you work, and when your focus is best")
+        y = self._rhythm(y + 54)
+        y = self._hourly(y, inner=True)
+        return self._quality(y, inner=True)
+
+    def _patterns(self, y):
+        self.section(y, "Session patterns", "How long sessions run and rate, how often you pause, when you start")
+        y = self._lengths(y + 54, inner=True)
+        y = self._ideal(y)
+        y = self._pauses(y)
+        y = self._starts(y)
+        return self._ratings(y, inner=True)
+
+    WEEKDAYS = ["Mondays", "Tuesdays", "Wednesdays", "Thursdays", "Fridays", "Saturdays", "Sundays"]
+
+    def _rhythm(self, y):
+        """Weekday x hour heatmap: average focus in each hour of each weekday over the period."""
+        X, W = self.X, self.W
+        tip = self._head(y, "Weekly rhythm", "Average focus in each hour of each weekday", True)
+        sums = defaultdict(float)
+        for a, b, _ in self.iv:
+            if b > self.cut_dt:
+                for s0, sec in split(max(a, self.cut_dt), b, "hour"):
+                    sums[(s0.weekday(), s0.hour)] += sec
+        n_wd = [0] * 7
+        for i in range(self.days):
+            n_wd[(self.cutoff + timedelta(days=i)).weekday()] += 1
+        avg = {key: v / max(1, n_wd[key[0]]) for key, v in sums.items()}
+        lx, gy = X + 64, y + 60
+        cw, ch = (W - 64) / 24, 16
+
+        def level(sec):
+            m = sec / 60
+            return 0 if m <= 0 else 1 if m < 3 else 2 if m < 10 else 3 if m < 20 else 4 if m < 35 else 5
+        for h in range(0, 24, 3):
+            self.text(lx + h * cw + cw / 2, gy - 10, f"{h:02d}", DIM, anchor="center")
+        rects = []
+        for r in range(7):
+            self.text(X, gy + r * ch + ch / 2, self.WEEKDAYS[r][:3], DIM)
+            for h in range(24):
+                rects.append((lx + h * cw + 1, gy + r * ch + 1, lx + (h + 1) * cw - 1, gy + (r + 1) * ch - 1,
+                              HEAT[level(avg.get((r, h), 0))]))
+
+        def describe(px, py):
+            h, r = int(px // cw), int(py // ch)
+            if not (0 <= h < 24 and 0 <= r < 7):
+                return ""
+            return (f"{self.WEEKDAYS[r]} {h:02d}:00–{h + 1:02d}:00:  average {dur(avg.get((r, h), 0))}"
+                    f"  ({dur(sums.get((r, h), 0))} in total)")
+        self.raster(lx, gy, 24 * cw, 7 * ch, rects, describe, tip)
+        if sums:
+            br, bh = max(avg, key=avg.get)
+            day_tot = [sum(avg.get((r, h), 0) for h in range(24)) for r in range(7)]
+            bd = max(range(7), key=lambda r: day_tot[r])
+            text = (f"Best slot {self.WEEKDAYS[br]} {bh:02d}:00–{bh + 1:02d}:00 (average {dur(avg[(br, bh)])})   ·   "
+                    f"Strongest day {self.WEEKDAYS[bd][:-1]} (average {dur(day_tot[bd])})")
+        else:
+            text = "No sessions in this period."
+        self.text(X, gy + 7 * ch + 18, text, DIM, width=W)
+        return gy + 7 * ch + 62
+
+    def _ideal(self, y):
+        """Focus rating against session length, with the average per length band and the best band shaded."""
+        X, W, c = self.X, self.W, self.c
+        tip = self._head(y, "Ideal session length", "Rating against length  ·  white line = average  ·  "
+                                                    "shaded = your best-rated length", True)
+        rated = [x for x in self.ss if x[3] and x[0] >= self.cut_dt]
+        if len(rated) < 3:
+            self.text(X, y + 46, "Rate at least 3 sessions to find your ideal session length.", DIM, self.f_ui)
+            return y + 86
+        cx, cw, ch, gy, xmax = X + 52, W - 112, 110, y + 50, 180
+        px = lambda m: cx + cw * min(m, xmax) / xmax
+        py = lambda r: gy + ch - ch * (r - 0.5) / 4.5
+        groups = defaultdict(list)
+        for x in rated:
+            groups[length_bucket(x[1] / 60)].append(x[3])
+        good = [b for b in groups if len(groups[b]) >= 2]
+        best = max(good, key=lambda b: statistics.mean(groups[b])) if good else None
+        if best is not None:
+            c.create_rectangle(px(LENGTH_EDGES[best]), gy, px(min(LENGTH_EDGES[best + 1], xmax)), gy + ch,
+                               fill="#15261B", outline="")
+        for r in (1, 3, 5):
+            c.create_line(cx, py(r), cx + cw, py(r), fill=GRID, dash=(2, 4))
+            self.text(cx - 8, py(r), f"{r}★", DIM, anchor="e")
+        c.create_line(cx, gy + ch, cx + cw, gy + ch, fill="#333333")
+        for m, lab in ((0, "0"), (30, "30m"), (60, "1h"), (90, "1h30"), (120, "2h"), (150, "2h30"), (180, "3h+")):
+            self.text(px(m), gy + ch + 12, lab, DIM, anchor="center")
+        pts = []
+        for b in sorted(groups):
+            mid = (LENGTH_EDGES[b] + min(LENGTH_EDGES[b + 1], xmax)) / 2
+            pts += [px(mid), py(statistics.mean(groups[b]))]
+        if len(pts) >= 4:
+            c.create_line(*pts, fill="#E6E6E6", width=1.6 * self.k, joinstyle="round", capstyle="round")
+        for x in rated:
+            jitter = ((x[4] or 0) % 7 - 3) * 0.7          # spread identical ratings a little
+            ox, oy = px(x[1] / 60), py(x[3]) + jitter
+            it = c.create_oval(ox - 3, oy - 3, ox + 3, oy + 3, fill=self.col(x[2]), outline="")
+            self.hover(it, tip, f"{x[0]:%a %d %b %H:%M}   {dur(x[1])}   {stars(x[3])}   "
+                                f"{('#' + x[2]) if x[2] else 'untagged'}")
+        if best is not None:
+            summary = (f"Your best-rated sessions are {LENGTH_NAMES[best]} "
+                       f"(average {statistics.mean(groups[best]):.1f}★ from {len(groups[best])} sessions)")
+        else:
+            summary = "Rate more sessions of different lengths to find your sweet spot."
+        self.text(X, gy + ch + 34, summary, DIM, width=W)
+        return gy + ch + 76
+
+    @staticmethod
+    def _mmss(s):
+        return f"{int(s // 60)}m {int(s % 60):02d}s" if s < 3600 else dur(s)
+
+    def _pauses(self, y):
+        """Pauses per focused hour, week by week, with the average pause length."""
+        X, W = self.X, self.W
+        tip = self._head(y, "Pauses", "Pauses per hour of focus, per week  ·  timed sessions only", True)
+        rows = self.app.store.pause_rows(self.cutoff, self.tag_filter)
+        if not rows:
+            self.text(X, y + 46, "No timed sessions in this period.", DIM, self.f_ui)
+            return y + 86
+        first, weeks = week_start(self.cutoff), []
+        while first + timedelta(weeks=len(weeks)) <= self.today:
+            weeks.append(first + timedelta(weeks=len(weeks)))
+        agg = {w: [0.0, 0.0, 0] for w in weeks}
+        for st, f, p, n in rows:
+            w = week_start(st.date())
+            if w in agg:
+                agg[w][0] += f
+                agg[w][1] += p
+                agg[w][2] += n
+        vals, tips = [], []
+        for w in weeks:
+            f, p, n = agg[w]
+            if f < 600:
+                vals.append(0)
+                tips.append(f"Week of {w:%d %b}: no focus")
+                continue
+            vals.append(n / (f / 3600))
+            tips.append(f"Week of {w:%d %b}: {n / (f / 3600):.1f} pauses per focused hour   ·   "
+                        f"average pause {self._mmss(p / n) if n else '–'}   ·   {dur(p)} paused")
+        step = max(1, len(weeks) // 6)
+        self.bars(X + 52, y + 50, W - 112, 80, vals, tip, tips,
+                  [(i, f"{w:%d %b}") for i, w in enumerate(weeks) if i % step == 0],
+                  fmt_axis=lambda v: f"{v:.1f}", stacks=[[(v, AMBER)] for v in vals])
+        F, P, N = sum(r[1] for r in rows), sum(r[2] for r in rows), sum(r[3] for r in rows)
+        clean = sum(1 for r in rows if r[3] == 0)
+        parts = [f"{N / (F / 3600):.1f} pauses per focused hour" if F else "no focus",
+                 f"average pause {self._mmss(P / N)}" if N else "no pauses",
+                 f"{round(100 * clean / len(rows))}% of sessions with no pause"]
+        self.text(X, y + 160, "   ·   ".join(parts), DIM, width=W)
+        return y + 202
+
+    def _starts(self, y):
+        """When the first session of each day began, with a 7-day average."""
+        X, W, c = self.X, self.W, self.c
+        tip = self._head(y, "Start time", "When your first session of the day began  ·  white line = 7-day average", True)
+        first = {}
+        for x in self.ss:
+            if x[0] >= self.cut_dt:
+                d, h = x[0].date(), x[0].hour + x[0].minute / 60
+                if d not in first or h < first[d]:
+                    first[d] = h
+        if len(first) < 2:
+            self.text(X, y + 46, "Not enough days with sessions in this period yet.", DIM, self.f_ui)
+            return y + 86
+        clock = lambda h: f"{int(h):02d}:{int(h % 1 * 60):02d}"
+        days = [self.cutoff + timedelta(days=i) for i in range(self.days)]
+        lo = max(0, int(min(first.values())) - 1)
+        hi = min(24, int(max(first.values())) + 2)
+        cx, cw, ch, gy = X + 52, W - 112, 90, y + 50
+        n = len(days)
+        bw = cw / n
+        py = lambda h: gy + ch * (h - lo) / (hi - lo)             # earlier = higher up
+        stepv = max(1, (hi - lo) // 3)
+        for h in range(lo, hi + 1, stepv):
+            c.create_line(cx, py(h), cx + cw, py(h), fill=GRID, dash=(2, 4))
+            if py(h) < gy + ch - 6:                      # the bottom edge is left to the date labels
+                self.text(cx - 8, py(h), f"{h:02d}:00", DIM, anchor="e")
+        seg = []
+        for i, d in enumerate(days + [None]):
+            win = [] if d is None else [first[d - timedelta(days=j)] for j in range(7) if d - timedelta(days=j) in first]
+            if not win:
+                if len(seg) >= 4:
+                    c.create_line(*seg, fill="#E6E6E6", width=1.6 * self.k, joinstyle="round", capstyle="round")
+                seg = []
+            else:
+                seg += [cx + (i + 0.5) * bw, py(sum(win) / len(win))]
+        for i, d in enumerate(days):
+            if d in first:
+                ox, oy = cx + (i + 0.5) * bw, py(first[d])
+                c.create_oval(ox - 2.5, oy - 2.5, ox + 2.5, oy + 2.5, fill=ACCENT, outline="")
+        for i, d in enumerate(days):
+            if n <= 31 and d.weekday() == 0 or n > 31 and d.day == 1:
+                self.text(cx + (i + 0.5) * bw, gy + ch + 12, d.strftime("%d %b") if n <= 31 else d.strftime("%b"),
+                          DIM, anchor="center")
+        tips = [f"{d:%a %d %b}: " + (f"first session {clock(first[d])}" if d in first else "no sessions") for d in days]
+        self.raster(cx, gy, cw, ch, [], lambda px, _py: tips[min(n - 1, max(0, int(px // bw)))], tip)
+        ws = week_start(self.today)
+        this = [h for d, h in first.items() if d >= ws]
+        last = [h for d, h in first.items() if ws - timedelta(days=7) <= d < ws]
+        parts = [f"Typical first start {clock(statistics.median(first.values()))}",
+                 f"earliest {clock(min(first.values()))}", f"latest {clock(max(first.values()))}"]
+        if this and last:
+            diff = (statistics.median(this) - statistics.median(last)) * 60
+            parts.append(f"this week {clock(statistics.median(this))} vs last {clock(statistics.median(last))}"
+                         + (" (earlier)" if diff < -10 else " (later)" if diff > 10 else ""))
+        self.text(X, gy + ch + 34, "   ·   ".join(parts), DIM, width=W)
+        return gy + ch + 76
+
+    def _tagweeks(self, y):
+        """For each tag, focus per week over the last 8 weeks against that tag's weekly goal."""
+        X, W = self.X, self.W
+        tip = self.section(y, "Weekly by tag", "Focus per week over the last 8 weeks  ·  dashed = the tag's weekly goal")
+        tags = [self.tag_filter] if self.tag_filter else list(self.tag_list)
+        if not tags:
+            self.text(X, y + 48, "Tag your sessions to see each subject week by week.", DIM, self.f_ui)
+            return y + 90
+        w0 = week_start(self.today) - timedelta(weeks=7)
+        weeks = [w0 + timedelta(weeks=i) for i in range(8)]
+        y += 52
+        for t in tags:
+            vals = [sum(self.tag_day.get((t, w + timedelta(days=j)), 0) for j in range(7)) / 60 for w in weeks]
+            goal = self.goals.get((t, "week"))
+            right = (f"this week {dur(vals[-1] * 60)}" + (f" of {dur(goal)}" if goal else "") +
+                     f"   ·   8-week average {dur(sum(vals) / 8 * 60)}")
+            rw = self.small_font.measure(right) / self.k
+            self.text(X, y, "#" + self.fit(t, max(60, W - rw - 40), self.f_ui), self.col(t), self.f_ui)
+            self.text(X + W, y, right, DIM, anchor="e")
+            self.bars(X + 52, y + 20, W - 112, 50, vals, tip,
+                      [f"#{t}   week of {w:%d %b}: {dur(v * 60)}" for w, v in zip(weeks, vals)],
+                      [(i, f"{w:%d %b}") for i, w in enumerate(weeks) if i % 2 == 1],
+                      stacks=[[(v, self.col(t))] for v in vals], goal=goal / 60 if goal else None)
+            y += 104
+        return y + 14
+
+    def _streak_runs(self, target):
+        """(current streak, longest streak, last day of the longest) of days with at least `target` s."""
+        met = lambda d: self.by_day.get(d, 0) >= target
+        d = self.today if met(self.today) else self.today - timedelta(days=1)
+        cur = 0
+        while met(d):
+            cur, d = cur + 1, d - timedelta(days=1)
+        best, best_end, run = 0, None, 0
+        if self.by_day:
+            d = min(self.by_day)
+            while d <= self.today:
+                run = run + 1 if met(d) else 0
+                if run > best:
+                    best, best_end = run, d
+                d += timedelta(days=1)
+        return cur, best, best_end
+
+    def _records(self, y):
+        """Personal bests, all time (follow the tag filter)."""
+        X, W = self.X, self.W
+        self.section(y, "Personal records", "All time" + (f"  ·  #{self.tag_filter}" if self.tag_filter else ""))
+        ss, bd = self.ss, {d: v for d, v in self.by_day.items() if v > 0}
+        if not ss or not bd:
+            self.text(X, y + 48, "No sessions yet.", DIM, self.f_ui)
+            return y + 90
+        recs = []
+        L = max(ss, key=lambda x: x[1])
+        recs.append(("Longest session", dur(L[1]), f"{L[0]:%d %b %Y}"))
+        clean = [x for x in ss if not x[5]]
+        if clean:
+            C = max(clean, key=lambda x: x[1])
+            recs.append(("Longest without a pause", dur(C[1]), f"{C[0]:%d %b %Y}"))
+        d = max(bd, key=bd.get)
+        recs.append(("Best day", dur(bd[d]), f"{d:%a %d %b %Y}"))
+        wk, mo = defaultdict(float), defaultdict(float)
+        for dd, v in bd.items():
+            wk[week_start(dd)] += v
+            mo[(dd.year, dd.month)] += v
+        w = max(wk, key=wk.get)
+        recs.append(("Best week", dur(wk[w]), f"w/c {w:%d %b %Y}"))
+        m = max(mo, key=mo.get)
+        recs.append(("Best month", dur(mo[m]), f"{date(m[0], m[1], 1):%B %Y}"))
+        cnt = defaultdict(int)
+        for x in ss:
+            cnt[x[0].date()] += 1
+        dc = max(cnt, key=cnt.get)
+        recs.append(("Most sessions in a day", str(cnt[dc]), f"{dc:%a %d %b %Y}"))
+        target = self.goals.get((self.tag_filter or "", "day")) or 3600
+        _, best, end = self._streak_runs(target)
+        recs.append((f"Longest streak ({dur(target)}+)", f"{best} day{'s' * (best != 1)}",
+                     f"to {end:%d %b %Y}" if end else "–"))
+        E = min(ss, key=lambda x: (x[0].hour, x[0].minute))
+        recs.append(("Earliest start", f"{E[0]:%H:%M}", f"{E[0]:%d %b %Y}"))
+        cols = 2 if W >= 720 else 1
+        colw = W / cols
+        rows = (len(recs) + cols - 1) // cols
+        for i, (lab, val, when) in enumerate(recs):
+            ci, ri = divmod(i, rows)
+            x0, yy = X + ci * colw, y + 50 + ri * 26
+            self.text(x0, yy, self.fit(lab, 175), DIM, self.f_ui)
+            self.text(x0 + 180, yy, val, FG, self.f_ui)
+            self.text(x0 + 260, yy, self.fit(when, colw - 270, self.f_small), DIM)
+        return y + 50 + rows * 26 + 20
 
     # ------------------------------------------------------------ actions
     def _changed(self):

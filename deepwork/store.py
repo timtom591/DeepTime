@@ -213,6 +213,16 @@ class Store:
             args.append(tag)
         return tuple(self.c.execute(q, args).fetchone())
 
+    def pause_rows(self, since, tag=None):
+        """[(start dt, focused s, paused s, pauses)] for timed sessions started on or after `since`."""
+        q = (f"SELECT start_ts, duration_s, COALESCE(paused_s, 0), COALESCE(pause_count, 0) FROM sessions "
+             f"WHERE {DONE} AND COALESCE(manual, 0) = 0 AND substr(start_ts, 1, 10) >= ?")
+        args = [since.isoformat()]
+        if tag is not None:
+            q += " AND label = ?"
+            args.append(tag)
+        return [(datetime.fromisoformat(a), b or 0, c, d) for a, b, c, d in self.c.execute(q + " ORDER BY start_ts", args)]
+
     def session_at(self, when, manual=None):
         """Id of the counted session whose span contains the moment `when` (newest if several).
         manual=True / False restricts to hand-added / timed sessions."""
