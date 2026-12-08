@@ -5,7 +5,7 @@ import tkinter as tk
 from datetime import datetime, date, timedelta
 
 from .config import (APP_VERSION, GAP_THRESHOLD_S, MIN_SESSION_S, DEFAULT_AVG_S,
-                     SETTINGS, ICON_PATH, BG, FG, DIM, GRID, GREEN, ACCENT2)
+                     SETTINGS, ICON_PATH, BG, FG, DIM, GRID, GREEN, ACCENT2, AMBER)
 from .store import Store
 from .util import fmt, hm, dur, now_iso, bar_color, pick_font, week_start, deadline_status
 from .widgets import link, select, TagMenu, StarRating, HintEntry
@@ -65,6 +65,8 @@ class App(tk.Tk):
         self.clock.pack(pady=(2, 0))
         self.clock.bind("<MouseWheel>", lambda e: self._adjust(1 if e.delta > 0 else -1))
         self.bar = tk.Canvas(self, bg=BG, highlightthickness=0, width=int(240 * self.k), height=int(26 * self.k))
+        self.pause_lbl = tk.Label(self, bg=BG, fg=AMBER, font=self.f_small)   # "paused 4:12" while paused
+        self.cur_pause = 0.0
 
         # countdown length
         self.len_row = tk.Frame(self, bg=BG)
@@ -108,6 +110,8 @@ class App(tk.Tk):
         self.bottom = tk.Label(self, bg=BG, fg=DIM, font=self.f_small)
         self.bottom.pack(pady=(14, 0))
         self.post = tk.Frame(self, bg=BG)
+        self.post_sum = tk.Label(self.post, bg=BG, fg=FG, font=self.f_small)   # how the session went
+        self.post_sum.pack(pady=(0, 8))
         rr = tk.Frame(self.post, bg=BG)
         rr.pack()
         tk.Label(rr, text="focus", bg=BG, fg=DIM, font=self.f_small).pack(side="left", padx=(0, 10))
@@ -300,6 +304,8 @@ class App(tk.Tk):
             self.clock.config(fg=DIM if self.paused else self._clock_fg())
             self.start_btn.config(text="resume" if self.paused else "pause")
             self._apply_topmost()
+            self.cur_pause = 0.0
+            self._show_pause()
 
     def _tick(self):
         if not self.running:
@@ -313,6 +319,7 @@ class App(tk.Tk):
             self.ev.append((now_iso(now), "gap", round(self.elapsed, 3), round(dt, 1)))
         elif self.paused:
             self.paused_s += dt
+            self.cur_pause += dt
         else:
             self.elapsed += dt
             self.stretch += dt
@@ -328,6 +335,7 @@ class App(tk.Tk):
                 self.clock.config(text="+" + fmt(-left))
         else:
             self.clock.config(text=fmt(self.elapsed))
+        self._show_pause()
         minute = int(self.elapsed // 60)
         if minute != getattr(self, "_live_min", None):     # once a minute: live plan line and totals
             self._live_min = minute
@@ -410,8 +418,10 @@ class App(tk.Tk):
         if status is None:
             return
         self._apply_topmost()
+        self._show_pause()
         self.refresh()
         self._refresh_stats()
+        self._post_summary = self._summary_text(snap) if snap else ""
         if status == "done" and reason in ("manual", "countdown_done"):
             self._start_post()
         if snap is not None and reason == "manual":
@@ -451,6 +461,7 @@ class App(tk.Tk):
         self.post_visible = True
         self.bottom.pack_forget()
         self.stars.set(None)
+        self.post_sum.config(text=getattr(self, "_post_summary", ""))
         self.saved_note = self.store.get_session(self.last_sid)["note"] if self.last_sid else None
         self.note.set_value(self.saved_note or "")       # carries over what you wrote beforehand
         self.plan.set_value("")
@@ -686,7 +697,31 @@ class App(tk.Tk):
         self.refresh()
         self._refresh_stats()
         self._apply_topmost()
+        self.cur_pause = 0.0
+        self._show_pause()
         self._tick()
+
+    # ------------------------------------------------------------ pause line, stop summary
+    def _show_pause(self):
+        """While paused, a line under the clock shows how long this break has lasted."""
+        if self.running and self.paused:
+            self.pause_lbl.config(text=f"paused  {fmt(self.cur_pause)}")
+            if not self.pause_lbl.winfo_manager():
+                self.pause_lbl.pack(after=self.bar, pady=(0, 2))
+        elif self.pause_lbl.winfo_manager():
+            self.pause_lbl.pack_forget()
+
+    def _summary_text(self, snap):
+        """One line shown when a session ends: length, pauses, vs your usual, tag total today."""
+        parts = [dur(snap["elapsed"])]
+        p = snap["pauses"]
+        parts.append(f"{p} pause{'s' * (p != 1)}" if p else "no pauses")
+        if snap["avg"]:
+            parts.append(f"{round(100 * snap['elapsed'] / snap['avg'])}% of your usual")
+        t = date.today()
+        parts.append(f"{('#' + self.cur_tag) if self.cur_tag else 'untagged'} "
+                     f"{dur(self.store.total_between(t, t, self.cur_tag))} today")
+        return "   ·   ".join(parts)
 
 
 def main():
