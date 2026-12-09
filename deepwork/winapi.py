@@ -65,3 +65,71 @@ class GlobalHotkey:
     def stop(self):
         if IS_WIN and self.tid:
             ctypes.windll.user32.PostThreadMessageW(self.tid, 0x0012, 0, 0)   # WM_QUIT ends the loop
+
+
+_u32 = None
+
+
+def _user32():
+    """A private user32 handle with proper 64-bit argument types (HWND_TOPMOST is -1 as a pointer)."""
+    global _u32
+    if _u32 is None:
+        W = ctypes.wintypes
+        u = ctypes.WinDLL("user32", use_last_error=True)
+        u.GetParent.argtypes, u.GetParent.restype = [W.HWND], W.HWND
+        u.GetWindow.argtypes, u.GetWindow.restype = [W.HWND, W.UINT], W.HWND
+        u.IsIconic.argtypes = u.IsWindowVisible.argtypes = [W.HWND]
+        u.ShowWindow.argtypes = [W.HWND, ctypes.c_int]
+        u.GetWindowRect.argtypes = [W.HWND, ctypes.POINTER(W.RECT)]
+        u.SetWindowPos.argtypes = [W.HWND, W.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, W.UINT]
+        u.SetWindowPos.restype = W.BOOL
+        u.GetForegroundWindow.restype = W.HWND
+        u.SetForegroundWindow.argtypes = [W.HWND]
+        u.GetWindowThreadProcessId.argtypes = [W.HWND, ctypes.POINTER(W.DWORD)]
+        u.GetWindowLongW.argtypes = [W.HWND, ctypes.c_int]
+        _u32 = u
+    return _u32
+
+
+def pin_topmost(widget):
+    """Keep a Tk window above every other window, including other always-on-top ones, and
+    un-minimise it. Does nothing while nothing covers it, and never takes focus, so typing
+    in another app is not interrupted."""
+    try:
+        u32 = _user32()
+        h = u32.GetParent(widget.winfo_id()) or widget.winfo_id()
+        if u32.IsIconic(h):
+            u32.ShowWindow(h, 4)                          # SW_SHOWNOACTIVATE
+        if not _covered(u32, h):
+            return
+        # HWND_TOPMOST with SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE: back to the top of the band, focus untouched
+        u32.SetWindowPos(h, ctypes.wintypes.HWND(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)
+    except Exception:
+        pass
+
+
+def _covered(u32, h):
+    """True if a real window of another program lies above h and overlaps it
+    (ignores invisible, minimised, see-through, cloaked and zero-size windows)."""
+    W = ctypes.wintypes
+    me = W.RECT()
+    if not u32.GetWindowRect(h, ctypes.byref(me)):
+        return False
+    my_pid = W.DWORD()
+    u32.GetWindowThreadProcessId(h, ctypes.byref(my_pid))
+    dwm = ctypes.windll.dwmapi
+    above = u32.GetWindow(h, 3)                          # GW_HWNDPREV: the window just above
+    while above:
+        r, pid, cloaked = W.RECT(), W.DWORD(), ctypes.c_int(0)
+        u32.GetWindowThreadProcessId(above, ctypes.byref(pid))
+        ex = u32.GetWindowLongW(above, -20)               # GWL_EXSTYLE
+        if (pid.value != my_pid.value and u32.IsWindowVisible(above) and not u32.IsIconic(above)
+                and not ex & 0x20                          # WS_EX_TRANSPARENT (click-through overlays)
+                and u32.GetWindowRect(above, ctypes.byref(r))
+                and r.right - r.left > 40 and r.bottom - r.top > 40
+                and r.left < me.right and r.right > me.left and r.top < me.bottom and r.bottom > me.top):
+            dwm.DwmGetWindowAttribute(above, 14, ctypes.byref(cloaked), 4)   # DWMWA_CLOAKED
+            if not cloaked.value:
+                return True
+        above = u32.GetWindow(above, 3)
+    return False

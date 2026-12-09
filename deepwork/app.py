@@ -16,7 +16,7 @@ from .focus import (SoundPlayer, AppBlocker, parse_app_list, parse_schedule, due
 from .store import Store
 from .util import fmt, hm, dur, now_iso, bar_color, pick_font, week_start, deadline_status
 from .widgets import link, select, TagMenu, StarRating, HintEntry
-from .winapi import enable_dpi_awareness, flash_taskbar, GlobalHotkey, HOTKEYS
+from .winapi import enable_dpi_awareness, flash_taskbar, GlobalHotkey, HOTKEYS, pin_topmost
 from .stats import Stats
 from .plan import todays_plan
 from .mini import Mini
@@ -339,6 +339,8 @@ class App(tk.Tk):
         elif self.paused:
             self.paused_s += dt
             self.cur_pause += dt
+            if self.setting("top_when_paused") and int(self.cur_pause) % 2 == 0:   # every 2 s: stay on top
+                pin_topmost(self.mini if self.mini is not None and self.mini.winfo_exists() else self)
         else:
             self.elapsed += dt
             self.stretch += dt
@@ -661,6 +663,7 @@ class App(tk.Tk):
             if on and (self.mini is None or not self.mini.winfo_exists()):
                 self.deiconify()
                 self.lift()
+                pin_topmost(self)
         except tk.TclError:
             pass
 
