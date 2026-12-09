@@ -22,7 +22,7 @@ def length_bucket(minutes):
 
 
 # stats sections: key, jump-bar label, drawing method
-SECTIONS = [("alltime", "All time", "_alltime"), ("overview", "Overview", "_overview"), ("today", "Today", "_today"),
+SECTIONS = [("alltime", "All time", "_alltime"), ("overview", "Overview", "_overview"), ("today", "Today", "_today"), ("plan", "Plan", "_plan"),
             ("goals", "Goals", "_goals"), ("deadlines", "Deadlines", "_deadlines"), ("review", "Review", "_weekly"),
             ("records", "Records", "_records"), ("recent", "Sessions", "_recent"), ("calendar", "Calendar", "_calendar"),
             ("focus_time", "Focus time", "_focus_time"), ("when", "When", "_when"),
@@ -768,7 +768,8 @@ class Stats(tk.Toplevel):
 
     def _today(self, y):
         X, W, c, today = self.X, self.W, self.c, self.today
-        tip = self.section(y, "Today")
+        tip = self.section(y, "Today", f"{today:%A %d %B}  ·  what you have done so far")
+        self.tip_today = tip
         sess = [x for x in self.ss if x[0].date() == today]
         t_sec = self.by_day.get(today, 0)
         rated = [x[3] for x in sess if x[3]]
@@ -791,10 +792,10 @@ class Stats(tk.Toplevel):
                  (f"vs last {today:%A}", *change(self.by_day.get(today - timedelta(days=7), 0)), self.f_big)]
         tw = W / len(tiles)
         for i, (label, value, colour, font) in enumerate(tiles):
-            self.text(X + i * tw, y + 40, value, colour, font)
-            self.text(X + i * tw, y + 66, label, DIM)
+            self.text(X + i * tw, y + 54, value, colour, font)
+            self.text(X + i * tw, y + 80, label, DIM)
 
-        ty = y + 102                                 # timeline of today's focus, coloured by tag
+        ty = y + 116                                 # timeline of today's focus, coloured by tag
         day0 = datetime.combine(today, datetime.min.time())
         spans = []
         for a, b, lab in self.iv:
@@ -836,26 +837,107 @@ class Stats(tk.Toplevel):
             c.create_line(px(now), ty - 10, px(now), ty + 10, fill=ACCENT2, width=1.5 * self.k)
         if not spans:
             self.text(X + W / 2, ty, "no deep work logged yet today", DIM, anchor="center")
+        return self._today_details(ty + 50, sess)
+
+    def _today_details(self, y, sess):
+        """Today in more detail: a few numbers, time per tag, and every session with its note."""
+        X, W, c, today = self.X, self.W, self.c, self.today
+        st, tag = self.app.store, self.tag_filter
+        rows = [r for r in st.recent(300, tag) if datetime.fromisoformat(r[1]).date() == today]
+        rows.sort(key=lambda r: r[1])                # the day in order
+        f_s, p_s = st.focus_paused(today, tag)
+        prow = st.pause_rows(today, tag)
+        n_p = sum(r[3] for r in prow)
+        firsts = [x[0] for x in sess]
+        stats_row = [("longest", dur(max(x[1] for x in sess)) if sess else "–"),
+                     ("first start", f"{min(firsts):%H:%M}" if firsts else "–"),
+                     ("focus efficiency", f"{round(100 * f_s / (f_s + p_s))}%" if f_s + p_s else "–"),
+                     ("pauses", (f"{n_p}  ·  avg {self._mmss(p_s / n_p)}" if n_p else "none") if prow else "–")]
+        cw = W / len(stats_row)
+        for k, (label, value) in enumerate(stats_row):
+            self.text(X + k * cw, y, value, FG, self.f_ui)
+            self.text(X + k * cw, y + 18, label, DIM)
+        y += 46
+
+        # time per tag today: one share bar with a legend underneath
+        per = defaultdict(float)
+        for x in sess:
+            per[x[2]] += x[1]
+        total = sum(per.values())
+        if total:
+            x0 = X
+            for t in sorted(per, key=lambda t: -per[t]):
+                w = W * per[t] / total
+                it = c.create_rectangle(x0, y - 4, x0 + max(1.5, w - 1), y + 4, fill=self.col(t), outline="")
+                self.hover(it, self.tip_today, f"{('#' + t) if t else 'untagged'}   {dur(per[t])}   "
+                                               f"({round(100 * per[t] / total)}% of today)")
+                x0 += w
+            legend = "   ".join(f"{('#' + t) if t else 'untagged'} {dur(v)}" for t, v in
+                               sorted(per.items(), key=lambda kv: -kv[1]))
+            self.text(X, y + 18, legend, DIM, width=W)
+            y += 46
+
+        # every session today, with its note
+        self.text(X, y, "Today's sessions", FG, self.f_ui)
+        self.text(X + W, y, "click the time to edit, the tag to change it", DIM, anchor="e")
+        y += 28
+        app = self.app
+        if app.running and (tag is None or app.cur_tag == tag):
+            it = self.text(X, y, f"now   {app.start_dt:%H:%M}–", ACCENT2, self.f_ui)
+            self.text(X + 230, y, dur(app.elapsed), ACCENT2, self.f_ui)
+            self.text(X + 320, y, self.fit("#" + app.cur_tag, 150) if app.cur_tag else "untagged",
+                      self.col(app.cur_tag), self.f_ui)
+            self.text(X + 480, y, "paused" if app.paused else "running", DIM, self.f_ui)
+            try:
+                live_note = app.plan.value()
+            except Exception:
+                live_note = ""
+            if live_note:
+                self.text(X + 16, y + 19, "“" + self.fit(live_note, W - 30, self.f_note) + "”", DIM, self.f_note)
+                y += 19
+            y += 27
+        if not rows and not app.running:
+            self.text(X, y, "No sessions yet today. Press start, Space or Insert to begin.", DIM, self.f_ui)
+            y += 26
+        for sid, st_, en, secs, label, rating, pauses, note, manual in rows:
+            a, b = datetime.fromisoformat(st_), datetime.fromisoformat(en)
+            it = self.text(X, y, f"{a:%H:%M}–{b:%H:%M}", DIM, self.f_ui)
+            self.clickable(it, lambda i=sid: self._edit_session(i))
+            self.text(X + 230, y, dur(secs), FG, self.f_ui)
+            it = self.text(X + 320, y, self.fit("#" + label, 150) if label else "+ add tag",
+                           self.col(label) if label else DIM, self.f_ui)
+            self.clickable(it, lambda i=sid, l=label: self._retag_menu(i, l))
+            extra = "added by hand" if manual else (f"{pauses} pause{'s' * (pauses != 1)}" if pauses else "no pauses")
+            self.text(X + 480, y, extra, DIM, self.f_ui)
+            self.text(X + W, y, stars(rating) if rating else "unrated", GREEN if rating else DIM, self.f_ui, anchor="e")
+            if note:
+                self.text(X + 16, y + 19, "“" + self.fit(note, W - 30, self.f_note) + "”", DIM, self.f_note)
+                y += 19
+            y += 27
+        return y + 30
+
+    def _plan(self, y):
+        """What to do today to stay on track: your daily goal split between tags by what each needs."""
+        X, W = self.X, self.W
         plan = todays_plan(self.app.store, live=(self.app.cur_tag, self.app.elapsed) if self.app.running else None)
-        if plan:
-            py, pw = ty + 52, max(160, min(520, W - 440))
-            self.text(X, py, "Plan for today", FG, self.f_ui)
-            py += 28
-            for it in plan:
-                name = "Total" if it["tag"] is None else "#" + it["tag"]
-                f = it["done"] / it["need"] if it["need"] else 1
-                self.text(X, py, self.fit(name, 185), FG if it["tag"] is None else self.col(it["tag"]), self.f_ui)
-                self.pill(X + 200, py, pw, f)
-                self.text(X + 220 + pw, py, f"{dur(it['done'])} / {dur(it['need'])}", DIM, self.f_ui)
-                self.text(X + W, py, "✓ done" if it["left"] <= 0 else f"{dur(it['left'])} left",
-                          GREEN if it["left"] <= 0 else DIM, self.f_ui, anchor="e")
-                self.text(X + 200, py + 17, self.fit(it["why"], W - 200, self.f_small), DIM)
-                py += 46
-            if plan[0]["tag"] is None and plan[0].get("note"):
-                self.text(X, py, plan[0]["note"], AMBER, width=W)
-                py += 26
-            return py + 8
-        return ty + 56
+        if not plan:
+            return y
+        self.section(y, "Plan for today", "Your daily goal, split between tags by what each still needs")
+        py, pw = y + 50, max(160, min(520, W - 440))
+        for it in plan:
+            name = "Total" if it["tag"] is None else "#" + it["tag"]
+            f = it["done"] / it["need"] if it["need"] else 1
+            self.text(X, py, self.fit(name, 185), FG if it["tag"] is None else self.col(it["tag"]), self.f_ui)
+            self.pill(X + 200, py, pw, f)
+            self.text(X + 220 + pw, py, f"{dur(it['done'])} / {dur(it['need'])}", DIM, self.f_ui)
+            self.text(X + W, py, "✓ done" if it["left"] <= 0 else f"{dur(it['left'])} left",
+                      GREEN if it["left"] <= 0 else DIM, self.f_ui, anchor="e")
+            self.text(X + 200, py + 17, self.fit(it["why"], W - 200, self.f_small), DIM)
+            py += 46
+        if plan[0]["tag"] is None and plan[0].get("note"):
+            self.text(X, py, plan[0]["note"], AMBER, width=W)
+            py += 26
+        return py + 20
 
     def col(self, tag):
         """A tag's colour; untagged is grey."""

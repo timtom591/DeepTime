@@ -262,6 +262,8 @@ class UtilTests(unittest.TestCase):
         self.assertLess(keys.index("calendar"), keys.index("today"))
         self.assertIn(("today", False), order)
         self.assertEqual([k for k, _ in parse_layout("alltime,today")][:3], ["alltime", "overview", "today"])
+        self.assertEqual([k for k, _ in parse_layout("alltime,overview,today,goals")][:4],
+                         ["alltime", "overview", "today", "plan"])          # Plan lands right after Today
         old = parse_layout("hourly,-ratings,today")                     # retired sections are dropped
         self.assertNotIn("hourly", [k for k, _ in old])
         self.assertIn(("when", True), old)
@@ -286,7 +288,8 @@ class UtilTests(unittest.TestCase):
     def test_bar_color_stops(self):
         self.assertEqual(bar_color(0.1).lower(), "#e5484d")
         self.assertEqual(bar_color(1.0).lower(), "#46c46e")
-        self.assertEqual(bar_color(3.0).lower(), "#4fa3ff")
+        from deepwork.config import ACCENT
+        self.assertEqual(bar_color(3.0).lower(), ACCENT.lower())          # whatever the theme
 
     def test_clean_tag(self):
         self.assertEqual(clean_tag("  EC2A1   maths "), "EC2A1 maths")
