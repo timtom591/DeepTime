@@ -5,6 +5,7 @@ Versions are `vX.Y`: **X** goes up for major changes (new data model, big redesi
 
 ## v3 — focus tools
 
+- **v3.3** While paused the timer re-pins itself above every window (including other always-on-top windows) and un-minimises itself every 2 s, without taking focus.
 - **v3.2** Today is a full section: headline numbers, longest session, first start, focus efficiency and pauses, time per tag, the timeline, and every session today with its note (plus the one running). Plan for today has its own section.
 - **v3.1** Focus sounds (brown / pink / rain / white noise, generated locally, play only while you focus); app blocking (minimises chosen apps while you focus; program names only, nothing recorded); calendar import (.ics file or link, shown on the timer and on the Today and week timelines); schedule (reminders and planned sessions that bring the timer forward with tag and countdown ready); themes (Dark, Midnight, Forest, Retro); badges (18 milestones, announced when you earn them, Badges section in stats).
 
