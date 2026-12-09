@@ -11,6 +11,7 @@ from .util import dur, split, bar_color, week_start, mix, week_pace, deadline_st
 from .widgets import TagMenu, link
 from .editor import SessionDialog, GoalsDialog
 from .plan import todays_plan
+from .focus import BADGES, badge_metrics
 
 LENGTH_EDGES = [0, 15, 30, 45, 60, 90, 120, 10_000]
 LENGTH_NAMES = ["<15m", "15–30m", "30–45m", "45–60m", "60–90m", "90–120m", "2h+"]
@@ -25,7 +26,8 @@ SECTIONS = [("alltime", "All time", "_alltime"), ("overview", "Overview", "_over
             ("goals", "Goals", "_goals"), ("deadlines", "Deadlines", "_deadlines"), ("review", "Review", "_weekly"),
             ("records", "Records", "_records"), ("recent", "Sessions", "_recent"), ("calendar", "Calendar", "_calendar"),
             ("focus_time", "Focus time", "_focus_time"), ("when", "When", "_when"),
-            ("patterns", "Patterns", "_patterns"), ("tags", "Tags", "_tags"), ("tagweeks", "By tag", "_tagweeks")]
+            ("patterns", "Patterns", "_patterns"), ("tags", "Tags", "_tags"), ("tagweeks", "By tag", "_tagweeks"),
+            ("badges", "Badges", "_badges")]
 SECTION_LABEL = {k: lab for k, lab, _ in SECTIONS}
 SECTION_FN = {k: fn for k, _, fn in SECTIONS}
 
@@ -806,6 +808,11 @@ class Stats(tk.Toplevel):
             return X + W * ((t - day0).total_seconds() / 3600 - h0) / hours
 
         c.create_rectangle(X, ty - 6, X + W, ty + 6, fill="#1A1A1A", outline="")
+        for a, b, summary in self.app.store.calendar_between(day0 + timedelta(hours=h0), day0 + timedelta(days=1)):
+            x0, x1 = max(X, px(a)), min(X + W, px(b))
+            if x1 > x0:
+                it = c.create_rectangle(x0, ty - 12, x1, ty - 8, fill=DIM, outline="")
+                self.hover(it, tip, f"calendar:  {summary}   {a:%H:%M}–{b:%H:%M}")
         for a, b, lab in spans:
             it = c.create_rectangle(px(a), ty - 6, max(px(a) + 2, px(b)), ty + 6, fill=self.col(lab), outline="")
             self.hover(it, tip, f"{('#' + lab) if lab else 'untagged'}   {a:%H:%M}–{b:%H:%M}   "
@@ -1220,12 +1227,21 @@ class Stats(tk.Toplevel):
             c.create_line(x, gy - 10, x, gy + 6 * rh + th / 2 + 2, fill="#1C1C1C")
             self.text(x, gy - 20, f"{h % 24:02d}", DIM, anchor="e" if h == hi else "center")
         now = datetime.now()
+        cal = defaultdict(list)
+        for a, b, summary in self.app.store.calendar_between(datetime.combine(days[0], datetime.min.time()),
+                                                             datetime.combine(days[-1], datetime.min.time()) + timedelta(days=1)):
+            cal[a.date()].append((a, b, summary))
         for r, d in enumerate(days):
             d0 = datetime.combine(d, datetime.min.time())
             cy = gy + r * rh
             self.text(X, cy, f"{d:%a %d}", FG if d == today else DIM)
             c.create_rectangle(lx, cy - th / 2, lx + tw, cy + th / 2,
                                fill="#1A1A1A" if d <= today else "#141414", outline="")
+            for a, b, summary in cal.get(d, []):
+                x0, x1 = max(lx, px(a, d0)), min(lx + tw, px(b, d0))
+                if x1 > x0:
+                    it = c.create_rectangle(x0, cy - th / 2 - 5, x1, cy - th / 2 - 2, fill=DIM, outline="")
+                    self.hover(it, tip, f"{d:%a %d %b}   calendar:  {summary}   {a:%H:%M}–{b:%H:%M}")
             for a, b, lab in spans.get(d, []):
                 it = c.create_rectangle(px(a, d0), cy - th / 2, max(px(a, d0) + 1.5, px(b, d0)), cy + th / 2,
                                         fill=self.col(lab), outline="")
@@ -1831,6 +1847,29 @@ class Stats(tk.Toplevel):
             self.text(x0 + 180, yy, val, FG, self.f_ui)
             self.text(x0 + 260, yy, self.fit(when, colw - 270, self.f_small), DIM)
         return y + 50 + rows * 26 + 20
+
+    def _badges(self, y):
+        """Milestones: earned ones in gold, the rest dim with progress on hover."""
+        X, W, c = self.X, self.W, self.c
+        m = badge_metrics(self.all_ss, self.goals.get(("", "week")))
+        got_n = sum(1 for b in BADGES if m.get(b[4], 0) >= b[5])
+        tip = self.section(y, "Badges", f"{got_n} of {len(BADGES)} earned  ·  hover a badge for details")
+        per_row = max(3, int(W // 118))
+        cw, ch = W / per_row, 78
+        for i, (bid, short, name, desc, metric, target) in enumerate(BADGES):
+            r, k = divmod(i, per_row)
+            cx, cy = X + k * cw + cw / 2, y + 66 + r * ch
+            got = m.get(metric, 0) >= target
+            o = c.create_oval(cx - 19, cy - 19, cx + 19, cy + 19, fill=AMBER if got else BG,
+                              outline=AMBER if got else "#333333", width=2)
+            t = self.text(cx, cy, short, BG if got else DIM, self.f_small, anchor="center")
+            self.text(cx, cy + 32, self.fit(name, cw - 10, self.f_small), FG if got else DIM, anchor="center")
+            val = m.get(metric, 0)
+            prog = "earned" if got else (f"{int(val)} of {target}" if target > 1 else "not yet")
+            for it in (o, t):
+                self.hover(it, tip, f"{name}:  {desc}   ·   {prog}")
+        rows = (len(BADGES) + per_row - 1) // per_row
+        return y + 66 + rows * ch + 4
 
     # ------------------------------------------------------------ actions
     def _changed(self):

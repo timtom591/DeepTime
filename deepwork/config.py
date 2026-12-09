@@ -2,7 +2,7 @@
 import sys
 from pathlib import Path
 
-APP_VERSION = "2.28"     # vX.Y: X = major, Y = minor (see CHANGELOG.md)
+APP_VERSION = "3.1"     # vX.Y: X = major, Y = minor (see CHANGELOG.md)
 GAP_THRESHOLD_S = 10         # a tick gap longer than this means the PC slept; not counted as focus
 MIN_SESSION_S = 60           # shorter sessions are kept but marked 'short' and left out of stats
 DEFAULT_AVG_S = 25 * 60      # progress-bar baseline until you have finished sessions
@@ -25,6 +25,35 @@ PANEL, BORDER = "#161616", "#2E2E2E"
 ACCENT, ACCENT2 = "#4FA3FF", "#9ACBFF"
 RED, AMBER, GREEN = "#E5484D", "#F5A524", "#46C46E"
 HEAT = ["#1A1A1A", "#123A63", "#1A5A9A", "#2F7ED0", "#4FA3FF", "#9ACBFF"]
+
+# themes (Settings -> Appearance). Read once at start-up, so a change applies after a restart.
+THEMES = {
+    "dark": {},
+    "midnight": dict(BG="#0B0F1A", FG="#E6EAF2", DIM="#5E6A85", GRID="#1C2338", PANEL="#121829", BORDER="#26304A",
+                     ACCENT="#7AA2F7", ACCENT2="#B4C8FA",
+                     HEAT=["#151B2B", "#1E2D55", "#2B4380", "#3E5FB0", "#7AA2F7", "#B4C8FA"]),
+    "forest": dict(BG="#0C110E", FG="#E6EDE8", DIM="#5D6B61", GRID="#1C2620", PANEL="#131A15", BORDER="#26332A",
+                   ACCENT="#46C46E", ACCENT2="#9BE0B0",
+                   HEAT=["#17201A", "#1C3F28", "#24613A", "#2F8A4F", "#46C46E", "#9BE0B0"]),
+    "retro": dict(BG="#0F1A0F", FG="#C4E0A0", DIM="#5B7A4A", GRID="#1E2E1A", PANEL="#142214", BORDER="#2C4024",
+                  ACCENT="#8BAC0F", ACCENT2="#C4E0A0",
+                  HEAT=["#1A2618", "#2F4A1F", "#4E6E26", "#6E8E1F", "#8BAC0F", "#C4E0A0"]),
+}
+THEME_CHOICES = [("dark", "Dark"), ("midnight", "Midnight"), ("forest", "Forest"), ("retro", "Retro")]
+THEME_FILE = DATA_DIR / "theme.txt"
+
+
+def _saved_theme():
+    try:
+        name = THEME_FILE.read_text(encoding="utf-8").strip()
+    except OSError:
+        return "dark"
+    return name if name in THEMES else "dark"
+
+
+THEME = _saved_theme()
+globals().update(THEMES[THEME])
+
 HEAT_MIN = [0, 1, 30, 60, 120, 240]      # minutes per day for each calendar heat level
 # progress colour by fraction of target, blended smoothly between stops
 BAR_STOPS = [(0.0, RED), (0.25, RED), (0.8, AMBER), (1.0, GREEN), (1.1, ACCENT)]
@@ -51,4 +80,11 @@ SETTINGS = {
     "mini_pos": "",               # last mini position "x,y"
     "show_plan": True,            # today's plan on the timer window
     "night_hours": "22-5",        # week heatmap hides from-to unless used ("0-0" = never)
+    "sound": "off",               # focus sound while you focus: off | brown | pink | rain | white
+    "sound_vol": "medium",        # low | medium | high
+    "block_on": False,            # minimise blocked apps while you focus
+    "block_apps": "",             # comma-separated program names, e.g. "discord.exe,steam.exe"
+    "ics_url": "",                # calendar link (.ics / webcal), refreshed twice a day
+    "schedule": "[]",             # scheduled sessions and reminders (JSON, see focus.parse_schedule)
+    "theme": "dark",              # dark | midnight | forest | retro (applies after a restart)
 }
