@@ -1,11 +1,18 @@
 """Main timer window."""
 import atexit
+import os
 import socket
+import subprocess
+import sys
+import threading
 import tkinter as tk
 from datetime import datetime, date, timedelta
+from pathlib import Path
 
 from .config import (APP_VERSION, GAP_THRESHOLD_S, MIN_SESSION_S, DEFAULT_AVG_S,
-                     SETTINGS, ICON_PATH, BG, FG, DIM, GRID, GREEN, ACCENT2, AMBER)
+                     SETTINGS, ICON_PATH, BG, FG, DIM, GRID, GREEN, ACCENT2, AMBER, FROZEN)
+from .focus import (SoundPlayer, AppBlocker, parse_app_list, parse_schedule, due_items, parse_ics, fetch_ics,
+                    badge_metrics, earned_badges)
 from .store import Store
 from .util import fmt, hm, dur, now_iso, bar_color, pick_font, week_start, deadline_status
 from .widgets import link, select, TagMenu, StarRating, HintEntry
@@ -46,6 +53,10 @@ class App(tk.Tk):
         self.hotkey, self.hotkey_key = None, None
         self.tag_colour = None
         self._undo, self._undo_job = None, None
+        self.sound, self.blocker = SoundPlayer(), AppBlocker()
+        self._notice_job, self._cal_result, self._cal_busy = None, None, False
+        self._sched_prev = datetime.now()
+        self._block_job = self._minute_job = None
 
         # mode switch + stats
         row = tk.Frame(self, bg=BG)
@@ -105,12 +116,15 @@ class App(tk.Tk):
         self.start_btn.pack(side="left", padx=10)
         self.stop_btn = link(ctl, "stop", lambda: self._stop("manual"), self.f_ui)
         self.undo_btn = link(ctl, "undo stop", self._undo_stop, self.f_ui, ACCENT2)
+        self.notice_lbl = tk.Label(self, bg=BG, fg=ACCENT2, font=self.f_small, wraplength=int(330 * self.k))
+        self.cal_lbl = tk.Label(self, bg=BG, fg=DIM, font=self.f_small)   # now / next from your calendar
 
         # totals, or the post-session rating + note
         self.bottom = tk.Label(self, bg=BG, fg=DIM, font=self.f_small)
         self.bottom.pack(pady=(14, 0))
         self.post = tk.Frame(self, bg=BG)
-        self.post_sum = tk.Label(self.post, bg=BG, fg=FG, font=self.f_small)   # how the session went
+        self.post_sum = tk.Label(self.post, bg=BG, fg=FG, font=self.f_small,
+                                 wraplength=int(340 * self.k))                # how the session went
         self.post_sum.pack(pady=(0, 8))
         rr = tk.Frame(self.post, bg=BG)
         rr.pack()
@@ -136,6 +150,9 @@ class App(tk.Tk):
         self.protocol("WM_DELETE_WINDOW", self._close)
         self.protocol("WM_SAVE_YOURSELF", self._on_shutdown)   # Windows log-off / restart / shutdown
         self._apply_hotkey()
+        self._new_badges()                        # remember badges you already have
+        self._block_job = self.after(4000, self._block_tick)
+        self._minute_job = self.after(1500, self._minute_tick)
         atexit.register(self._finish_quietly)
         self.refresh()
 
@@ -294,6 +311,7 @@ class App(tk.Tk):
             self.refresh()
             if self.setting("mini_auto") and self.mini is None:
                 self.enter_mini()
+            self._focus_changed()
             self._tick()
         else:
             self.paused = not self.paused
@@ -306,6 +324,7 @@ class App(tk.Tk):
             self._apply_topmost()
             self.cur_pause = 0.0
             self._show_pause()
+            self._focus_changed()
 
     def _tick(self):
         if not self.running:
@@ -419,9 +438,13 @@ class App(tk.Tk):
             return
         self._apply_topmost()
         self._show_pause()
+        self._focus_changed()
         self.refresh()
         self._refresh_stats()
         self._post_summary = self._summary_text(snap) if snap else ""
+        new = self._new_badges()
+        if new:
+            self._post_summary += ("   ·   " if self._post_summary else "") + "★ new badge: " + ", ".join(b[2] for b in new)
         if status == "done" and reason in ("manual", "countdown_done"):
             self._start_post()
         if snap is not None and reason == "manual":
@@ -447,6 +470,13 @@ class App(tk.Tk):
             self.hotkey.stop()
         if self.mini is not None and self.mini.winfo_exists():
             self.mini.destroy()
+        self.sound.stop()
+        for job in (self._block_job, self._minute_job, self._notice_job):   # nothing may fire after closing
+            if job:
+                try:
+                    self.after_cancel(job)
+                except tk.TclError:
+                    pass
         self.destroy()
 
     # ------------------------------------------------------------ session note: before, during and after
@@ -530,6 +560,7 @@ class App(tk.Tk):
 
     def apply_settings(self):
         self._apply_topmost()
+        self._focus_changed()
         if not self.running:
             self.planned = self.setting("countdown_min") * 60
         self._apply_hotkey()
@@ -699,6 +730,7 @@ class App(tk.Tk):
         self._apply_topmost()
         self.cur_pause = 0.0
         self._show_pause()
+        self._focus_changed()
         self._tick()
 
     # ------------------------------------------------------------ pause line, stop summary
@@ -722,6 +754,166 @@ class App(tk.Tk):
         parts.append(f"{('#' + self.cur_tag) if self.cur_tag else 'untagged'} "
                      f"{dur(self.store.total_between(t, t, self.cur_tag))} today")
         return "   ·   ".join(parts)
+
+    # ------------------------------------------------------------ focus tools: sounds, blocking, calendar, schedule
+    def _focus_changed(self):
+        """Sounds play, and blocking runs, only while you are actually focusing (running and not paused)."""
+        focusing = self.running and not self.paused
+        if focusing and self.setting("sound") != "off":
+            self.sound.play(self.setting("sound"), self.setting("sound_vol"))
+        else:
+            self.sound.stop()
+        if focusing:
+            self._block_tick(reschedule=False)
+
+    def _block_tick(self, reschedule=True):
+        try:
+            if self.running and not self.paused and self.setting("block_on"):
+                hit = self.blocker.enforce(parse_app_list(self.setting("block_apps")))
+                if hit:
+                    self.notice("blocked while you focus: " + ", ".join(n[:-4] for n in hit))
+        except Exception:
+            pass
+        if reschedule:
+            self._block_job = self.after(4000, self._block_tick)
+
+    def notice(self, text, secs=6):
+        """A short message under the controls that fades after a few seconds."""
+        try:
+            self.notice_lbl.config(text=text)
+            self.notice_lbl.pack(after=self.ctl, pady=(8, 0))
+            if self._notice_job:
+                self.after_cancel(self._notice_job)
+            self._notice_job = self.after(secs * 1000, self._hide_notice)
+        except tk.TclError:
+            pass
+
+    def _hide_notice(self):
+        self._notice_job = None
+        self.notice_lbl.pack_forget()
+
+    def _bring_forward(self):
+        if self.mini is not None and self.mini.winfo_exists():
+            self.mini.flash()
+            return
+        self.deiconify()
+        self.lift()
+        self.attributes("-topmost", True)
+        self.after(1500, self._apply_topmost)
+        flash_taskbar(self)
+
+    def _minute_tick(self):
+        """Every 20 s: scheduled sessions and reminders, the calendar line, twice-daily calendar refresh."""
+        now = datetime.now()
+        try:
+            items = parse_schedule(self.setting("schedule"))
+            for it in due_items(items, self._sched_prev, now):
+                self._bring_forward()
+                if self.running:
+                    self.notice(f"scheduled {it['time']}: you are already focusing", 10)
+                    continue
+                if it["tag"] and it["tag"] in self.store.tags():
+                    self._choose_tag(it["tag"])
+                if it["minutes"]:
+                    self.mode, self.planned = "countdown", it["minutes"] * 60
+                    self.refresh()
+                    self.notice(f"scheduled: {('#' + it['tag'] + '  ') if it['tag'] else ''}{it['minutes']}m ready  ·  "
+                                "press start, Space or Insert", 60)
+                else:
+                    self.notice("reminder: time to focus  ·  press start when you are ready", 60)
+            self.refresh_calendar_line(now)
+            url, last = self.setting("ics_url"), self.store.get("calendar_refreshed")
+            if url and not self._cal_busy and (not last or (now - datetime.fromisoformat(last)).total_seconds() > 12 * 3600):
+                self.import_calendar(url)
+        except Exception:
+            pass
+        self._sched_prev = now
+        self._minute_job = self.after(20_000, self._minute_tick)
+
+    def refresh_calendar_line(self, now=None):
+        """'now: Lecture until 15:00' or 'next: Seminar at 14:00' (within 3 hours) under the tag."""
+        now = now or datetime.now()
+        try:
+            evs = self.store.calendar_between(now, now + timedelta(hours=3))
+        except Exception:
+            evs = []
+        cur = [e for e in evs if e[0] <= now < e[1]]
+        text = ""
+        if cur:
+            text = f"now: {cur[0][2]}  until {cur[0][1]:%H:%M}"
+        elif evs:
+            text = f"next: {evs[0][2]}  at {evs[0][0]:%H:%M}"
+        if len(text) > 54:
+            text = text[:52] + "…"
+        if text:
+            self.cal_lbl.config(text=text)
+            self.cal_lbl.pack(before=self.plan if self.plan.winfo_manager() else self.ctl, pady=(6, 0))
+        else:
+            self.cal_lbl.pack_forget()
+
+    def import_calendar(self, source, done=None):
+        """source: an .ics file or an https/webcal link. Fetching and parsing run in the background."""
+        self._cal_busy = True
+
+        def work():
+            try:
+                if os.path.exists(source):
+                    with open(source, encoding="utf-8", errors="replace") as fh:
+                        text = fh.read()
+                else:
+                    text = fetch_ics(source)
+                self._cal_result = ("ok", parse_ics(text), done)
+            except Exception as e:
+                self._cal_result = ("error", str(e) or e.__class__.__name__, done)
+        threading.Thread(target=work, daemon=True).start()
+        self.after(300, self._poll_calendar)
+
+    def _poll_calendar(self):
+        r = self._cal_result
+        if r is None:
+            self.after(300, self._poll_calendar)
+            return
+        self._cal_result, self._cal_busy = None, False
+        kind, payload, done = r
+        if kind == "ok":
+            self.store.replace_calendar(payload)
+            self.store.set("calendar_refreshed", now_iso())
+            msg = f"✓ {len(payload)} events imported"
+        else:
+            self.store.set("calendar_refreshed", now_iso())   # don't retry a broken link every 20 s
+            msg = "couldn't import: " + payload[:70]
+        self.refresh_calendar_line()
+        self._refresh_stats()
+        if done:
+            done(kind == "ok", msg)
+
+    def restart(self):
+        """Restart the app (used after changing the theme)."""
+        if self.running:
+            self.notice("stop the session first, then restart")
+            return
+        if FROZEN:
+            target = f"Start-Process -FilePath '{sys.executable}'"
+        else:
+            run = Path(__file__).resolve().parent.parent / "run.py"
+            target = f"Start-Process -FilePath '{sys.executable}' -ArgumentList '\"{run}\"'"
+        subprocess.Popen(["powershell", "-NoProfile", "-Command", f"Start-Sleep -Seconds 2; {target}"],
+                         creationflags=0x08000000)       # CREATE_NO_WINDOW
+        self._close()
+
+    def _new_badges(self):
+        """Badges earned since last time (the first call only records what you already have)."""
+        earned = earned_badges(badge_metrics(self.store.sessions(), self.store.goals().get(("", "week"))))
+        ids = {b[0] for b in earned}
+        raw = self.store.get("badges_seen")
+        if raw is None:
+            self.store.set("badges_seen", ",".join(sorted(ids)))
+            return []
+        seen = set(raw.split(",")) if raw else set()
+        new = [b for b in earned if b[0] not in seen]
+        if new:
+            self.store.set("badges_seen", ",".join(sorted(ids | seen)))
+        return new
 
 
 def main():

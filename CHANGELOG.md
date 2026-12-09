@@ -3,6 +3,10 @@
 Versions are `vX.Y`: **X** goes up for major changes (new data model, big redesigns) and Y restarts at 1;
 **Y** goes up for minor changes (features, improvements, fixes). Each version is a git tag.
 
+## v3 — focus tools
+
+- **v3.1** Focus sounds (brown / pink / rain / white noise, generated locally, play only while you focus); app blocking (minimises chosen apps while you focus; program names only, nothing recorded); calendar import (.ics file or link, shown on the timer and on the Today and week timelines); schedule (reminders and planned sessions that bring the timer forward with tag and countdown ready); themes (Dark, Midnight, Forest, Retro); badges (18 milestones, announced when you earn them, Badges section in stats).
+
 ## v2 — privacy and insight
 
 - **v2.28** New: weekly rhythm heatmap (weekday × hour), ideal session length (rating vs length, best band shaded), pauses per focused hour by week, first-start-time trend, weekly progress per tag vs goal, personal records. Merged: Hourly + Focus quality → When you focus best; Distributions + Ratings → Session patterns.

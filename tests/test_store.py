@@ -167,6 +167,15 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(self.s.focus_paused(date(2026, 12, 1)), (3600, 600))      # hand-added excluded
         self.assertEqual(self.s.focus_paused(date(2026, 12, 2)), (0, 0))
 
+    def test_calendar_store(self):
+        self.s.replace_calendar([(datetime(2026, 12, 7, 10), datetime(2026, 12, 7, 11), "Lecture"),
+                                 (datetime(2026, 12, 7, 14), datetime(2026, 12, 7, 15), "Class")])
+        self.assertEqual(self.s.calendar_count(), 2)
+        got = self.s.calendar_between(datetime(2026, 12, 7, 10, 30), datetime(2026, 12, 7, 12))
+        self.assertEqual([g[2] for g in got], ["Lecture"])
+        self.s.replace_calendar([])
+        self.assertEqual(self.s.calendar_count(), 0)
+
     def test_pause_rows(self):
         a = self.timed(datetime(2026, 12, 1, 9), 60, "X")
         self.s.update(a, paused_s=300, pause_count=2)

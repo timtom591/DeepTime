@@ -93,6 +93,7 @@ class Store:
                 due TEXT NOT NULL,                -- YYYY-MM-DD, inclusive
                 since TEXT NOT NULL);             -- YYYY-MM-DD, sessions counted from here
         """)
+        c.execute("CREATE TABLE IF NOT EXISTS calendar_events (start_ts TEXT NOT NULL, end_ts TEXT NOT NULL, summary TEXT)")
         if "color" not in {r[1] for r in c.execute("PRAGMA table_info(tags)")}:
             c.execute("ALTER TABLE tags ADD COLUMN color TEXT")
         if c.execute("PRAGMA user_version").fetchone()[0] < 6:
@@ -222,6 +223,22 @@ class Store:
             q += " AND label = ?"
             args.append(tag)
         return [(datetime.fromisoformat(a), b or 0, c, d) for a, b, c, d in self.c.execute(q + " ORDER BY start_ts", args)]
+
+    def replace_calendar(self, events):
+        """Replace the imported calendar with [(start dt, end dt, summary)]."""
+        with self.c:
+            self.c.execute("DELETE FROM calendar_events")
+            self.c.executemany("INSERT INTO calendar_events (start_ts, end_ts, summary) VALUES (?, ?, ?)",
+                               [(now_iso(a), now_iso(b), s) for a, b, s in events])
+
+    def calendar_between(self, start, end):
+        """[(start dt, end dt, summary)] of calendar events overlapping [start, end)."""
+        rows = self.c.execute("SELECT start_ts, end_ts, summary FROM calendar_events WHERE start_ts < ? AND end_ts > ? "
+                              "ORDER BY start_ts", (now_iso(end), now_iso(start))).fetchall()
+        return [(datetime.fromisoformat(a), datetime.fromisoformat(b), s or "event") for a, b, s in rows]
+
+    def calendar_count(self):
+        return self.c.execute("SELECT COUNT(*) FROM calendar_events").fetchone()[0]
 
     def session_at(self, when, manual=None):
         """Id of the counted session whose span contains the moment `when` (newest if several).
