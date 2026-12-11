@@ -57,6 +57,7 @@ class App(tk.Tk):
         self._notice_job, self._cal_result, self._cal_busy = None, None, False
         self._sched_prev = datetime.now()
         self._block_job = self._minute_job = None
+        self._backup_day = date.today()
 
         # mode switch + stats
         row = tk.Frame(self, bg=BG)
@@ -825,6 +826,9 @@ class App(tk.Tk):
                 else:
                     self.notice("reminder: time to focus  ·  press start when you are ready", 60)
             self.refresh_calendar_line(now)
+            if now.date() != self._backup_day:            # the app stayed open past midnight
+                self._backup_day = now.date()
+                self.store._daily_backup()
             url, last = self.setting("ics_url"), self.store.get("calendar_refreshed")
             if url and not self._cal_busy and (not last or (now - datetime.fromisoformat(last)).total_seconds() > 12 * 3600):
                 self.import_calendar(url)

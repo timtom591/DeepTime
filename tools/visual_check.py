@@ -1,5 +1,5 @@
-"""Visual check: render every stats view and report text that overlaps other text or runs off the window."""
-import sys, shutil, traceback, random
+﻿"""Visual check: render every stats view and report text that overlaps other text or runs off the window."""
+import sys, traceback, random
 sys.path.insert(0, r"C:\Users\gaksa\Deepwork")
 from pathlib import Path
 from datetime import datetime, timedelta, date
@@ -55,7 +55,6 @@ def text_boxes(c):
 def check(sw, ctx, found):
     c = sw.c
     c.update_idletasks()
-    width = c.winfo_width()
     right = (sw.X + sw.W) * sw.k - c.canvasx(0) + 4        # content margin, not just the window edge
     boxes = sorted(text_boxes(c), key=lambda b: b[0][0])
     for i, ((x0, y0, x1, y1), t, _) in enumerate(boxes):
