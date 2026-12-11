@@ -176,6 +176,32 @@ class StoreTests(unittest.TestCase):
         self.s.replace_calendar([])
         self.assertEqual(self.s.calendar_count(), 0)
 
+    def test_trash_restore_search(self):
+        a = self.timed(datetime(2026, 12, 1, 9), 60, "X")
+        self.s.update(a, note="problem set 4")
+        self.timed(datetime(2026, 12, 1, 11), 30, "Y")
+        self.assertEqual(self.s.total(), 90 * 60)
+        self.s.trash_session(a)
+        self.assertEqual(self.s.total(), 30 * 60)                       # trashed sessions stop counting
+        self.assertEqual([r[0] for r in self.s.trashed()], [a])
+        self.assertEqual(self.s.search_sessions("problem"), [])
+        self.s.restore_session(a)
+        self.assertEqual(self.s.total(), 90 * 60)
+        self.assertEqual([r[0] for r in self.s.search_sessions("PROBLEM")], [a])   # case-insensitive
+        self.assertEqual(len(self.s.search_sessions("y")), 1)               # tags too
+        self.s.trash_session(a)
+        self.s.empty_trash()
+        self.assertEqual(self.s.trashed(), [])
+        self.assertEqual(self.s.total(), 30 * 60)
+
+    def test_avg_per_tag(self):
+        for i in range(5):
+            self.timed(datetime(2026, 12, 1 + i, 9), 90, "LONG")
+        for i in range(6):
+            self.timed(datetime(2026, 12, 1 + i, 14), 30, "SHORT")
+        self.assertAlmostEqual(self.s.avg_duration(weighting="equal", tag="LONG", min_count=5), 90 * 60)
+        self.assertIsNone(self.s.avg_duration(tag="LONG", min_count=6))       # not enough of its own yet
+
     def test_pause_rows(self):
         a = self.timed(datetime(2026, 12, 1, 9), 60, "X")
         self.s.update(a, paused_s=300, pause_count=2)

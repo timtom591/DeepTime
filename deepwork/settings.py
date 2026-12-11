@@ -40,6 +40,7 @@ class SettingsDialog(_Dialog):
         row("Average of your last", "avg_last_n", [(6, "6 sessions"), (10, "10"), (20, "20")])
         row("Weighting", "avg_weighting", [("decreasing", "decreasing (newest counts most)"), ("equal", "equal")])
         row("Ignore sessions shorter than", "avg_min_min", [(0, "keep all"), (5, "5m"), (10, "10m"), (15, "15m")])
+        row("Use each tag's own average", "avg_per_tag", [(True, "yes, once it has 5 sessions"), (False, "no")])
         section("Pause / play key  ·  works in any app")
         row("Key", "hotkey", [("insert", "Insert"), ("pause", "Pause"), ("scroll", "Scroll Lock"), ("f8", "F8"), ("off", "off")])
         self.hk_status = tk.Label(self._col, text="", bg=BG, fg=DIM, font=self.f_small, anchor="w")

@@ -5,6 +5,7 @@ Versions are `vX.Y`: **X** goes up for major changes (new data model, big redesi
 
 ## v3 — focus tools
 
+- **v3.6** Plan labels say what a tick means (EC2C1 ✓ today, ✓ today's share, plus time left this week); deleted sessions go to a trash for 30 days (restore or delete forever); search notes and tags in Recent sessions; the progress bar uses the tag's own average once it has 5 sessions (setting).
 - **v3.5** Removed the iCloud Drive backup (backups stay in the data folder only). Local daily backup still runs if the app stays open past midnight.
 - **v3.4** Daily off-PC backup: each daily backup is also copied to iCloud Drive / Deep Work backups (last 14 kept; real data only; Settings -> Data). Snapshot test: everything the timer and 7 stats views show for a fixed dataset at a frozen time, so the coming restructure can prove nothing changed (tools/snapshot.py).
 - **v3.3** While paused the timer re-pins itself above every window (including other always-on-top windows) and un-minimises itself every 2 s, without taking focus.

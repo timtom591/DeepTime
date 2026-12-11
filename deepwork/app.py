@@ -53,6 +53,7 @@ class App(tk.Tk):
         self.hotkey, self.hotkey_key = None, None
         self.tag_colour = None
         self._undo, self._undo_job = None, None
+        self.avg_for = None
         self.sound, self.blocker = SoundPlayer(), AppBlocker()
         self._notice_job, self._cal_result, self._cal_busy = None, None, False
         self._sched_prev = datetime.now()
@@ -302,8 +303,12 @@ class App(tk.Tk):
             self.pauses = 0
             self.overtime = False                       # countdown passed zero
             self.ev = [(now_iso(now), "start", 0.0, None)]
-            self.avg = (self.store.avg_duration(self.setting("avg_last_n"), self.setting("avg_weighting"),
-                                                self.setting("avg_min_min") * 60)
+            per = self.cur_tag if self.setting("avg_per_tag") and self.cur_tag else None
+            tag_avg = (self.store.avg_duration(self.setting("avg_last_n"), self.setting("avg_weighting"),
+                                               self.setting("avg_min_min") * 60, tag=per, min_count=5) if per else None)
+            self.avg_for = per if tag_avg else None   # the bar says whose average it is
+            self.avg = (tag_avg or self.store.avg_duration(self.setting("avg_last_n"), self.setting("avg_weighting"),
+                                                           self.setting("avg_min_min") * 60)
                         or DEFAULT_AVG_S)
             self.bar.pack(after=self.clock, pady=(2, 0))
             self._draw_bar()
@@ -406,7 +411,8 @@ class App(tk.Tk):
         c.create_line(xa, y, xb, y, width=h, capstyle="round", fill="#1E1E1E")
         if f > 0:
             c.create_line(xa, y, xa + (xb - xa) * min(f, 1.0) + 0.01, y, width=h, capstyle="round", fill=bar_color(f))
-        c.create_text(w / 2, h + 11 * k, text=f"{f * 100:.0f}% of your recent average  ·  {dur(self.avg)}",
+        c.create_text(w / 2, h + 11 * k, text=f"{f * 100:.0f}% of your " + (f"#{self.avg_for} " if self.avg_for else "recent ")
+                      + f"average  ·  {dur(self.avg)}",
                       fill=DIM, font=self.f_small)
 
     def _finish(self, reason):
@@ -623,7 +629,7 @@ class App(tk.Tk):
         for it in items[:4]:
             name = "total" if it["tag"] is None else it["tag"][:14]
             left = it["left"]
-            text = f"✓ {name}" if left <= 0 else f"{name} {dur(left)}"
+            text = f"{name} ✓ today" if left <= 0 else f"{name} {dur(left)}"
             colour = DIM if left <= 0 else (colours.get(it["tag"]) or FG)
             cmd = lambda t=it["tag"], left=left: self._plan_pick(t, left)
             link(self.today_row, text, cmd, self.f_small, colour).pack(side="left", padx=5)

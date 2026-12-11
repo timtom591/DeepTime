@@ -9,7 +9,7 @@ from datetime import datetime, date, timedelta
 from .config import APP_VERSION, BG, FG, DIM, GRID, ACCENT, ACCENT2, RED, AMBER, GREEN, HEAT, HEAT_MIN, EXPORT_DIR, UNTAGGED
 from .util import dur, split, bar_color, week_start, mix, week_pace, deadline_status, stars, decreasing_weighted_avg
 from .widgets import TagMenu, link
-from .editor import SessionDialog, GoalsDialog
+from .editor import SessionDialog, GoalsDialog, TrashDialog, SearchDialog
 from .plan import todays_plan
 from .focus import BADGES, badge_metrics
 
@@ -151,6 +151,7 @@ class Stats(tk.Toplevel):
         self.c.bind("<Configure>", self._on_resize)
         self.period, self.year, self.tag_filter = 91, date.today().year, None
         self.n_recent, self.pop, self.status_msg = 5, None, ""
+        self.search = ""
         self._live_job = self.after(60_000, self._live_tick)   # live refresh while a session runs
         self.mode = app.store.get("chart_mode") or "bars"          # bars | lines
         self.review_kind, self.review_offset = "week", 0            # 0 = current period, -1 = previous ...
@@ -930,9 +931,11 @@ class Stats(tk.Toplevel):
             self.text(X, py, self.fit(name, 185), FG if it["tag"] is None else self.col(it["tag"]), self.f_ui)
             self.pill(X + 200, py, pw, f)
             self.text(X + 220 + pw, py, f"{dur(it['done'])} / {dur(it['need'])}", DIM, self.f_ui)
-            self.text(X + W, py, "✓ done" if it["left"] <= 0 else f"{dur(it['left'])} left",
+            self.text(X + W, py, "✓ today's share" if it["left"] <= 0 else f"{dur(it['left'])} left",
                       GREEN if it["left"] <= 0 else DIM, self.f_ui, anchor="e")
-            self.text(X + 200, py + 17, self.fit(it["why"], W - 200, self.f_small), DIM)
+            show_week = it.get("week_left") is not None and (it["tag"] is None or it["done"] > 0)   # else 'why' says it
+            why = it["why"] + (f"  ·  {dur(it['week_left'])} left this week" if show_week else "")
+            self.text(X + 200, py + 17, self.fit(why, W - 200, self.f_small), DIM)
             py += 46
         if plan[0]["tag"] is None and plan[0].get("note"):
             self.text(X, py, plan[0]["note"], AMBER, width=W)
@@ -1115,14 +1118,28 @@ class Stats(tk.Toplevel):
 
     def _recent(self, y):
         X, W, today = self.X, self.W, self.today
-        self.section(y, "Recent sessions", "Click the time to edit or delete a session, or the tag to change it")
-        nxt = {5: 25, 25: 100, 100: 5}.get(self.n_recent, 5)
-        more = self.text(X + W, y, "show fewer" if nxt == 5 else "show more", DIM, self.f_ui, anchor="e")
-        self.clickable(more, self._toggle_recent)
+        store = self.app.store
+        if self.search:
+            self.section(y, "Recent sessions", f"Notes and tags matching “{self.fit(self.search, 200)}”")
+            rec = store.search_sessions(self.search, 100, self.tag_filter)
+        else:
+            self.section(y, "Recent sessions", "Click the time to edit or delete a session, or the tag to change it")
+            rec = store.recent(self.n_recent, self.tag_filter)
+            nxt = {5: 25, 25: 100, 100: 5}.get(self.n_recent, 5)
+            more = self.text(X + W, y, "show fewer" if nxt == 5 else "show more", DIM, self.f_ui, anchor="e")
+            self.clickable(more, self._toggle_recent)
+        n_trash = len(store.trashed())
+        links = [("clear search" if self.search else "search", self._search)]
+        if n_trash:
+            links.append((f"trash ({n_trash})", lambda: TrashDialog(self, self.app, self._changed)))
+        lx = X + W
+        for label, fn in reversed(links):
+            it = self.text(lx, y + 20, label, ACCENT2, anchor="e")
+            self.clickable(it, fn)
+            lx -= self.small_font.measure(label) / self.k + 18
         ry = y + 46
-        rec = self.app.store.recent(self.n_recent, self.tag_filter)
         if not rec:
-            self.text(X, ry, "No sessions yet.", DIM, self.f_ui)
+            self.text(X, ry, "No sessions match." if self.search else "No sessions yet.", DIM, self.f_ui)
             ry += 26
         for sid, st, en, secs, label, rating, pauses, note, manual in rec:
             st, en = datetime.fromisoformat(st), datetime.fromisoformat(en)
@@ -1990,6 +2007,18 @@ class Stats(tk.Toplevel):
     def _set_tag(self, name):
         self.tag_filter = name
         self.apply_filter()
+
+    def _search(self):
+        if self.search:
+            self._set_search("")
+        else:
+            SearchDialog(self, self.app, self._set_search)
+
+    def _set_search(self, text):
+        self.search = text
+        top = self.c.yview()[0]
+        self.draw()
+        self.c.yview_moveto(top)
 
     def _toggle_recent(self):
         self.n_recent = {5: 25, 25: 100, 100: 5}.get(self.n_recent, 5)

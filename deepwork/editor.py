@@ -4,7 +4,7 @@ from datetime import datetime, date, timedelta
 
 from .config import BG, FG, DIM, ACCENT2, RED
 from .util import dur, parse_duration
-from .widgets import link, entry, TagMenu, StarRating
+from .widgets import link, entry, TagMenu, StarRating, HintEntry
 
 
 class _Dialog(tk.Toplevel):
@@ -148,7 +148,7 @@ class SessionDialog(_Dialog):
             self.confirm = True
             self.btns["delete"].config(text="click again to delete")
             return
-        self.store.delete_session(self.sid)
+        self.store.trash_session(self.sid)          # restorable for 30 days (stats -> Recent sessions -> trash)
         self._done()
 
     def _done(self):
@@ -239,3 +239,70 @@ class GoalsDialog(_Dialog):
         self.destroy()
         if cb:
             cb()
+
+
+class TrashDialog(_Dialog):
+    """Deleted sessions, kept for 30 days: restore them or delete them for good."""
+
+    def __init__(self, master, app, on_change):
+        super().__init__(master, app, "Trash")
+        self.on_change = on_change
+        self.caption("Deleted sessions stay here for 30 days, then go for good.")
+        self.rows = tk.Frame(self, bg=BG)
+        self.rows.pack(fill="x", pady=(6, 0))
+        self.footer([("empty trash", self._empty, RED, "left"), ("done", self.destroy, ACCENT2, "right")])
+        self.render()
+
+    def render(self):
+        for w in self.rows.winfo_children():
+            w.destroy()
+        items = self.app.store.trashed()
+        if not items:
+            tk.Label(self.rows, text="the trash is empty", bg=BG, fg=DIM, font=self.f_small, anchor="w").pack(fill="x")
+        for sid, st, secs, label, note, _deleted in items[:40]:
+            r = tk.Frame(self.rows, bg=BG)
+            r.pack(fill="x", pady=2)
+            when = datetime.fromisoformat(st)
+            text = f"{when:%a %d %b %H:%M}   {dur(secs)}   " + (f"#{label}" if label else "untagged")
+            tk.Label(r, text=text, bg=BG, fg=FG, font=self.f_ui, width=34, anchor="w").pack(side="left")
+            link(r, "restore", lambda i=sid: self._restore(i), self.f_small, ACCENT2).pack(side="left", padx=(0, 12))
+            link(r, "delete forever", lambda i=sid: self._forever(i), self.f_small).pack(side="left")
+            if note:
+                tk.Label(self.rows, text="“" + note[:60] + "”", bg=BG, fg=DIM, font=self.f_small,
+                         anchor="w").pack(fill="x", padx=(16, 0))
+
+    def _changed(self):
+        self.render()
+        self.on_change()
+
+    def _restore(self, sid):
+        self.app.store.restore_session(sid)
+        self._changed()
+
+    def _forever(self, sid):
+        self.app.store.delete_session(sid)
+        self._changed()
+
+    def _empty(self):
+        self.app.store.empty_trash()
+        self._changed()
+
+
+class SearchDialog(_Dialog):
+    """Find sessions by a word in their note or tag."""
+
+    def __init__(self, master, app, on_search):
+        super().__init__(master, app, "Search sessions")
+        self.on_search = on_search
+        self.caption("Searches your notes and tags, e.g. problem set, w7, MA221")
+        self.entry = HintEntry(self, self.f_ui, "search", width=30)
+        self.entry.pack(fill="x", ipady=3, pady=(6, 0))
+        self.entry.bind("<Return>", lambda e: self._go())
+        self.footer([("search", self._go, ACCENT2, "left"), ("cancel", self.destroy, DIM, "right")])
+        self.after(50, self.entry.focus_set)
+
+    def _go(self):
+        text = self.entry.value().strip()
+        if text:
+            self.on_search(text)
+            self.destroy()
