@@ -2,7 +2,7 @@
 import sys
 from pathlib import Path
 
-APP_VERSION = "3.4"     # vX.Y: X = major, Y = minor (see CHANGELOG.md)
+APP_VERSION = "3.5"     # vX.Y: X = major, Y = minor (see CHANGELOG.md)
 GAP_THRESHOLD_S = 10         # a tick gap longer than this means the PC slept; not counted as focus
 MIN_SESSION_S = 60           # shorter sessions are kept but marked 'short' and left out of stats
 DEFAULT_AVG_S = 25 * 60      # progress-bar baseline until you have finished sessions
@@ -41,7 +41,6 @@ THEMES = {
 }
 THEME_CHOICES = [("dark", "Dark"), ("midnight", "Midnight"), ("forest", "Forest"), ("retro", "Retro")]
 THEME_FILE = DATA_DIR / "theme.txt"
-OFFSITE_DIR = Path.home() / "iCloudDrive" / "Deep Work backups"   # daily copy off this PC (Settings -> Data)
 
 
 def _saved_theme():
@@ -88,5 +87,4 @@ SETTINGS = {
     "ics_url": "",                # calendar link (.ics / webcal), refreshed twice a day
     "schedule": "[]",             # scheduled sessions and reminders (JSON, see focus.parse_schedule)
     "theme": "dark",              # dark | midnight | forest | retro (applies after a restart)
-    "offsite_backup": True,       # also copy each daily backup to iCloud Drive (your real data only)
 }

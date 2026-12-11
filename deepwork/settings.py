@@ -6,7 +6,7 @@ from datetime import datetime
 from tkinter import filedialog
 
 from .config import (BG, FG, DIM, GRID, GREEN, RED, ACCENT2, DATA_DIR, APP_VERSION, THEME_CHOICES, THEME_FILE,
-                     THEME, OFFSITE_DIR)
+                     THEME)
 from .focus import SOUNDS, parse_app_list, visible_apps, parse_schedule, next_due
 from .editor import _Dialog
 from .widgets import Choice, link, HintEntry
@@ -56,19 +56,6 @@ class SettingsDialog(_Dialog):
         f.pack(fill="x", pady=2)
         link(f, "open data folder", lambda: os.startfile(DATA_DIR), self.f_ui, ACCENT2).pack(side="left", padx=(0, 18))
         link(f, "open backups", lambda: os.startfile(DATA_DIR / "backups"), self.f_ui, ACCENT2).pack(side="left")
-        if OFFSITE_DIR.parent.exists():
-            row("Daily copy to iCloud Drive", "offsite_backup", [(True, "on"), (False, "off")])
-            f = tk.Frame(self._col, bg=BG)
-            f.pack(fill="x", pady=(0, 2))
-            self.offsite_status = tk.Label(f, text="", bg=BG, fg=DIM, font=self.f_small)
-            self.offsite_status.pack(side="left")
-            link(f, "open", lambda: os.startfile(OFFSITE_DIR) if OFFSITE_DIR.exists() else None,
-                 self.f_small, ACCENT2).pack(side="left", padx=10)
-        else:
-            self.offsite_status = tk.Label(self._col, text="iCloud Drive not found, so backups stay on this PC",
-                                           bg=BG, fg=DIM, font=self.f_small, anchor="w")
-            self.offsite_status.pack(fill="x")
-        self._show_offsite()
 
         # ---------------------------------------------------------------- right column: focus tools
         self._col = right
@@ -117,16 +104,6 @@ class SettingsDialog(_Dialog):
         self.footer([("done", self.destroy, ACCENT2, "left")])
         self.bind("<Return>", lambda e: self.destroy())
         self.after(500, self._hotkey_status)
-
-    def _show_offsite(self):
-        if not OFFSITE_DIR.parent.exists():
-            return
-        if not self.app.setting("offsite_backup"):
-            self.offsite_status.config(text="off: backups stay on this PC", fg=DIM)
-            return
-        latest = self.app.store.offsite_latest()
-        self.offsite_status.config(text=f"latest copy: {latest.stem[9:]}" if latest else "no copy yet",
-                                   fg=GREEN if latest else DIM)
 
     def _refresh_tools(self):
         n = len(parse_app_list(self.app.setting("block_apps")))
@@ -185,10 +162,6 @@ class SettingsDialog(_Dialog):
         self.app.set_setting(key, value)
         if key == "theme":
             self._refresh_tools()
-        if key == "offsite_backup":
-            if value:
-                self.app.store._daily_backup()
-            self._show_offsite()
         self.app.apply_settings()
         if key == "hotkey":
             self.hk_status.config(text="starting…", fg=DIM)
