@@ -42,7 +42,10 @@ def freeze():
     """Make every Deep Work module believe it is NOW."""
     import importlib
     for name in ("util", "store", "plan", "focus", "widgets", "editor", "settings", "mini", "stats", "app"):
-        m = importlib.import_module("deepwork." + name)
+        importlib.import_module("deepwork." + name)
+    for name, m in list(sys.modules.items()):       # every module of the app, including the stats package
+        if not name.startswith("deepwork") or m is None:
+            continue
         if getattr(m, "date", None) is date:
             m.date = FrozenDate
         if getattr(m, "datetime", None) is datetime:

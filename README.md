@@ -39,3 +39,29 @@ Windows logs off, restarts or shuts down.
 ## Versions
 
 `vX.Y`: X for major changes, Y for minor ones. Every version is a git tag; see CHANGELOG.md.
+
+
+## Where things live
+
+| File | What it does |
+|---|---|
+| `deepwork/app.py` | Main timer window and everything it runs (sounds, blocking, schedule, calendar line, undo stop) |
+| `deepwork/stats/base.py` | Stats window: setup, drawing helpers, scrolling, filters, jump bar |
+| `deepwork/stats/today.py` | All time, Overview, Today, Plan, Goals, Deadlines |
+| `deepwork/stats/review.py` | Review, Personal records, Recent sessions, search |
+| `deepwork/stats/calendar.py` | Calendar year / month / week |
+| `deepwork/stats/analysis.py` | Focus time, When you focus best, Session patterns, Tags, By tag, Badges |
+| `deepwork/stats/charts.py` | Bars, lines and goal lines shared by the sections |
+| `deepwork/stats/common.py` | The list of sections, layout helpers, the sections dialog |
+| `deepwork/store.py` | All database access (the UI never touches SQL) |
+| `deepwork/plan.py` | Today's plan |
+| `deepwork/focus.py` | Focus sounds, app blocker, calendar parser, schedule, badges |
+| `deepwork/settings.py`, `editor.py` | Settings, session, goals, trash and search dialogs |
+| `deepwork/widgets.py`, `util.py`, `config.py`, `winapi.py`, `mini.py` | Shared widgets, helpers, constants and themes, Windows-only code, mini mode |
+
+## Safety checks before every release
+
+1. `python -m pyflakes deepwork tests tools`
+2. `python -m unittest discover -s tests -t .` (includes the snapshot test: every number and label on the timer and 7 stats views)
+3. `python tools/visual_check.py few` and `... many` (no overlapping or cut-off text)
+4. If a change is meant to alter the screens: `python tools/snapshot.py record`
