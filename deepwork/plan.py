@@ -66,9 +66,13 @@ def todays_plan(store, today=None, live=None):
             if needed > target * 1.05 and needed >= 60 else None)
     items = []
     if target >= 60:
-        items.append(dict(tag=None, need=target, done=done_total, left=left_total, why=basis, note=note))
+        wg = goals.get(("", "week"))
+        items.append(dict(tag=None, need=target, done=done_total, left=left_total, why=basis, note=note,
+                          week_left=max(0.0, wg - store.total_between(ws, yday) - done_total) if wg else None))
     for t in sorted(share, key=lambda t: -share[t]):
         if share[t] >= 60:
             pct = round(100 * share[t] / target) if target else 0
-            items.append(dict(tag=t, need=share[t], done=done[t], left=left[t], why=f"{pct}% of today  ·  {why[t]}"))
+            wg = goals.get((t, "week"))
+            items.append(dict(tag=t, need=share[t], done=done[t], left=left[t], why=f"{pct}% of today  ·  {why[t]}",
+                              week_left=max(0.0, wg - store.total_between(ws, yday, t) - done[t]) if wg else None))
     return items

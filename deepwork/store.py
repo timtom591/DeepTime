@@ -9,7 +9,7 @@ from .config import (APP_VERSION, DB_PATH, BACKUPS_KEPT, MIN_SESSION_S, TAG_COLO
                      AVG_LAST_N)
 from .util import now_iso, decreasing_weighted_avg
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 DONE = "status IN ('done','recovered')"   # sessions that count towards stats
 
 SESSION_COLS = {
@@ -94,6 +94,15 @@ class Store:
                 since TEXT NOT NULL);             -- YYYY-MM-DD, sessions counted from here
         """)
         c.execute("CREATE TABLE IF NOT EXISTS calendar_events (start_ts TEXT NOT NULL, end_ts TEXT NOT NULL, summary TEXT)")
+        cols = {r[1] for r in c.execute("PRAGMA table_info(sessions)")}
+        if "deleted_ts" not in cols:                 # v7: trash (deleted sessions kept 30 days)
+            c.execute("ALTER TABLE sessions ADD COLUMN deleted_ts TEXT")
+            c.execute("ALTER TABLE sessions ADD COLUMN deleted_status TEXT")
+        old = [r[0] for r in c.execute("SELECT id FROM sessions WHERE status = 'deleted' AND deleted_ts < ?",
+                                       (now_iso(datetime.now() - timedelta(days=30)),))]
+        for sid in old:
+            for table, col in (("samples", "session_id"), ("events", "session_id"), ("sessions", "id")):
+                c.execute(f"DELETE FROM {table} WHERE {col} = ?", (sid,))
         if "color" not in {r[1] for r in c.execute("PRAGMA table_info(tags)")}:
             c.execute("ALTER TABLE tags ADD COLUMN color TEXT")
         if c.execute("PRAGMA user_version").fetchone()[0] < 6:
@@ -251,6 +260,34 @@ class Store:
         r = self.c.execute(q + " ORDER BY start_ts DESC LIMIT 1", args).fetchone()
         return r[0] if r else None
 
+    def trash_session(self, sid):
+        """Move a session to the trash: it stops counting everywhere but can be restored for 30 days."""
+        with self.c:
+            self.c.execute("UPDATE sessions SET deleted_status = status, status = 'deleted', deleted_ts = ? "
+                           "WHERE id = ? AND status != 'deleted'", (now_iso(), sid))
+
+    def restore_session(self, sid):
+        with self.c:
+            self.c.execute("UPDATE sessions SET status = COALESCE(deleted_status, 'done'), deleted_status = NULL, "
+                           "deleted_ts = NULL WHERE id = ? AND status = 'deleted'", (sid,))
+
+    def trashed(self):
+        """[(id, start_ts, duration_s, label, note, deleted_ts)] newest deletion first."""
+        return self.c.execute("SELECT id, start_ts, duration_s, label, note, deleted_ts FROM sessions "
+                              "WHERE status = 'deleted' ORDER BY deleted_ts DESC").fetchall()
+
+    def empty_trash(self):
+        for row in self.trashed():
+            self.delete_session(row[0])
+
+    def search_sessions(self, text, n=100, tag=None):
+        """Sessions whose note or tag contains text (case-insensitive), newest first, in recent() form."""
+        like = f"%{text.strip()}%"
+        q = ("SELECT id, start_ts, end_ts, duration_s, label, focus_rating, COALESCE(pause_count, 0), "
+             f"note, COALESCE(manual, 0) FROM sessions WHERE {DONE} AND (note LIKE ? OR label LIKE ?)"
+             + (" AND label = ?" if tag else "") + " ORDER BY start_ts DESC LIMIT ?")
+        return self.c.execute(q, (like, like, tag, n) if tag else (like, like, n)).fetchall()
+
     def delete_session(self, sid):
         with self.c:
             self.c.execute("DELETE FROM samples WHERE session_id = ?", (sid,))
@@ -279,12 +316,14 @@ class Store:
             args.append(tag)
         return self.c.execute(q, args).fetchone()[0]
 
-    def avg_duration(self, last_n=AVG_LAST_N, weighting="decreasing", min_s=0):
+    def avg_duration(self, last_n=AVG_LAST_N, weighting="decreasing", min_s=0, tag=None, min_count=1):
         """Expected session length for the progress bar: your last last_n sessions, either weighted
         equally or with weights decreasing by position (newest counts most; see decreasing_weighted_avg)."""
         rows = [r[0] for r in self.c.execute(
-            f"SELECT duration_s FROM sessions WHERE {DONE} AND duration_s >= ? ORDER BY start_ts DESC LIMIT ?",
-            (min_s, last_n))]
+            f"SELECT duration_s FROM sessions WHERE {DONE} AND duration_s >= ?" + (" AND label = ?" if tag else "")
+            + " ORDER BY start_ts DESC LIMIT ?", (min_s, tag, last_n) if tag else (min_s, last_n))]
+        if len(rows) < min_count:                    # e.g. a tag with too few sessions of its own
+            return None
         if weighting == "equal":
             return sum(rows) / len(rows) if rows else None
         return decreasing_weighted_avg(rows)
