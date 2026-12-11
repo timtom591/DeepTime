@@ -1,11 +1,13 @@
 """All database access. The UI never touches SQL directly."""
 import csv
 import socket
+import os
+import shutil
 import sqlite3
 from datetime import datetime, date, timedelta
 from pathlib import Path
 
-from .config import (APP_VERSION, DB_PATH, BACKUPS_KEPT, MIN_SESSION_S, TAG_COLORS,
+from .config import (APP_VERSION, DB_PATH, BACKUPS_KEPT, OFFSITE_DIR, MIN_SESSION_S, TAG_COLORS,
                      AVG_LAST_N)
 from .util import now_iso, decreasing_weighted_avg
 
@@ -121,8 +123,35 @@ class Store:
                     b.close()
             for old in sorted(bdir.glob("deepwork-*.db"))[:-BACKUPS_KEPT]:
                 old.unlink()
+            self._offsite_copy(dest)
         except Exception:
             pass
+
+    def _offsite_copy(self, backup):
+        """Copy today's backup to iCloud Drive, keeping the last BACKUPS_KEPT. Only for your real
+        database (never a test copy), only if iCloud Drive exists and the setting is on."""
+        try:
+            if (Path(self.path).resolve() != Path(DB_PATH).resolve() or self.get("opt_offsite_backup") == "0"
+                    or not OFFSITE_DIR.parent.exists() or not backup.exists()):
+                return
+            OFFSITE_DIR.mkdir(exist_ok=True)
+            dest = OFFSITE_DIR / backup.name
+            if not dest.exists():
+                tmp = dest.with_suffix(".tmp")
+                shutil.copy2(backup, tmp)
+                os.replace(tmp, dest)               # appears complete or not at all
+            for old in sorted(OFFSITE_DIR.glob("deepwork-*.db"))[:-BACKUPS_KEPT]:
+                old.unlink()
+        except Exception:
+            pass
+
+    def offsite_latest(self):
+        """Newest copy in iCloud Drive (a Path) or None."""
+        try:
+            files = sorted(OFFSITE_DIR.glob("deepwork-*.db")) if OFFSITE_DIR.exists() else []
+        except OSError:
+            files = []
+        return files[-1] if files else None
 
     def close(self):
         self.c.close()
