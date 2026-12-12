@@ -1,0 +1,72 @@
+"""Tests for the pure stats core (deepwork/insights.py): no window, plain data in and out."""
+import unittest
+from datetime import date, datetime, timedelta
+
+from deepwork.insights import (week_progress, streaks, best_window, weekly_rhythm, rating_by_length, pauses_by_week,
+                               first_starts, personal_records, length_bucket, LENGTH_NAMES)
+
+WED = date(2026, 12, 9)                                   # a Wednesday
+
+
+def sess(start, minutes, tag="X", rating=None, sid=1, pauses=0):
+    return (start, minutes * 60, tag, rating, sid, pauses, None)
+
+
+class InsightsTests(unittest.TestCase):
+    def test_week_progress(self):
+        by_day = {date(2026, 12, 7): 3 * 3600, date(2026, 12, 8): 2 * 3600, date(2026, 12, 6): 9 * 3600}  # Sun = last week
+        wp = week_progress(by_day, WED, goal=20 * 3600)
+        self.assertEqual(wp["total"], 5 * 3600)
+        self.assertEqual(wp["days_in"], 3)
+        self.assertAlmostEqual(wp["pace"], 5 * 3600 / 3 * 7)
+        self.assertAlmostEqual(wp["need_per_day"], 15 * 3600 / 5)        # Wed-Sun
+        self.assertIsNone(week_progress(by_day, WED)["frac"])
+
+    def test_streaks(self):
+        by_day = {WED - timedelta(days=i): 3600 for i in range(1, 4)}   # Sun, Mon, Tue
+        by_day[WED - timedelta(days=6)] = 3600                           # an older single day
+        cur, best, end = streaks(by_day, WED, 3600)
+        self.assertEqual((cur, best, end), (3, 3, WED - timedelta(days=1)))   # today not done yet: streak still alive
+        by_day[WED] = 4000
+        self.assertEqual(streaks(by_day, WED, 3600)[:2], (4, 4))
+
+    def test_best_window_and_rhythm(self):
+        iv = [(datetime(2026, 12, 7, 10), datetime(2026, 12, 7, 12), "X"),
+              (datetime(2026, 12, 8, 15), datetime(2026, 12, 8, 15, 30), "X")]
+        hours, bh, share = best_window(iv, datetime(2026, 12, 1))
+        self.assertEqual(bh, 10)
+        self.assertAlmostEqual(share, 2 / 2.5)
+        sums, avg = weekly_rhythm(iv, datetime(2026, 12, 1), date(2026, 12, 1), 14)   # two Mondays in the period
+        self.assertEqual(sums[(0, 10)], 3600)
+        self.assertEqual(avg[(0, 10)], 1800)
+
+    def test_rating_by_length(self):
+        rated = [sess(datetime(2026, 12, 1, 9), 50, rating=5), sess(datetime(2026, 12, 2, 9), 55, rating=4),
+                 sess(datetime(2026, 12, 3, 9), 100, rating=2), sess(datetime(2026, 12, 4, 9), 110, rating=3)]
+        groups, best = rating_by_length(rated)
+        self.assertEqual(LENGTH_NAMES[best], "45–60m")
+        self.assertEqual(length_bucket(10), 0)
+
+    def test_pauses_and_first_starts(self):
+        rows = [(datetime(2026, 12, 8, 9), 3600, 300, 2), (datetime(2026, 12, 1, 9), 1800, 0, 0)]
+        weeks, agg = pauses_by_week(rows, date(2026, 11, 30), WED)
+        self.assertEqual(weeks, [date(2026, 11, 30), date(2026, 12, 7)])
+        self.assertEqual(agg[date(2026, 12, 7)], [3600, 300, 2])
+        ss = [sess(datetime(2026, 12, 8, 14), 30), sess(datetime(2026, 12, 8, 9, 30), 30), sess(datetime(2026, 11, 1, 7), 30)]
+        self.assertEqual(first_starts(ss, datetime(2026, 12, 1)), {date(2026, 12, 8): 9.5})
+
+    def test_personal_records(self):
+        ss = [sess(datetime(2026, 12, 1, 9), 120, pauses=2), sess(datetime(2026, 12, 1, 14), 60),
+              sess(datetime(2026, 12, 8, 6, 45), 30)]
+        by_day = {date(2026, 12, 1): 180 * 60, date(2026, 12, 8): 30 * 60}
+        r = personal_records(ss, by_day)
+        self.assertEqual(r["longest"][1], 120 * 60)
+        self.assertEqual(r["longest_clean"][1], 60 * 60)                    # the 2h one had pauses
+        self.assertEqual(r["best_day"], (date(2026, 12, 1), 180 * 60))
+        self.assertEqual(r["most_sessions"], (date(2026, 12, 1), 2))
+        self.assertEqual(r["earliest"][0].hour, 6)
+        self.assertEqual(r["best_month"][0], date(2026, 12, 1))
+
+
+if __name__ == "__main__":
+    unittest.main()

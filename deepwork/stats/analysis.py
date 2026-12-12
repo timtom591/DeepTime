@@ -1,11 +1,11 @@
-﻿"""Focus time, When you focus best, Session patterns, Tags, Weekly by tag, Badges."""
+"""Focus time, When you focus best, Session patterns, Tags, Weekly by tag, Badges."""
 import statistics
 from collections import defaultdict
 from datetime import timedelta
 from ..config import ACCENT, ACCENT2, AMBER, BG, DIM, FG, GREEN, GRID, HEAT
 from ..focus import BADGES, badge_metrics
+from ..insights import first_starts, pauses_by_week, rating_by_length, weekly_rhythm, LENGTH_EDGES, LENGTH_NAMES, length_bucket
 from ..util import dur, split, stars, week_start
-from .common import LENGTH_EDGES, LENGTH_NAMES, length_bucket
 
 
 class AnalysisMixin:
@@ -282,15 +282,7 @@ class AnalysisMixin:
         """Weekday x hour heatmap: average focus in each hour of each weekday over the period."""
         X, W = self.X, self.W
         tip = self._head(y, "Weekly rhythm", "Average focus in each hour of each weekday", True)
-        sums = defaultdict(float)
-        for a, b, _ in self.iv:
-            if b > self.cut_dt:
-                for s0, sec in split(max(a, self.cut_dt), b, "hour"):
-                    sums[(s0.weekday(), s0.hour)] += sec
-        n_wd = [0] * 7
-        for i in range(self.days):
-            n_wd[(self.cutoff + timedelta(days=i)).weekday()] += 1
-        avg = {key: v / max(1, n_wd[key[0]]) for key, v in sums.items()}
+        sums, avg = weekly_rhythm(self.iv, self.cut_dt, self.cutoff, self.days)
         lx, gy = X + 64, y + 60
         cw, ch = (W - 64) / 24, 16
 
@@ -336,11 +328,7 @@ class AnalysisMixin:
         cx, cw, ch, gy, xmax = X + 52, W - 112, 110, y + 50, 180
         px = lambda m: cx + cw * min(m, xmax) / xmax
         py = lambda r: gy + ch - ch * (r - 0.5) / 4.5
-        groups = defaultdict(list)
-        for x in rated:
-            groups[length_bucket(x[1] / 60)].append(x[3])
-        good = [b for b in groups if len(groups[b]) >= 2]
-        best = max(good, key=lambda b: statistics.mean(groups[b])) if good else None
+        groups, best = rating_by_length(rated)
         if best is not None:
             c.create_rectangle(px(LENGTH_EDGES[best]), gy, px(min(LENGTH_EDGES[best + 1], xmax)), gy + ch,
                                fill="#15261B", outline="")
@@ -382,16 +370,7 @@ class AnalysisMixin:
         if not rows:
             self.text(X, y + 46, "No timed sessions in this period.", DIM, self.f_ui)
             return y + 86
-        first, weeks = week_start(self.cutoff), []
-        while first + timedelta(weeks=len(weeks)) <= self.today:
-            weeks.append(first + timedelta(weeks=len(weeks)))
-        agg = {w: [0.0, 0.0, 0] for w in weeks}
-        for st, f, p, n in rows:
-            w = week_start(st.date())
-            if w in agg:
-                agg[w][0] += f
-                agg[w][1] += p
-                agg[w][2] += n
+        weeks, agg = pauses_by_week(rows, self.cutoff, self.today)
         vals, tips = [], []
         for w in weeks:
             f, p, n = agg[w]
@@ -418,12 +397,7 @@ class AnalysisMixin:
         """When the first session of each day began, with a 7-day average."""
         X, W, c = self.X, self.W, self.c
         tip = self._head(y, "Start time", "When your first session of the day began  ·  white line = 7-day average", True)
-        first = {}
-        for x in self.ss:
-            if x[0] >= self.cut_dt:
-                d, h = x[0].date(), x[0].hour + x[0].minute / 60
-                if d not in first or h < first[d]:
-                    first[d] = h
+        first = first_starts(self.ss, self.cut_dt)
         if len(first) < 2:
             self.text(X, y + 46, "Not enough days with sessions in this period yet.", DIM, self.f_ui)
             return y + 86

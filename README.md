@@ -53,6 +53,7 @@ Windows logs off, restarts or shuts down.
 | `deepwork/stats/analysis.py` | Focus time, When you focus best, Session patterns, Tags, By tag, Badges |
 | `deepwork/stats/charts.py` | Bars, lines and goal lines shared by the sections |
 | `deepwork/stats/common.py` | The list of sections, layout helpers, the sections dialog |
+| `deepwork/insights.py` | The maths behind the stats (pure functions, no window code; tested in tests/test_insights.py) |
 | `deepwork/store.py` | All database access (the UI never touches SQL) |
 | `deepwork/plan.py` | Today's plan |
 | `deepwork/focus.py` | Focus sounds, app blocker, calendar parser, schedule, badges |

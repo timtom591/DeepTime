@@ -4,14 +4,10 @@ from ..config import ACCENT2, BG, DIM, FG, GREEN
 from ..widgets import link
 
 
-LENGTH_EDGES = [0, 15, 30, 45, 60, 90, 120, 10_000]
 
 
-LENGTH_NAMES = ["<15m", "15–30m", "30–45m", "45–60m", "60–90m", "90–120m", "2h+"]
 
 
-def length_bucket(minutes):
-    return next(k for k in range(7) if LENGTH_EDGES[k] <= minutes < LENGTH_EDGES[k + 1])
 
 
 SECTIONS = [("alltime", "All time", "_alltime"), ("overview", "Overview", "_overview"), ("today", "Today", "_today"), ("plan", "Plan", "_plan"),
