@@ -303,13 +303,7 @@ class App(tk.Tk):
             self.pauses = 0
             self.overtime = False                       # countdown passed zero
             self.ev = [(now_iso(now), "start", 0.0, None)]
-            per = self.cur_tag if self.setting("avg_per_tag") and self.cur_tag else None
-            tag_avg = (self.store.avg_duration(self.setting("avg_last_n"), self.setting("avg_weighting"),
-                                               self.setting("avg_min_min") * 60, tag=per, min_count=5) if per else None)
-            self.avg_for = per if tag_avg else None   # the bar says whose average it is
-            self.avg = (tag_avg or self.store.avg_duration(self.setting("avg_last_n"), self.setting("avg_weighting"),
-                                                           self.setting("avg_min_min") * 60)
-                        or DEFAULT_AVG_S)
+            self._compute_avg()
             self.bar.pack(after=self.clock, pady=(2, 0))
             self._draw_bar()
             self.start_btn.config(text="pause")
@@ -368,6 +362,8 @@ class App(tk.Tk):
         else:
             self.clock.config(text=fmt(self.elapsed))
         self._show_pause()
+        if self.cur_tag != getattr(self, "_avg_tag", self.cur_tag):   # tag switched mid-session
+            self._compute_avg()
         minute = int(self.elapsed // 60)
         if minute != getattr(self, "_live_min", None):     # once a minute: live plan line and totals
             self._live_min = minute
@@ -679,6 +675,16 @@ class App(tk.Tk):
         except tk.TclError:
             pass
 
+    def _compute_avg(self):
+        """Expected session length for the progress bar: the current tag's own average once it has
+        5 sessions (setting), otherwise your overall recent average."""
+        per = self.cur_tag if self.setting("avg_per_tag") and self.cur_tag else None
+        args = (self.setting("avg_last_n"), self.setting("avg_weighting"), self.setting("avg_min_min") * 60)
+        tag_avg = self.store.avg_duration(*args, tag=per, min_count=5) if per else None
+        self.avg_for = per if tag_avg else None   # the bar says whose average it is
+        self.avg = tag_avg or self.store.avg_duration(*args) or DEFAULT_AVG_S
+        self._avg_tag = self.cur_tag
+
     def _plan_pick(self, tag, left):
         """Click a plan item: switch to its tag and, when idle, count down what is left of it today."""
         if tag:
@@ -717,6 +723,7 @@ class App(tk.Tk):
             return
         self._clear_undo()
         self.store.delete_session(u["sid"])
+        self._forget_unearned_badges()
         if self.post_job:
             self.after_cancel(self.post_job)
             self.post_job = None
@@ -919,6 +926,15 @@ class App(tk.Tk):
         subprocess.Popen(["powershell", "-NoProfile", "-Command", f"Start-Sleep -Seconds 2; {target}"],
                          creationflags=0x08000000)       # CREATE_NO_WINDOW
         self._close()
+
+    def _forget_unearned_badges(self):
+        """After an undo stop: badges that were only earned by the undone session are no longer 'seen',
+        so they are announced again when you really earn them."""
+        raw = self.store.get("badges_seen")
+        if not raw:
+            return
+        earned = {b[0] for b in earned_badges(badge_metrics(self.store.sessions(), self.store.goals().get(("", "week"))))}
+        self.store.set("badges_seen", ",".join(sorted(set(raw.split(",")) & earned)))
 
     def _new_badges(self):
         """Badges earned since last time (the first call only records what you already have)."""
