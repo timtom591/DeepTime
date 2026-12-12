@@ -16,7 +16,7 @@ from .focus import (SoundPlayer, AppBlocker, parse_app_list, parse_schedule, due
 from .store import Store
 from .util import fmt, hm, dur, now_iso, bar_color, pick_font, week_start, deadline_status
 from .widgets import link, select, TagMenu, StarRating, HintEntry
-from .winapi import enable_dpi_awareness, flash_taskbar, GlobalHotkey, HOTKEYS, pin_topmost
+from .winapi import enable_dpi_awareness, flash_taskbar, GlobalHotkey, HOTKEYS, pin_topmost, own_window_active
 from .stats import Stats
 from .plan import todays_plan
 from .mini import Mini
@@ -346,7 +346,12 @@ class App(tk.Tk):
             self.paused_s += dt
             self.cur_pause += dt
             if self.setting("top_when_paused") and int(self.cur_pause) % 2 == 0:   # every 2 s: stay on top
-                pin_topmost(self.mini if self.mini is not None and self.mini.winfo_exists() else self)
+                target = self.mini if self.mini is not None and self.mini.winfo_exists() else self
+                if own_window_active(target):          # you're using stats or settings: don't cover them
+                    target.attributes("-topmost", False)
+                else:
+                    target.attributes("-topmost", True)
+                    pin_topmost(target)
         else:
             self.elapsed += dt
             self.stretch += dt
@@ -817,7 +822,8 @@ class App(tk.Tk):
         now = datetime.now()
         try:
             items = parse_schedule(self.setting("schedule"))
-            for it in due_items(items, self._sched_prev, now):
+            since = max(self._sched_prev, now - timedelta(minutes=5))   # after sleep, skip what's long past
+            for it in due_items(items, since, now):
                 self._bring_forward()
                 if self.running:
                     self.notice(f"scheduled {it['time']}: you are already focusing", 10)

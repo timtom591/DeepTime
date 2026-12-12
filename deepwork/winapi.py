@@ -1,5 +1,6 @@
 """Windows-only bits. Nothing here observes what you do on your PC."""
 import ctypes
+import os
 import sys
 
 IS_WIN = sys.platform == "win32"
@@ -133,3 +134,19 @@ def _covered(u32, h):
                 return True
         above = u32.GetWindow(above, 3)
     return False
+
+
+def own_window_active(widget):
+    """True if the foreground window is another window of this app (stats, settings...), i.e. you are
+    using it, so a paused, always-on-top timer should not cover it."""
+    try:
+        u32 = _user32()
+        fg = u32.GetForegroundWindow()
+        if not fg:
+            return False
+        me = u32.GetParent(widget.winfo_id()) or widget.winfo_id()
+        pid = ctypes.wintypes.DWORD()
+        u32.GetWindowThreadProcessId(fg, ctypes.byref(pid))
+        return pid.value == os.getpid() and fg != me
+    except Exception:
+        return False

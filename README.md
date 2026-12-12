@@ -65,4 +65,5 @@ Windows logs off, restarts or shuts down.
 1. `python -m pyflakes deepwork tests tools`
 2. `python -m unittest discover -s tests -t .` (includes the snapshot test: every number and label on the timer and 7 stats views)
 3. `python tools/visual_check.py few` and `... many` (no overlapping or cut-off text)
-4. If a change is meant to alter the screens: `python tools/snapshot.py record`
+4. `python tools/bug_hunt.py` (empty, odd and real-data cases plus random actions: must report 0 problems)
+5. If a change is meant to alter the screens: `python tools/snapshot.py record`
