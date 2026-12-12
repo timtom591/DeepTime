@@ -1,4 +1,4 @@
-﻿"""Visual check: render every stats view and report text that overlaps other text or runs off the window."""
+"""Visual check: render every stats view and report text that overlaps other text or runs off the window."""
 import sys, traceback, random
 sys.path.insert(0, r"C:\Users\gaksa\Deepwork")
 from pathlib import Path

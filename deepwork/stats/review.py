@@ -1,9 +1,9 @@
 """Review (week / month), Personal records and Recent sessions with search."""
 import statistics
-from collections import defaultdict
 from datetime import date, datetime, timedelta
 from ..config import ACCENT2, DIM, FG, GREEN
 from ..editor import SearchDialog, TrashDialog
+from ..insights import personal_records, streaks
 from ..util import dur, stars, week_start
 
 
@@ -154,21 +154,8 @@ class ReviewMixin:
         return ry + 34
 
     def _streak_runs(self, target):
-        """(current streak, longest streak, last day of the longest) of days with at least `target` s."""
-        met = lambda d: self.by_day.get(d, 0) >= target
-        d = self.today if met(self.today) else self.today - timedelta(days=1)
-        cur = 0
-        while met(d):
-            cur, d = cur + 1, d - timedelta(days=1)
-        best, best_end, run = 0, None, 0
-        if self.by_day:
-            d = min(self.by_day)
-            while d <= self.today:
-                run = run + 1 if met(d) else 0
-                if run > best:
-                    best, best_end = run, d
-                d += timedelta(days=1)
-        return cur, best, best_end
+        """(current, longest, last day of the longest) streak of days with at least target seconds."""
+        return streaks(self.by_day, self.today, target)
 
     def _records(self, y):
         """Personal bests, all time (follow the tag filter)."""
@@ -178,33 +165,19 @@ class ReviewMixin:
         if not ss or not bd:
             self.text(X, y + 48, "No sessions yet.", DIM, self.f_ui)
             return y + 90
-        recs = []
-        L = max(ss, key=lambda x: x[1])
-        recs.append(("Longest session", dur(L[1]), f"{L[0]:%d %b %Y}"))
-        clean = [x for x in ss if not x[5]]
-        if clean:
-            C = max(clean, key=lambda x: x[1])
+        r = personal_records(ss, bd)
+        L, C = r["longest"], r["longest_clean"]
+        recs = [("Longest session", dur(L[1]), f"{L[0]:%d %b %Y}")]
+        if C:
             recs.append(("Longest without a pause", dur(C[1]), f"{C[0]:%d %b %Y}"))
-        d = max(bd, key=bd.get)
-        recs.append(("Best day", dur(bd[d]), f"{d:%a %d %b %Y}"))
-        wk, mo = defaultdict(float), defaultdict(float)
-        for dd, v in bd.items():
-            wk[week_start(dd)] += v
-            mo[(dd.year, dd.month)] += v
-        w = max(wk, key=wk.get)
-        recs.append(("Best week", dur(wk[w]), f"w/c {w:%d %b %Y}"))
-        m = max(mo, key=mo.get)
-        recs.append(("Best month", dur(mo[m]), f"{date(m[0], m[1], 1):%B %Y}"))
-        cnt = defaultdict(int)
-        for x in ss:
-            cnt[x[0].date()] += 1
-        dc = max(cnt, key=cnt.get)
-        recs.append(("Most sessions in a day", str(cnt[dc]), f"{dc:%a %d %b %Y}"))
+        (d, v), (w, wv), (m, mv), (dc, n) = r["best_day"], r["best_week"], r["best_month"], r["most_sessions"]
+        recs += [("Best day", dur(v), f"{d:%a %d %b %Y}"), ("Best week", dur(wv), f"w/c {w:%d %b %Y}"),
+                 ("Best month", dur(mv), f"{m:%B %Y}"), ("Most sessions in a day", str(n), f"{dc:%a %d %b %Y}")]
         target = self.goals.get((self.tag_filter or "", "day")) or 3600
         _, best, end = self._streak_runs(target)
         recs.append((f"Longest streak ({dur(target)}+)", f"{best} day{'s' * (best != 1)}",
                      f"to {end:%d %b %Y}" if end else "–"))
-        E = min(ss, key=lambda x: (x[0].hour, x[0].minute))
+        E = r["earliest"]
         recs.append(("Earliest start", f"{E[0]:%H:%M}", f"{E[0]:%d %b %Y}"))
         cols = 2 if W >= 720 else 1
         colw = W / cols

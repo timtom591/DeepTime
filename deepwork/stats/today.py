@@ -4,7 +4,8 @@ from collections import defaultdict
 from datetime import datetime, timedelta
 from ..config import ACCENT, ACCENT2, AMBER, DIM, FG, GREEN, RED
 from ..plan import todays_plan
-from ..util import (bar_color, deadline_status, decreasing_weighted_avg, dur, mix, split, stars, week_pace, week_start)
+from ..insights import best_window, streaks, week_progress
+from ..util import (bar_color, deadline_status, decreasing_weighted_avg, dur, mix, stars, week_pace, week_start)
 
 
 class TodayMixin:
@@ -35,17 +36,13 @@ class TodayMixin:
         cards = []
 
         # 1. this week vs goal, and where this pace ends up
-        ws = week_start(today)
-        days_in = (today - ws).days + 1
-        wk = sum(self.by_day.get(ws + timedelta(days=i), 0) for i in range(days_in))
         goal = self.goals.get((tag or "", "week"))
-        pace = wk / days_in * 7
+        wp = week_progress(self.by_day, today, goal)
+        wk, pace, frac = wp["total"], wp["pace"], wp["frac"]
         if goal:
-            left, days_left = max(0, goal - wk), 7 - today.weekday()
-            lines1 = [f"of {dur(goal)} goal", "goal met ✓" if not left else f"need {dur(left / days_left)} a day"]
-            frac = wk / goal
+            lines1 = [f"of {dur(goal)} goal", "goal met ✓" if not wp["left"] else f"need {dur(wp['need_per_day'])} a day"]
         else:
-            lines1, frac = ["no weekly goal set", ""], None
+            lines1 = ["no weekly goal set", ""]
         lines1.append(f"on pace for ~{dur(pace)}")
 
         def v_week(x0, y0, x1):
@@ -59,17 +56,7 @@ class TodayMixin:
         dgoal = self.goals.get((tag or "", "day"))
         target = dgoal or 3600
         met = lambda d: self.by_day.get(d, 0) >= target
-        d = today if met(today) else today - timedelta(days=1)          # today may still be in progress
-        cur = 0
-        while met(d):
-            cur, d = cur + 1, d - timedelta(days=1)
-        best, run = 0, 0
-        if self.by_day:
-            d = min(self.by_day)
-            while d <= today:
-                run = run + 1 if met(d) else 0
-                best = max(best, run)
-                d += timedelta(days=1)
+        cur, best, _ = streaks(self.by_day, today, target)
 
         def v_streak(x0, y0, x1):
             n = 14
@@ -129,14 +116,8 @@ class TodayMixin:
                       "sessions, dashed line = expected"))
 
         # 5. best two-hour window in the selected period
-        hours = [0.0] * 24
-        for a, b, _ in self.iv:
-            if b > self.cut_dt:
-                for s0, sec in split(max(a, self.cut_dt), b, "hour"):
-                    hours[s0.hour] += sec
+        hours, bh, share = best_window(self.iv, self.cut_dt)
         tot = sum(hours)
-        bh = max(range(23), key=lambda h: hours[h] + hours[h + 1]) if tot else None
-        share = (hours[bh] + hours[bh + 1]) / tot if tot else 0
 
         def v_hours(x0, y0, x1):
             if not tot:
