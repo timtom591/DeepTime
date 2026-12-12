@@ -5,6 +5,7 @@ Versions are `vX.Y`: **X** goes up for major changes (new data model, big redesi
 
 ## v3 — focus tools
 
+- **v3.9** Bug fixes: a paused timer no longer covers the stats or settings window while you use it; search treats % and _ literally; after the PC wakes from sleep, schedule items that were long past no longer all fire at once. New tools/bug_hunt.py (edge-case datasets + random actions).
 - **v3.7** Restructure: the 2,000-line stats.py is now a package of seven smaller files (common, base, charts, today, review, calendar, analysis), code moved unchanged; the snapshot test confirms all 3,727 lines on screen are identical.
 - **v3.6** Plan labels say what a tick means (EC2C1 ✓ today, ✓ today's share, plus time left this week); deleted sessions go to a trash for 30 days (restore or delete forever); search notes and tags in Recent sessions; the progress bar uses the tag's own average once it has 5 sessions (setting).
 - **v3.5** Removed the iCloud Drive backup (backups stay in the data folder only). Local daily backup still runs if the app stays open past midnight.

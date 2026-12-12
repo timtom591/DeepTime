@@ -282,9 +282,10 @@ class Store:
 
     def search_sessions(self, text, n=100, tag=None):
         """Sessions whose note or tag contains text (case-insensitive), newest first, in recent() form."""
-        like = f"%{text.strip()}%"
+        safe = text.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        like = f"%{safe}%"
         q = ("SELECT id, start_ts, end_ts, duration_s, label, focus_rating, COALESCE(pause_count, 0), "
-             f"note, COALESCE(manual, 0) FROM sessions WHERE {DONE} AND (note LIKE ? OR label LIKE ?)"
+             f"note, COALESCE(manual, 0) FROM sessions WHERE {DONE} AND (note LIKE ? ESCAPE '\\' OR label LIKE ? ESCAPE '\\')"
              + (" AND label = ?" if tag else "") + " ORDER BY start_ts DESC LIMIT ?")
         return self.c.execute(q, (like, like, tag, n) if tag else (like, like, n)).fetchall()
 

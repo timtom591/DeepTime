@@ -194,6 +194,14 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(self.s.trashed(), [])
         self.assertEqual(self.s.total(), 30 * 60)
 
+    def test_search_is_literal(self):
+        a = self.timed(datetime(2026, 12, 1, 9), 60, "X")
+        self.s.update(a, note="50% done")
+        b = self.timed(datetime(2026, 12, 1, 11), 30, "X")
+        self.s.update(b, note="reading")
+        self.assertEqual([r[0] for r in self.s.search_sessions("50%")], [a])
+        self.assertEqual(self.s.search_sessions("_"), [])
+
     def test_avg_per_tag(self):
         for i in range(5):
             self.timed(datetime(2026, 12, 1 + i, 9), 90, "LONG")
