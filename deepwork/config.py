@@ -2,7 +2,7 @@
 import sys
 from pathlib import Path
 
-APP_VERSION = "3.11"     # vX.Y: X = major, Y = minor (see CHANGELOG.md)
+APP_VERSION = "3.12"     # vX.Y: X = major, Y = minor (see CHANGELOG.md)
 GAP_THRESHOLD_S = 10         # a tick gap longer than this means the PC slept; not counted as focus
 MIN_SESSION_S = 60           # shorter sessions are kept but marked 'short' and left out of stats
 DEFAULT_AVG_S = 25 * 60      # progress-bar baseline until you have finished sessions
@@ -28,6 +28,9 @@ HEAT = ["#1A1A1A", "#123A63", "#1A5A9A", "#2F7ED0", "#4FA3FF", "#9ACBFF"]
 
 # themes (Settings -> Appearance). Read once at start-up, so a change applies after a restart.
 THEMES = {
+    "apple": dict(BG="#000000", FG="#F5F5F7", DIM="#8E8E93", GRID="#2C2C2E", PANEL="#1C1C1E", BORDER="#2C2C2E",
+                  ACCENT="#0A84FF", ACCENT2="#64D2FF", GREEN="#30D158", AMBER="#FF9F0A", RED="#FF453A",
+                  HEAT=["#2C2C2E", "#0B3A6E", "#0A5BB5", "#0A84FF", "#409CFF", "#8CC4FF"]),
     "dark": {},
     "midnight": dict(BG="#0B0F1A", FG="#E6EAF2", DIM="#5E6A85", GRID="#1C2338", PANEL="#121829", BORDER="#26304A",
                      ACCENT="#7AA2F7", ACCENT2="#B4C8FA",
@@ -39,7 +42,7 @@ THEMES = {
                   ACCENT="#8BAC0F", ACCENT2="#C4E0A0",
                   HEAT=["#1A2618", "#2F4A1F", "#4E6E26", "#6E8E1F", "#8BAC0F", "#C4E0A0"]),
 }
-THEME_CHOICES = [("dark", "Dark"), ("midnight", "Midnight"), ("forest", "Forest"), ("retro", "Retro")]
+THEME_CHOICES = [("apple", "Apple"), ("dark", "Dark"), ("midnight", "Midnight"), ("forest", "Forest"), ("retro", "Retro")]
 THEME_FILE = DATA_DIR / "theme.txt"
 
 
@@ -47,8 +50,8 @@ def _saved_theme():
     try:
         name = THEME_FILE.read_text(encoding="utf-8").strip()
     except OSError:
-        return "dark"
-    return name if name in THEMES else "dark"
+        return "apple"
+    return name if name in THEMES else "apple"
 
 
 THEME = _saved_theme()
@@ -89,5 +92,6 @@ SETTINGS = {
     "block_apps": "",             # comma-separated program names, e.g. "discord.exe,steam.exe"
     "ics_url": "",                # calendar link (.ics / webcal), refreshed twice a day
     "schedule": "[]",             # scheduled sessions and reminders (JSON, see focus.parse_schedule)
-    "theme": "dark",              # dark | midnight | forest | retro (applies after a restart)
+    "theme": "apple",             # apple | dark | midnight | forest | retro (applies after a restart)
+    "progress_style": "ring",     # ring around the clock, or a bar under it
 }

@@ -11,7 +11,7 @@ from datetime import datetime, date, timedelta
 from pathlib import Path
 
 from .config import (APP_VERSION, GAP_THRESHOLD_S, MIN_SESSION_S, DEFAULT_AVG_S,
-                     SETTINGS, ICON_PATH, BG, FG, DIM, GRID, GREEN, ACCENT2, AMBER, RED, FROZEN)
+                     SETTINGS, ICON_PATH, BG, FG, DIM, GREEN, ACCENT2, AMBER, RED, FROZEN, PANEL)
 try:
     import winsound
 except ImportError:
@@ -19,8 +19,8 @@ except ImportError:
 from .focus import (SoundPlayer, AppBlocker, parse_app_list, parse_schedule, due_items, parse_ics, fetch_ics,
                     badge_metrics, earned_badges)
 from .store import Store
-from .util import fmt, hm, dur, now_iso, bar_color, pick_font, week_start, deadline_status
-from .widgets import link, select, TagMenu, StarRating, HintEntry
+from .util import fmt, hm, dur, now_iso, bar_color, pick_font, week_start, deadline_status, mix
+from .widgets import link, select, TagMenu, StarRating, HintEntry, Segmented, RoundButton
 from .winapi import enable_dpi_awareness, flash_taskbar, GlobalHotkey, HOTKEYS, pin_topmost, own_window_active
 from .stats import Stats
 from .plan import todays_plan
@@ -63,6 +63,7 @@ class App(tk.Tk):
         self._notice_job, self._cal_result, self._cal_busy = None, None, False
         self._sched_prev = datetime.now()
         self._block_job = self._minute_job = None
+        self.after_idle(self._layout_dial)
         self._backup_day = date.today()
 
         # mode switch + stats
@@ -72,11 +73,9 @@ class App(tk.Tk):
         row = tk.Frame(self, bg=BG)
         row.pack()
         self.mode_btns = {}
-        for m in ("timer", "countdown"):
-            b = link(row, m, lambda m=m: self._set_mode(m), self.f_small)
-            b.pack(side="left", padx=8)
-            self.mode_btns[m] = b
-        tk.Label(row, text="·", bg=BG, fg=GRID, font=self.f_small).pack(side="left", padx=4)
+        self.seg = Segmented(row, [("timer", "Timer"), ("countdown", "Countdown")], "timer", self._set_mode,
+                             self.f_small, self.k)
+        self.seg.pack(side="left", padx=(0, 14))
         link(row, "stats", self._open_stats, self.f_small).pack(side="left", padx=8)
         link(row, "mini", self.enter_mini, self.f_small).pack(side="left", padx=8)
         link(row, "settings", self._open_settings, self.f_small).pack(side="left", padx=8)
@@ -84,9 +83,13 @@ class App(tk.Tk):
         self.full_link.pack(side="left", padx=8)
 
         # clock + progress pill
-        self.clock = tk.Label(self, bg=BG, fg=FG, font=self.f_clock)
-        self.clock.pack(pady=(2, 0))
+        self.dial = tk.Canvas(self, bg=BG, highlightthickness=0)    # the clock, inside a progress ring
+        self.dial.pack(pady=(8, 0))
+        self.clock = tk.Label(self.dial, bg=BG, fg=FG, font=self.f_clock)
+        self.clock_item = self.dial.create_window(0, 0, window=self.clock)
         self.clock.bind("<MouseWheel>", lambda e: self._adjust(1 if e.delta > 0 else -1))
+        self.dial.bind("<MouseWheel>", lambda e: self._adjust(1 if e.delta > 0 else -1))
+        self.ring_box = (0, 0, 0, 0)
         self.bar = tk.Canvas(self, bg=BG, highlightthickness=0, width=int(240 * self.k), height=int(26 * self.k))
         self.pause_lbl = tk.Label(self, bg=BG, fg=AMBER, font=self.f_small)   # "break 4:12 left" while paused
         self.cur_pause = 0.0
@@ -111,8 +114,8 @@ class App(tk.Tk):
         # tag
         saved = self.store.get("current_tag") or None
         self.cur_tag = saved if saved in self.store.tags() else None
-        self.tag_lbl = tk.Label(self, bg=BG, font=self.f_ui, cursor="hand2", padx=14, pady=3,
-                                highlightthickness=1, highlightbackground="#262626")
+        self.tag_lbl = tk.Label(self, bg=PANEL, font=self.f_ui, cursor="hand2", padx=16, pady=5,
+                                highlightthickness=1, highlightbackground=PANEL)
         self.tag_lbl.pack(pady=(10, 0))
         self.tag_lbl.bind("<Button-1>", lambda e: self._tag_menu())
         self.tag_lbl.bind("<Enter>", lambda e: self.tag_lbl.config(highlightbackground="#3A3A3A"))
@@ -131,11 +134,11 @@ class App(tk.Tk):
         ctl = tk.Frame(self, bg=BG)
         ctl.pack(pady=(12, 0))
         self.ctl = ctl
-        self.start_btn = link(ctl, "start", self._toggle, self.f_ui)
+        self.start_btn = RoundButton(ctl, "start", self._toggle, self.f_small, self.k)
         self.start_btn.pack(side="left", padx=10)
-        self.stop_btn = link(ctl, "stop", lambda: self._stop("manual"), self.f_ui)
-        self.undo_btn = link(ctl, "undo stop", self._undo_stop, self.f_ui, ACCENT2)
-        self.break_btn = link(ctl, "break", self._start_break, self.f_ui)        # a timed break (B)
+        self.stop_btn = RoundButton(ctl, "stop", lambda: self._stop("manual"), self.f_small, self.k)
+        self.undo_btn = RoundButton(ctl, "undo stop", self._undo_stop, self.f_small, self.k)
+        self.break_btn = RoundButton(ctl, "break", self._start_break, self.f_small, self.k)   # a timed break (B)
         self.notice_lbl = tk.Label(self, bg=BG, fg=ACCENT2, font=self.f_small, wraplength=int(330 * self.k))
         self.cal_lbl = tk.Label(self, bg=BG, fg=DIM, font=self.f_small)   # now / next from your calendar
 
@@ -274,16 +277,15 @@ class App(tk.Tk):
                                part("week", self.store.total(week_start(t).isoformat()) + live, g.get(("", "week")))])
 
     def refresh(self):
-        for m, b in self.mode_btns.items():
-            select(b, m == self.mode)
+        self.seg.set(self.mode)
         for mins, p in self.presets.items():
             select(p, self.planned == mins * 60)
         if self.mode == "countdown" and not self.running:
-            self.len_row.pack(after=self.clock)
+            self.len_row.pack(after=self.dial)
         else:
             self.len_row.pack_forget()
         if not self.running:
-            self.bar.pack_forget()
+            self._hide_progress()
             self.clock.config(fg=FG, text=fmt(self.planned) if self.mode == "countdown" else "00:00")
             self.start_btn.config(text="start")
             self.stop_btn.pack_forget()
@@ -324,7 +326,7 @@ class App(tk.Tk):
             self.overtime = False                       # countdown passed zero
             self.ev = [(now_iso(now), "start", 0.0, None)]
             self._compute_avg()
-            self.bar.pack(after=self.clock, pady=(2, 0))
+            self._show_progress()
             self._draw_bar()
             self.start_btn.config(text="pause")
             self.stop_btn.pack(side="left", padx=10)
@@ -435,6 +437,8 @@ class App(tk.Tk):
 
     def _draw_bar(self):
         """Pill progress bar: share of your average session, red -> amber -> green -> blue."""
+        if self.ring_style():
+            return self._draw_ring()
         c, k = self.bar, self.k
         c.delete("all")
         w, h = 240 * k * self.bar_scale, 6 * k * (1.5 if self.full else 1)
@@ -600,6 +604,11 @@ class App(tk.Tk):
         self.store.set("opt_" + key, ("1" if value else "0") if isinstance(value, bool) else str(value))
 
     def apply_settings(self):
+        self._layout_dial()
+        if self.running:
+            if self.ring_style():
+                self.bar.pack_forget()
+            self._show_progress()
         self._apply_topmost()
         self._focus_changed()
         if not self.running:
@@ -776,7 +785,7 @@ class App(tk.Tk):
         self.paused, self.running, self.last = u["paused"], True, now
         self.last_sid = None
         self.plan.set_value(u["note"] or "")
-        self.bar.pack(after=self.clock, pady=(2, 0))
+        self._show_progress()
         self.stop_btn.pack(side="left", padx=10)
         self.start_btn.config(text="resume" if self.paused else "pause")
         self.clock.config(fg=DIM if self.paused else self._clock_fg())
@@ -807,7 +816,7 @@ class App(tk.Tk):
                 text, colour = f"paused  {fmt(self.cur_pause)}", AMBER
             self.pause_lbl.config(text=text, fg=colour)
             if not self.pause_lbl.winfo_manager():
-                self.pause_lbl.pack(after=self.bar, pady=(0, 2))
+                self.pause_lbl.pack(after=self.bar if self.bar.winfo_manager() else self.dial, pady=(0, 2))
             if self.on_break and not self.break_row.winfo_manager():
                 self.break_row.pack(after=self.pause_lbl, pady=(0, 4))
             elif not self.on_break and self.break_row.winfo_manager():
@@ -1008,6 +1017,58 @@ class App(tk.Tk):
         return new
 
     # ------------------------------------------------------------ breaks and full screen
+    # ------------------------------------------------------------ the dial: clock inside a progress ring
+    def ring_style(self):
+        return self.setting("progress_style") == "ring"
+
+    def _layout_dial(self):
+        """Size the dial: a ring around the clock (Apple Fitness style) or just the clock (bar style)."""
+        from tkinter import font as tkfont
+        f = tkfont.Font(font=self.clock.cget("font"))
+        tw, th, k = f.measure("0:00:00"), f.metrics("linespace"), self.k
+        if self.ring_style():
+            d = int(max(tw * 1.05, th * 1.9) + 24 * k)
+            m = int(8 * k)
+            self.ring_box = (m, m, m + d, m + d)
+            w, h = d + 2 * m, d + 2 * m + int(30 * k * (1.5 if self.full else 1))
+            self.dial.config(width=w, height=h)
+            self.dial.coords(self.clock_item, w / 2, m + d / 2)
+        else:
+            w, h = int(tw + 24 * k), int(th)
+            self.dial.config(width=w, height=h)
+            self.dial.coords(self.clock_item, w / 2, h / 2)
+        self._draw_ring()
+
+    def _draw_ring(self):
+        c = self.dial
+        c.delete("ring")
+        if not self.ring_style():
+            return
+        x0, y0, x1, y1 = self.ring_box
+        s = max(6, int((x1 - x0) * 0.05))
+        x0, y0, x1, y1 = x0 + s / 2, y0 + s / 2, x1 - s / 2, y1 - s / 2
+        c.create_oval(x0, y0, x1, y1, outline=mix(FG, BG, 0.86), width=s, tags="ring")
+        if self.running:
+            f = self.elapsed / self.avg if self.avg else 0
+            col = bar_color(f)
+            if f >= 1:
+                c.create_oval(x0, y0, x1, y1, outline=col, width=s, tags="ring")
+            elif f > 0:
+                c.create_arc(x0, y0, x1, y1, start=90, extent=-359.9 * f, style="arc", outline=col, width=s, tags="ring")
+            c.create_text((x0 + x1) / 2, y1 + s / 2 + 16 * self.k,
+                          text=f"{f * 100:.0f}% of your " + (f"#{self.avg_for} " if self.avg_for else "recent ")
+                          + f"average  ·  {dur(self.avg)}", fill=DIM, font=self.f_small, tags="ring")
+
+    def _show_progress(self):
+        if self.ring_style():
+            self._draw_ring()
+        elif not self.bar.winfo_manager():
+            self.bar.pack(after=self.dial, pady=(2, 0))
+
+    def _hide_progress(self):
+        self.bar.pack_forget()
+        self._draw_ring()                                   # the ring stays as an empty track while idle
+
     def _start_break(self):
         """'break' / B: stop focusing for a set time; the timer tells you when it's over."""
         if self.running and not self.paused:
@@ -1043,7 +1104,8 @@ class App(tk.Tk):
         if self.full:
             from tkinter import font as tkfont
             base = tkfont.Font(family=self.thin, size=self.f_clock[1]).metrics("linespace")
-            size = max(self.f_clock[1], int(self.f_clock[1] * self.winfo_screenheight() * 0.36 / base))
+            share = 0.22 if self.ring_style() else 0.36
+            size = max(self.f_clock[1], int(self.f_clock[1] * self.winfo_screenheight() * share / base))
             self.clock.config(font=(self.thin, size))
             self.bar_scale = 3.0
             self.top_pad.config(height=int(self.winfo_screenheight() * 0.12))
@@ -1054,6 +1116,7 @@ class App(tk.Tk):
             self.top_pad.config(height=1)
             self.full_link.config(text="full screen")
         self.bar.config(width=int(240 * self.k * self.bar_scale), height=int(26 * self.k * (1.4 if self.full else 1)))
+        self._layout_dial()
         if self.running:
             self._draw_bar()
 

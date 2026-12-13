@@ -205,9 +205,10 @@ class StarRating(tk.Canvas):
 class HintEntry(tk.Entry):
     """Text box that shows grey hint text while it is empty. value() never returns the hint."""
 
-    def __init__(self, parent, font, hint, width=22, bg=BG):
+    def __init__(self, parent, font, hint, width=22, bg=None):
+        bg = bg or PANEL
         super().__init__(parent, bg=bg, fg=FG, insertbackground=FG, bd=0, font=font, width=width,
-                         highlightthickness=1, highlightbackground=BORDER, highlightcolor=ACCENT)
+                         highlightthickness=1, highlightbackground=bg, highlightcolor=ACCENT)
         self.hint, self.empty = hint, False
         self.bind("<FocusIn>", self._focus_in, add="+")
         self.bind("<FocusOut>", self._focus_out, add="+")
@@ -259,3 +260,99 @@ class Choice(tk.Frame):
             b.config(bg="#262626" if k == v else self.bg, fg=FG if k == v else DIM)
         if user:
             self.on_change(v)
+
+
+
+def round_rect(c, x0, y0, x1, y1, r, **kw):
+    """A rounded rectangle on a canvas (smoothed polygon)."""
+    r = max(0, min(r, (x1 - x0) / 2, (y1 - y0) / 2))
+    pts = [x0 + r, y0, x1 - r, y0, x1, y0, x1, y0 + r, x1, y1 - r, x1, y1, x1 - r, y1, x0 + r, y1, x0, y1,
+           x0, y1 - r, x0, y0 + r, x0, y0]
+    return c.create_polygon(pts, smooth=True, **kw)
+
+
+class Segmented(tk.Canvas):
+    """Apple-style segmented control: a rounded track with the chosen option on a lighter pill."""
+
+    def __init__(self, parent, options, value, on_change, font, k=1.0, bg=BG):
+        from tkinter import font as tkfont
+        self.options, self.value, self.on_change, self.font, self.k = options, value, on_change, font, k
+        f = tkfont.Font(font=font)
+        pad = int(14 * k)
+        self.h = int(f.metrics("linespace") + 10 * k)
+        self.widths = [f.measure(lab) + 2 * pad for _, lab in options]
+        super().__init__(parent, width=sum(self.widths) + 4, height=self.h + 4, bg=bg, highlightthickness=0,
+                         cursor="hand2")
+        self.bind("<Button-1>", self._click)
+        self.draw()
+
+    def set(self, value):
+        if value != self.value:
+            self.value = value
+            self.draw()
+
+    def cget(self, key):
+        if key == "text":
+            return next((lab for v, lab in self.options if v == self.value), "")
+        return super().cget(key)
+
+    def _click(self, e):
+        x = 2
+        for (val, _), w in zip(self.options, self.widths):
+            if x <= e.x < x + w:
+                if val != self.value:
+                    self.on_change(val)
+                return
+            x += w
+
+    def draw(self):
+        self.delete("all")
+        h = self.h
+        round_rect(self, 1, 1, sum(self.widths) + 3, h + 3, h / 2, fill=mix(FG, BG, 0.86), outline="")
+        x = 2
+        for (val, lab), w in zip(self.options, self.widths):
+            on = val == self.value
+            if on:
+                round_rect(self, x + 1, 3, x + w - 1, h + 1, (h - 2) / 2, fill=mix(FG, BG, 0.70), outline="")
+            self.create_text(x + w / 2, h / 2 + 2, text=lab, fill=FG if on else DIM, font=self.font)
+            x += w
+
+
+class RoundButton(tk.Canvas):
+    """Round button like the iPhone Clock app: a tinted circle whose colour follows its label
+    (start / resume green, pause amber, break blue, stop and undo grey)."""
+    TINTS = {"start": "GREEN", "resume": "GREEN", "pause": "AMBER", "break": "ACCENT"}
+
+    def __init__(self, parent, text, cmd, font, k=1.0, *_ignored):
+        self._text, self._cmd, self._font = text, cmd, font
+        self._size = int(66 * k)
+        super().__init__(parent, width=self._size, height=self._size, bg=BG, highlightthickness=0, cursor="hand2")
+        self.bind("<Button-1>", lambda e: self._cmd())
+        self.bind("<Enter>", lambda e: self._draw(True))
+        self.bind("<Leave>", lambda e: self._draw(False))
+        self._draw()
+
+    def _tint(self):
+        from . import config
+        name = self.TINTS.get(self._text)
+        return getattr(config, name) if name else mix(FG, BG, 0.35)
+
+    def _draw(self, hover=False):
+        self.delete("all")
+        s, col = self._size, self._tint()
+        self.create_oval(2, 2, s - 2, s - 2, fill=mix(col, BG, 0.62 if hover else 0.74), outline="")
+        self.create_oval(5, 5, s - 5, s - 5, outline=mix(col, BG, 0.45), width=1)
+        self.create_text(s / 2, s / 2, text=self._text, fill=col, font=self._font, width=s - 12, justify="center")
+
+    def config(self, cnf=None, **kw):
+        if "text" in kw:
+            self._text = kw.pop("text")
+            self._draw()
+        kw.pop("fg", None)
+        if cnf or kw:
+            return super().config(cnf, **kw)
+
+    configure = config
+
+    def cget(self, key):
+        return self._text if key == "text" else super().cget(key)
