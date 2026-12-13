@@ -331,10 +331,10 @@ class UtilTests(unittest.TestCase):
             parse_duration("soon")
 
     def test_bar_color_stops(self):
-        self.assertEqual(bar_color(0.1).lower(), "#e5484d")
-        self.assertEqual(bar_color(1.0).lower(), "#46c46e")
-        from deepwork.config import ACCENT
-        self.assertEqual(bar_color(3.0).lower(), ACCENT.lower())          # whatever the theme
+        from deepwork.config import ACCENT, RED, GREEN                    # whatever the theme
+        self.assertEqual(bar_color(0.1).lower(), RED.lower())
+        self.assertEqual(bar_color(1.0).lower(), GREEN.lower())
+        self.assertEqual(bar_color(3.0).lower(), ACCENT.lower())
 
     def test_clean_tag(self):
         self.assertEqual(clean_tag("  EC2A1   maths "), "EC2A1 maths")
