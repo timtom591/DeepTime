@@ -35,6 +35,8 @@ class SettingsDialog(_Dialog):
         row("Default countdown", "countdown_min", [(25, "25m"), (45, "45m"), (50, "50m"), (60, "60m"), (90, "90m")])
         row("When a countdown ends", "flash", [(True, "flash"), (False, "just count on")])
         row("Stay on top while paused", "top_when_paused", [(True, "yes"), (False, "no")])
+        row("Break length (break button / B)", "break_min", [(5, "5m"), (10, "10m"), (15, "15m"), (30, "30m"), (0, "no limit")])
+        row("When a break is over", "break_sound", [(False, "flash"), (True, "flash + sound")])
         row("Rating and note prompt stays", "post_session_s", [(30, "30s"), (45, "45s"), (90, "90s"), (0, "until closed")])
         section("Progress bar")
         row("Average of your last", "avg_last_n", [(6, "6 sessions"), (10, "10"), (20, "20")])

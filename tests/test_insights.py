@@ -55,6 +55,13 @@ class InsightsTests(unittest.TestCase):
         ss = [sess(datetime(2026, 12, 8, 14), 30), sess(datetime(2026, 12, 8, 9, 30), 30), sess(datetime(2026, 11, 1, 7), 30)]
         self.assertEqual(first_starts(ss, datetime(2026, 12, 1)), {date(2026, 12, 8): 9.5})
 
+    def test_interruption_summary(self):
+        from deepwork.insights import interruption_summary
+        rows = [(datetime(2026, 12, 8, 9), "pause", None, 120), (datetime(2026, 12, 8, 10), "break", 300, 290),
+                (datetime(2026, 12, 8, 11), "break", 300, 420)]
+        s = interruption_summary(rows)
+        self.assertEqual((s["pauses"], s["breaks"], s["over"], s["over_s"]), (1, 2, 1, 120))
+
     def test_personal_records(self):
         ss = [sess(datetime(2026, 12, 1, 9), 120, pauses=2), sess(datetime(2026, 12, 1, 14), 60),
               sess(datetime(2026, 12, 8, 6, 45), 30)]

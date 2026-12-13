@@ -202,6 +202,17 @@ class StoreTests(unittest.TestCase):
         self.assertEqual([r[0] for r in self.s.search_sessions("50%")], [a])
         self.assertEqual(self.s.search_sessions("_"), [])
 
+    def test_interruptions(self):
+        from deepwork.util import now_iso
+        t = datetime(2026, 12, 8, 9)
+        at = lambda m: now_iso(t + timedelta(minutes=m))
+        ev = [(at(0), "start", 0.0, None), (at(20), "pause", 1200.0, None), (at(23), "resume", 1200.0, None),
+              (at(40), "pause", 2220.0, 300), (at(47), "resume", 2220.0, None), (at(60), "stop", 3000.0, None)]
+        self.s.save_session(dict(start_ts=at(0), end_ts=at(60), duration_s=3000, paused_s=600, pause_count=2, mode="timer",
+                                 completed=1, status="done", label="X"), ev, [])
+        rows = self.s.interruptions(t.date())
+        self.assertEqual([(r[1], r[2], r[3]) for r in rows], [("pause", None, 180.0), ("break", 300, 420.0)])
+
     def test_avg_per_tag(self):
         for i in range(5):
             self.timed(datetime(2026, 12, 1 + i, 9), 90, "LONG")

@@ -1,5 +1,6 @@
 """Main timer window."""
 import atexit
+import math
 import os
 import socket
 import subprocess
@@ -10,7 +11,11 @@ from datetime import datetime, date, timedelta
 from pathlib import Path
 
 from .config import (APP_VERSION, GAP_THRESHOLD_S, MIN_SESSION_S, DEFAULT_AVG_S,
-                     SETTINGS, ICON_PATH, BG, FG, DIM, GRID, GREEN, ACCENT2, AMBER, FROZEN)
+                     SETTINGS, ICON_PATH, BG, FG, DIM, GRID, GREEN, ACCENT2, AMBER, RED, FROZEN)
+try:
+    import winsound
+except ImportError:
+    winsound = None
 from .focus import (SoundPlayer, AppBlocker, parse_app_list, parse_schedule, due_items, parse_ics, fetch_ics,
                     badge_metrics, earned_badges)
 from .store import Store
@@ -61,6 +66,9 @@ class App(tk.Tk):
         self._backup_day = date.today()
 
         # mode switch + stats
+        self.full, self.bar_scale = False, 1.0
+        self.top_pad = tk.Frame(self, bg=BG, height=1)        # pushes everything down in full screen
+        self.top_pad.pack()
         row = tk.Frame(self, bg=BG)
         row.pack()
         self.mode_btns = {}
@@ -72,14 +80,23 @@ class App(tk.Tk):
         link(row, "stats", self._open_stats, self.f_small).pack(side="left", padx=8)
         link(row, "mini", self.enter_mini, self.f_small).pack(side="left", padx=8)
         link(row, "settings", self._open_settings, self.f_small).pack(side="left", padx=8)
+        self.full_link = link(row, "full screen", self.toggle_fullscreen, self.f_small)
+        self.full_link.pack(side="left", padx=8)
 
         # clock + progress pill
         self.clock = tk.Label(self, bg=BG, fg=FG, font=self.f_clock)
         self.clock.pack(pady=(2, 0))
         self.clock.bind("<MouseWheel>", lambda e: self._adjust(1 if e.delta > 0 else -1))
         self.bar = tk.Canvas(self, bg=BG, highlightthickness=0, width=int(240 * self.k), height=int(26 * self.k))
-        self.pause_lbl = tk.Label(self, bg=BG, fg=AMBER, font=self.f_small)   # "paused 4:12" while paused
+        self.pause_lbl = tk.Label(self, bg=BG, fg=AMBER, font=self.f_small)   # "break 4:12 left" while paused
         self.cur_pause = 0.0
+        self.break_s, self._break_alerted, self.on_break, self._pending_break = None, False, False, None
+        self.break_row = tk.Frame(self, bg=BG)                  # 5m 10m 15m 30m no limit, while paused
+        self.break_links = {}
+        for m in (5, 10, 15, 30, 0):
+            b = link(self.break_row, f"{m}m" if m else "no limit", lambda m=m: self._set_break(m), self.f_small)
+            b.pack(side="left", padx=6)
+            self.break_links[m] = b
 
         # countdown length
         self.len_row = tk.Frame(self, bg=BG)
@@ -118,6 +135,7 @@ class App(tk.Tk):
         self.start_btn.pack(side="left", padx=10)
         self.stop_btn = link(ctl, "stop", lambda: self._stop("manual"), self.f_ui)
         self.undo_btn = link(ctl, "undo stop", self._undo_stop, self.f_ui, ACCENT2)
+        self.break_btn = link(ctl, "break", self._start_break, self.f_ui)        # a timed break (B)
         self.notice_lbl = tk.Label(self, bg=BG, fg=ACCENT2, font=self.f_small, wraplength=int(330 * self.k))
         self.cal_lbl = tk.Label(self, bg=BG, fg=DIM, font=self.f_small)   # now / next from your calendar
 
@@ -145,7 +163,9 @@ class App(tk.Tk):
         self.bind("<space>", lambda e: self._key(self._toggle))
         self.bind("m", lambda e: self._key(self.enter_mini))
         self.bind("<Control-z>", lambda e: self._key(self._undo_stop))
-        self.bind("<Escape>", lambda e: self._key(lambda: self._stop("manual")))
+        self.bind("<Escape>", lambda e: self._key(self._escape))      # leaves full screen first
+        self.bind("<F11>", lambda e: self.toggle_fullscreen())
+        self.bind("b", lambda e: self._key(self._start_break))
         for d in "12345":
             self.bind(d, lambda e, d=d: self._key(lambda: self._rate(int(d))))
         self.bind("<Button-1>", self._click_away, add="+")
@@ -318,11 +338,20 @@ class App(tk.Tk):
             if self.paused:
                 self.pauses += 1
                 self.longest, self.stretch = max(self.longest, self.stretch), 0.0
-            self.ev.append((now_iso(), "pause" if self.paused else "resume", round(self.elapsed, 3), None))
+            # a pause event's value is the planned break in seconds (0 = break with no limit); None = plain pause
+            self.ev.append((now_iso(), "pause" if self.paused else "resume", round(self.elapsed, 3),
+                            self._pending_break if self.paused else None))
             self.clock.config(fg=DIM if self.paused else self._clock_fg())
             self.start_btn.config(text="resume" if self.paused else "pause")
             self._apply_topmost()
+            if not self.paused and self._break_alerted and self._notice_job:   # resumed: the break notice has done its job
+                self.after_cancel(self._notice_job)
+                self._hide_notice()
             self.cur_pause = 0.0
+            self.on_break = self.paused and self._pending_break is not None
+            self.break_s = (self._pending_break or None) if self.on_break else None
+            self._pending_break = None
+            self._break_alerted = False
             self._show_pause()
             self._focus_changed()
 
@@ -339,6 +368,8 @@ class App(tk.Tk):
         elif self.paused:
             self.paused_s += dt
             self.cur_pause += dt
+            if self.break_s and not self._break_alerted and self.cur_pause >= self.break_s:
+                self._break_over()
             if self.setting("top_when_paused") and int(self.cur_pause) % 2 == 0:   # every 2 s: stay on top
                 target = self.mini if self.mini is not None and self.mini.winfo_exists() else self
                 if own_window_active(target):          # you're using stats or settings: don't cover them
@@ -406,7 +437,7 @@ class App(tk.Tk):
         """Pill progress bar: share of your average session, red -> amber -> green -> blue."""
         c, k = self.bar, self.k
         c.delete("all")
-        w, h = 240 * k, 6 * k
+        w, h = 240 * k * self.bar_scale, 6 * k * (1.5 if self.full else 1)
         xa, xb, y = h / 2 + 1, w - h / 2 - 1, h / 2 + 1
         f = self.elapsed / self.avg
         c.create_line(xa, y, xb, y, width=h, capstyle="round", fill="#1E1E1E")
@@ -604,6 +635,8 @@ class App(tk.Tk):
             self.mini.draw()
 
     def enter_mini(self):
+        if self.full:
+            self.toggle_fullscreen()
         if self.mini is None or not self.mini.winfo_exists():
             self.mini = Mini(self)
         self.withdraw()
@@ -758,18 +791,42 @@ class App(tk.Tk):
     # ------------------------------------------------------------ pause line, stop summary
     def _show_pause(self):
         """While paused, a line under the clock shows how long this break has lasted."""
+        focusing = self.running and not self.paused
+        if focusing and not self.break_btn.winfo_manager():
+            self.break_btn.pack(side="left", padx=10, after=self.start_btn)
+        elif not focusing and self.break_btn.winfo_manager():
+            self.break_btn.pack_forget()
         if self.running and self.paused:
-            self.pause_lbl.config(text=f"paused  {fmt(self.cur_pause)}")
+            if self.on_break and self.break_s:
+                left = self.break_s - self.cur_pause
+                text, colour = ((f"break  {fmt(math.ceil(left))} left", AMBER) if left > 0
+                                else (f"break over  +{fmt(int(-left))}", RED))
+            elif self.on_break:
+                text, colour = f"break  {fmt(self.cur_pause)}", AMBER
+            else:
+                text, colour = f"paused  {fmt(self.cur_pause)}", AMBER
+            self.pause_lbl.config(text=text, fg=colour)
             if not self.pause_lbl.winfo_manager():
                 self.pause_lbl.pack(after=self.bar, pady=(0, 2))
+            if self.on_break and not self.break_row.winfo_manager():
+                self.break_row.pack(after=self.pause_lbl, pady=(0, 4))
+            elif not self.on_break and self.break_row.winfo_manager():
+                self.break_row.pack_forget()
+            current = (self.break_s or 0) // 60
+            for m, b in self.break_links.items():
+                b.config(fg=FG if m == current else DIM)
         elif self.pause_lbl.winfo_manager():
             self.pause_lbl.pack_forget()
+            self.break_row.pack_forget()
 
     def _summary_text(self, snap):
         """One line shown when a session ends: length, pauses, vs your usual, tag total today."""
         parts = [dur(snap["elapsed"])]
         p = snap["pauses"]
-        parts.append(f"{p} pause{'s' * (p != 1)}" if p else "no pauses")
+        nb = sum(1 for e in snap["ev"] if e[1] == "pause" and e[3] is not None)
+        npz = p - nb
+        parts.append("no pauses" if not p else "  ·  ".join(
+            x for x in (f"{npz} pause{'s' * (npz != 1)}" if npz else "", f"{nb} break{'s' * (nb != 1)}" if nb else "") if x))
         if snap["avg"]:
             parts.append(f"{round(100 * snap['elapsed'] / snap['avg'])}% of your usual")
         t = date.today()
@@ -949,6 +1006,62 @@ class App(tk.Tk):
         if new:
             self.store.set("badges_seen", ",".join(sorted(ids | seen)))
         return new
+
+    # ------------------------------------------------------------ breaks and full screen
+    def _start_break(self):
+        """'break' / B: stop focusing for a set time; the timer tells you when it's over."""
+        if self.running and not self.paused:
+            self._pending_break = (self.setting("break_min") or 0) * 60
+            self._toggle()
+
+    def _set_break(self, minutes):
+        """Change this break's length (links under the clock during a break)."""
+        self.break_s = minutes * 60 or None
+        self._break_alerted = bool(self.break_s and self.cur_pause >= self.break_s)
+        for i in range(len(self.ev) - 1, -1, -1):        # the planned length is kept with the break's event
+            if self.ev[i][1] == "pause":
+                self.ev[i] = self.ev[i][:3] + (minutes * 60,)
+                break
+        self._show_pause()
+
+    def _break_over(self):
+        self._break_alerted = True
+        self._bring_forward()
+        self.notice("break's over: press resume, Space or Insert", 20)
+        if self.setting("break_sound") and winsound is not None:
+            try:
+                winsound.MessageBeep(0x40)               # MB_ICONASTERISK: the gentle Windows chime
+            except Exception:
+                pass
+
+    def toggle_fullscreen(self):
+        """F11 or 'full screen': a big clock and bar filling the screen. Esc or F11 goes back."""
+        if self.mini is not None and self.mini.winfo_exists():
+            return
+        self.full = not self.full
+        self.attributes("-fullscreen", self.full)
+        if self.full:
+            from tkinter import font as tkfont
+            base = tkfont.Font(family=self.thin, size=self.f_clock[1]).metrics("linespace")
+            size = max(self.f_clock[1], int(self.f_clock[1] * self.winfo_screenheight() * 0.36 / base))
+            self.clock.config(font=(self.thin, size))
+            self.bar_scale = 3.0
+            self.top_pad.config(height=int(self.winfo_screenheight() * 0.12))
+            self.full_link.config(text="exit full screen")
+        else:
+            self.clock.config(font=self.f_clock)
+            self.bar_scale = 1.0
+            self.top_pad.config(height=1)
+            self.full_link.config(text="full screen")
+        self.bar.config(width=int(240 * self.k * self.bar_scale), height=int(26 * self.k * (1.4 if self.full else 1)))
+        if self.running:
+            self._draw_bar()
+
+    def _escape(self):
+        if self.full:
+            self.toggle_fullscreen()
+        else:
+            self._stop("manual")
 
 
 def main():

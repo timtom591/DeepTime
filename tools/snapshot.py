@@ -6,7 +6,6 @@ fixed moment (Wed 9 Dec 2026, 15:30). It proves a restructure changes nothing on
 
 Uses a temporary database: your real data is never read or touched.
 """
-import difflib
 import json
 import random
 import shutil
@@ -103,20 +102,21 @@ def widget_texts(w):
             txt = child.cget("text")
         except tk.TclError:
             txt = ""
-        if txt and child.winfo_manager():
+        if txt and child.winfo_viewable():           # only what is actually on screen
             out.append(str(txt))
         out += widget_texts(child)
     return out
 
 
-def canvas_texts(c):
+def canvas_texts(c, k=1.0):
+    """Text items with positions in unscaled units, so the snapshot is the same at any display scaling."""
     items = []
     for it in c.find_all():
         if c.type(it) == "text":
             txt = c.itemcget(it, "text")
             if txt:
                 x, y = c.coords(it)
-                items.append(f"{round(y):5d} {round(x):5d}  {txt}")
+                items.append(f"{round(y / k):5d} {round(x / k):5d}  {txt}")
     return sorted(items)
 
 
@@ -149,21 +149,54 @@ def render():
             action()
             sw.draw()
             sw.update()
-            out[name] = canvas_texts(sw.c)
+            out[name] = canvas_texts(sw.c, app.k)
         app._close()
         return out
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+TOLERANCE = 8          # units: text may sit a few units off at another display scaling (font metrics)
+
+
+def _parse(line):
+    """'  y     x  text' -> (y, x, text); timer lines have no position -> (None, None, line)."""
+    parts = line.split(None, 2)
+    if len(parts) == 3 and parts[0].lstrip("-").isdigit() and parts[1].lstrip("-").isdigit():
+        return int(parts[0]), int(parts[1]), parts[2]
+    return None, None, line
+
+
+def _view_diff(a, b):
+    """Every text must match exactly; positions may differ by up to TOLERANCE units."""
+    from collections import defaultdict
+    pa, pb = defaultdict(list), defaultdict(list)
+    for ln in a:
+        y, x, t = _parse(ln)
+        pa[t].append((y, x))
+    for ln in b:
+        y, x, t = _parse(ln)
+        pb[t].append((y, x))
+    out = []
+    for t in sorted(set(pa) | set(pb)):
+        ra, rb = sorted(pa.get(t, []), key=lambda p: (p[0] or 0, p[1] or 0)), sorted(pb.get(t, []), key=lambda p: (p[0] or 0, p[1] or 0))
+        if len(ra) != len(rb):
+            out.append(f"'{t}': {len(ra)} -> {len(rb)} times")
+            continue
+        for (y1, x1), (y2, x2) in zip(ra, rb):
+            if y1 is not None and (abs(y1 - y2) > TOLERANCE or abs(x1 - x2) > TOLERANCE):
+                out.append(f"'{t}': moved from ({y1}, {x1}) to ({y2}, {x2})")
+                break
+    return out
+
+
 def differences(old, new, limit=12):
-    """Readable differences between two snapshots ([] if identical)."""
+    """Readable differences between two snapshots ([] if the same)."""
     lines = []
     for view in sorted(set(old) | set(new)):
-        a, b = old.get(view, []), new.get(view, [])
-        if a != b:
-            diff = [d for d in difflib.unified_diff(a, b, lineterm="", n=0) if d[:1] in "+-" and d[:3] not in ("---", "+++")]
-            lines.append(f"[{view}] {len(diff)} changed lines")
+        diff = _view_diff(old.get(view, []), new.get(view, []))
+        if diff:
+            lines.append(f"[{view}] {len(diff)} differences")
             lines += ["    " + d for d in diff[:limit]]
     return lines
 

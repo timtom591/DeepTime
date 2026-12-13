@@ -4,7 +4,7 @@ from collections import defaultdict
 from datetime import datetime, timedelta
 from ..config import ACCENT, ACCENT2, AMBER, DIM, FG, GREEN, RED
 from ..plan import todays_plan
-from ..insights import best_window, streaks, week_progress
+from ..insights import best_window, streaks, week_progress, interruption_summary
 from ..util import (bar_color, deadline_status, decreasing_weighted_avg, dur, mix, stars, week_pace, week_start)
 
 
@@ -226,12 +226,11 @@ class TodayMixin:
         rows.sort(key=lambda r: r[1])                # the day in order
         f_s, p_s = st.focus_paused(today, tag)
         prow = st.pause_rows(today, tag)
-        n_p = sum(r[3] for r in prow)
         firsts = [x[0] for x in sess]
         stats_row = [("longest", dur(max(x[1] for x in sess)) if sess else "–"),
                      ("first start", f"{min(firsts):%H:%M}" if firsts else "–"),
                      ("focus efficiency", f"{round(100 * f_s / (f_s + p_s))}%" if f_s + p_s else "–"),
-                     ("pauses", (f"{n_p}  ·  avg {self._mmss(p_s / n_p)}" if n_p else "none") if prow else "–")]
+                     ("pauses  ·  breaks", self._pause_break_text(st, today, tag) if prow else "–")]
         cw = W / len(stats_row)
         for k, (label, value) in enumerate(stats_row):
             self.text(X + k * cw, y, value, FG, self.f_ui)
@@ -294,6 +293,12 @@ class TodayMixin:
                 y += 19
             y += 27
         return y + 30
+
+    def _pause_break_text(self, st, since, tag):
+        s = interruption_summary(st.interruptions(since, tag))
+        if not s["pauses"] and not s["breaks"]:
+            return "none"
+        return f"{s['pauses']} pause{'s' * (s['pauses'] != 1)}  ·  {s['breaks']} break{'s' * (s['breaks'] != 1)}"
 
     def _plan(self, y):
         """What to do today to stay on track: your daily goal split between tags by what each needs."""
