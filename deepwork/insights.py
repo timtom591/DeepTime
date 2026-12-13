@@ -140,3 +140,12 @@ def personal_records(sessions, by_day):
     out["most_sessions"] = (dc, cnt[dc])
     out["earliest"] = min(sessions, key=lambda x: (x[0].hour, x[0].minute))
     return out
+
+
+def interruption_summary(rows):
+    """Counts and times of pauses and breaks from Store.interruptions rows, plus breaks that ran over."""
+    pauses = [r for r in rows if r[1] == "pause"]
+    breaks = [r for r in rows if r[1] == "break"]
+    over = [r[3] - r[2] for r in breaks if r[2] and r[3] > r[2] + 30]
+    return dict(pauses=len(pauses), pause_s=sum(r[3] for r in pauses), breaks=len(breaks),
+                break_s=sum(r[3] for r in breaks), over=len(over), over_s=sum(over))

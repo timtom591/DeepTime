@@ -5,6 +5,7 @@ Versions are `vX.Y`: **X** goes up for major changes (new data model, big redesi
 
 ## v3 — focus tools
 
+- **v3.11** Two ways to step away: 'pause' (open-ended, as before; Space / Insert) and 'break' (B): a timed break (5/10/15/30 min or no limit under the clock): it counts down, and when it's over the timer comes forward and flashes (optional sound) and counts how far over you are. Full screen: F11 or the 'full screen' link (Esc or F11 to leave; Esc no longer stops a session in full screen). Pauses and breaks are recorded separately: Today, Pauses and the end-of-session summary show both, with breaks that ran over.
 - **v3.10** Undo stop also un-earns badges that only the undone session earned; switching tag mid-session switches the progress bar to that tag's own average straight away.
 - **v3.9** Bug fixes: a paused timer no longer covers the stats or settings window while you use it; search treats % and _ literally; after the PC wakes from sleep, schedule items that were long past no longer all fire at once. New tools/bug_hunt.py (edge-case datasets + random actions).
 - **v3.7** Restructure: the 2,000-line stats.py is now a package of seven smaller files (common, base, charts, today, review, calendar, analysis), code moved unchanged; the snapshot test confirms all 3,727 lines on screen are identical.

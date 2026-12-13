@@ -249,6 +249,24 @@ class Store:
     def calendar_count(self):
         return self.c.execute("SELECT COUNT(*) FROM calendar_events").fetchone()[0]
 
+    def interruptions(self, since, tag=None):
+        """[(start dt, 'pause' | 'break', planned s or None, actual s)] for sessions started on or after `since`.
+        A break is a pause whose event carries its planned length."""
+        q = (f"SELECT e.session_id, e.ts, e.kind, e.value FROM events e JOIN sessions s ON s.id = e.session_id "
+             f"WHERE {DONE.replace('status', 's.status')} AND substr(s.start_ts, 1, 10) >= ?"
+             + (" AND s.label = ?" if tag else "") + " ORDER BY e.session_id, e.ts, e.id")
+        out, open_ = [], None
+        for sid, ts, kind, value in self.c.execute(q, (since.isoformat(), tag) if tag else (since.isoformat(),)):
+            t = datetime.fromisoformat(ts)
+            if open_ and (open_[0] != sid or kind in ("resume", "stop", "start")):
+                if open_[0] == sid:
+                    out.append((open_[1], "break" if open_[2] is not None else "pause",
+                                open_[2] or None, (t - open_[1]).total_seconds()))
+                open_ = None
+            if kind == "pause":
+                open_ = (sid, t, value)
+        return out
+
     def session_at(self, when, manual=None):
         """Id of the counted session whose span contains the moment `when` (newest if several).
         manual=True / False restricts to hand-added / timed sessions."""

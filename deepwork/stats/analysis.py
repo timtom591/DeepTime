@@ -4,7 +4,7 @@ from collections import defaultdict
 from datetime import timedelta
 from ..config import ACCENT, ACCENT2, AMBER, BG, DIM, FG, GREEN, GRID, HEAT
 from ..focus import BADGES, badge_metrics
-from ..insights import first_starts, pauses_by_week, rating_by_length, weekly_rhythm, LENGTH_EDGES, LENGTH_NAMES, length_bucket
+from ..insights import first_starts, pauses_by_week, rating_by_length, weekly_rhythm, LENGTH_EDGES, LENGTH_NAMES, length_bucket, interruption_summary
 from ..util import dur, split, stars, week_start
 
 
@@ -390,6 +390,10 @@ class AnalysisMixin:
         parts = [f"{N / (F / 3600):.1f} pauses per focused hour" if F else "no focus",
                  f"average pause {self._mmss(P / N)}" if N else "no pauses",
                  f"{round(100 * clean / len(rows))}% of sessions with no pause"]
+        ib = interruption_summary(self.app.store.interruptions(self.cutoff, self.tag_filter))
+        if ib["breaks"]:
+            parts.append(f"{ib['breaks']} break{'s' * (ib['breaks'] != 1)}, avg {self._mmss(ib['break_s'] / ib['breaks'])}"
+                         + (f", {ib['over']} ran over by avg {self._mmss(ib['over_s'] / ib['over'])}" if ib["over"] else ""))
         self.text(X, y + 160, "   ·   ".join(parts), DIM, width=W)
         return y + 202
 
