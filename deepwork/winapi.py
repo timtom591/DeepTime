@@ -157,6 +157,8 @@ def style_window(widget):
     """Windows 11: a dark title bar (instead of white) and rounded window corners. No effect elsewhere."""
     def apply():
         try:
+            if not widget.winfo_exists():                 # closed before the frame was styled
+                return
             u32 = _user32()
             hwnd = u32.GetParent(widget.winfo_id()) or widget.winfo_id()
             dwm = ctypes.windll.dwmapi
@@ -167,5 +169,9 @@ def style_window(widget):
             u32.SetWindowPos(hwnd, None, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0020)
         except Exception:
             pass
+    root = widget._root()                               # scheduled on the main window: survives this one closing
     for delay in (10, 300, 1500):                       # again once Windows has finished creating the frame
-        widget.after(delay, apply)
+        try:
+            root.after(delay, apply)
+        except Exception:
+            pass

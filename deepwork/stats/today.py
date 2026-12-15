@@ -173,7 +173,7 @@ class TodayMixin:
         tw = W / len(tiles)
         for i, (label, value, colour, font) in enumerate(tiles):
             self.text(X + i * tw, y + 54, value, colour, font)
-            self.text(X + i * tw, y + 80, label, DIM)
+            self.text(X + i * tw, y + 80, label[:1].upper() + label[1:], DIM)
 
         ty = y + 116                                 # timeline of today's focus, coloured by tag
         day0 = datetime.combine(today, datetime.min.time())
@@ -235,7 +235,7 @@ class TodayMixin:
         cw = W / len(stats_row)
         for k, (label, value) in enumerate(stats_row):
             self.text(X + k * cw, y, value, FG, self.f_ui)
-            self.text(X + k * cw, y + 18, label, DIM)
+            self.text(X + k * cw, y + 18, label[:1].upper() + label[1:], DIM)
         y += 46
 
         # time per tag today: one share bar with a legend underneath

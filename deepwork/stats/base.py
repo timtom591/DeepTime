@@ -215,6 +215,10 @@ class Stats(ChartsMixin, TodayMixin, ReviewMixin, CalendarMixin, AnalysisMixin, 
             cx += w
         return x
 
+    def _weekly_report(self):
+        from ..report import WeeklyReport
+        WeeklyReport(self.app)
+
     def measure_title(self, text):
         return tkfont.Font(font=self.f_title).measure(text) / self.k
 
@@ -451,7 +455,8 @@ class Stats(ChartsMixin, TodayMixin, ReviewMixin, CalendarMixin, AnalysisMixin, 
         self.text(X, y, "Statistics", FG, self.f_title)
         ax = X + 150
         ax = X + self.measure_title("Statistics") + 24
-        for lab, fn in (("Add session", self._add_session), ("Goals", self._edit_goals), ("Export", self._export)):
+        for lab, fn in (("Weekly report", self._weekly_report), ("Add session", self._add_session),
+                        ("Goals", self._edit_goals), ("Export", self._export)):
             ax = self.pill_button(ax, y + 4, lab, fn) + 8
         short = {"1 month": "1M", "3 months": "3M", "6 months": "6M", "1 year": "1Y", "all": "All"}
         self.seg(X + W, y + 4, [(d, short.get(name, name)) for name, d in self.PERIODS], self.period, self._set_period)
