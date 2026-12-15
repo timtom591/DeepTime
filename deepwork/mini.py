@@ -3,8 +3,8 @@ right-click = back to the full window."""
 import tkinter as tk
 
 from .winapi import style_window
-from .config import BG, DIM, BORDER, GREEN
-from .util import bar_color
+from .config import DIM, BORDER, GREEN, PANEL, FG
+from .util import bar_color, mix
 
 
 class Mini(tk.Toplevel):
@@ -17,7 +17,7 @@ class Mini(tk.Toplevel):
         self.attributes("-alpha", app.setting("mini_alpha"))
         self.protocol("WM_DELETE_WINDOW", app._close)       # closing the mini closes the app properly
         self.w, self.h = int(178 * k), int(46 * k)
-        self.c = tk.Canvas(self, width=self.w, height=self.h, bg=BG, highlightthickness=1,
+        self.c = tk.Canvas(self, width=self.w, height=self.h, bg=PANEL, highlightthickness=1,
                            highlightbackground=BORDER, cursor="hand2")
         self.c.pack()
         self.geometry("+%d+%d" % self._start_pos())
@@ -66,13 +66,13 @@ class Mini(tk.Toplevel):
             text, colour = a.clock.cget("text"), a.clock.cget("fg")
         else:
             text, colour = "start", DIM
-        c.create_text(32 * k, mid, text=text, fill=colour, font=(a.thin, 18), anchor="w")
+        c.create_text(32 * k, mid, text=text, fill=colour, font=(a.ui, 16, "bold"), anchor="w")
         if a.running and a.paused:
             c.create_text(self.w - 12 * k, mid, text="paused", fill=DIM, font=a.f_small, anchor="e")
         if a.running:
             f = a.elapsed / a.avg
             x0, x1, y = 12 * k, self.w - 12 * k, self.h - 8 * k
-            c.create_line(x0, y, x1, y, width=3 * k, capstyle="round", fill="#1E1E1E")
+            c.create_line(x0, y, x1, y, width=3 * k, capstyle="round", fill=mix(FG, PANEL, 0.82))
             c.create_line(x0, y, x0 + (x1 - x0) * min(f, 1.0) + 0.01, y, width=3 * k, capstyle="round", fill=bar_color(f))
 
     def flash(self, n=0):

@@ -1084,7 +1084,9 @@ class App(tk.Tk):
         x0, y0, x1, y1 = x0 + s / 2, y0 + s / 2, x1 - s / 2, y1 - s / 2
         c.create_oval(x0, y0, x1, y1, outline=mix(FG, BG, 0.86), width=s, tags="ring")
         if self.running:
-            f = self.elapsed / self.avg if self.avg else 0
+            countdown = self.mode == "countdown" and self.planned
+            # countdown: the ring fills clockwise and reaches 12 o'clock exactly at zero; timer: share of your average
+            f = (self.elapsed / self.planned if countdown else self.elapsed / self.avg if self.avg else 0)
             col = bar_color(f)
             if f >= 1:                                       # a full lap, then each extra lap brighter on top
                 c.create_oval(x0, y0, x1, y1, outline=col, width=s, tags="ring")
@@ -1099,9 +1101,10 @@ class App(tk.Tk):
             cx, cy, r = (x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 2
             px, py, d = cx + r * math.cos(ang), cy - r * math.sin(ang), s * 0.62
             c.create_oval(px - d, py - d, px + d, py + d, fill="#FFFFFF", outline=BG, width=2, tags="ring")
-            c.create_text((x0 + x1) / 2, y1 + s / 2 + 16 * self.k,
-                          text=f"{f * 100:.0f}% of your " + (f"#{self.avg_for} " if self.avg_for else "recent ")
-                          + f"average  ·  {dur(self.avg)}", fill=DIM, font=self.f_small, tags="ring")
+            label = (f"{f * 100:.0f}% of your {dur(self.planned)} countdown" if countdown else
+                     f"{f * 100:.0f}% of your " + (f"#{self.avg_for} " if self.avg_for else "recent ")
+                     + f"average  ·  {dur(self.avg)}")
+            c.create_text((x0 + x1) / 2, y1 + s / 2 + 16 * self.k, text=label, fill=DIM, font=self.f_small, tags="ring")
         c.tag_raise("clock")                                 # the time always sits on top
 
     def _show_progress(self):
