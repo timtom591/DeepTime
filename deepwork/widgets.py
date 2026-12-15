@@ -1,6 +1,7 @@
 """Shared dark-theme widgets."""
 import tkinter as tk
 
+from .winapi import style_window
 from .config import BG, FG, DIM, PANEL, BORDER, ACCENT, TAG_COLORS, GREEN
 from .util import clean_tag, star_points, clip_left, mix
 
@@ -35,6 +36,8 @@ class TagMenu(tk.Toplevel):
     def __init__(self, master, store, f_ui, f_small, current, on_pick,
                  anchor=None, editable=False, on_changed=None):
         super().__init__(master)
+        style_window(self)
+        self.after(1, lambda: recolour(self, BG, PANEL))
         self.store, self.f_ui, self.f_small = store, f_ui, f_small
         self.current, self.on_pick, self.anchor = current, on_pick, anchor
         self.editable, self.on_changed = editable, on_changed
@@ -410,3 +413,56 @@ class Switch(tk.Canvas):
 
     def cget(self, key):
         return ("on" if self.value else "off") if key == "text" else super().cget(key)
+
+
+
+class PillLabel(tk.Canvas):
+    """A fully rounded pill with text (the tag on the timer). Takes text= and fg= like a Label."""
+
+    def __init__(self, parent, font, k=1.0, fill=None):
+        from tkinter import font as tkfont
+        self._text, self._fg, self._font, self._fill, self.k = "", FG, font, fill or PANEL, k
+        self._f = tkfont.Font(font=font)
+        super().__init__(parent, height=int(self._f.metrics("linespace") + 14 * k), width=10, bg=BG,
+                         highlightthickness=0, cursor="hand2")
+        self._draw()
+
+    def _draw(self):
+        self.delete("all")
+        h = int(self.cget("height"))
+        w = self._f.measure(self._text) + int(36 * self.k)
+        super().config(width=w)
+        round_rect(self, 1, 1, w - 1, h - 1, (h - 2) / 2, fill=self._fill, outline="")
+        self.create_text(w / 2, h / 2, text=self._text, fill=self._fg, font=self._font)
+
+    def config(self, cnf=None, **kw):
+        changed = False
+        for key in ("text", "fg"):
+            if key in kw:
+                setattr(self, "_" + key, kw.pop(key))
+                changed = True
+        for key in ("padx", "pady", "highlightbackground"):
+            kw.pop(key, None)
+        if changed:
+            self._draw()
+        if cnf or kw:
+            return super().config(cnf, **kw)
+
+    configure = config
+
+    def cget(self, key):
+        return {"text": self._text, "fg": self._fg}.get(key) if key in ("text", "fg") else super().cget(key)
+
+
+def recolour(w, old, new):
+    """Give a popup the raised-card look: every old background becomes new; fields a touch lighter."""
+    for child in [w] + list(w.winfo_children()):
+        try:
+            if isinstance(child, tk.Entry):
+                child.config(bg=mix(FG, new, 0.90), highlightbackground=mix(FG, new, 0.90))
+            elif child.cget("bg") == old:
+                child.config(bg=new)
+        except tk.TclError:
+            pass
+        if child is not w:
+            recolour(child, old, new)

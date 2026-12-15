@@ -1,5 +1,7 @@
 """Bug hunt: edge-case datasets + random actions. Prints every exception with where it happened.
 Uses temporary databases only."""
+import os
+os.environ.setdefault("DEEPWORK_OFFSCREEN", "1")   # windows open off-screen: nothing pops up
 import random
 import shutil
 import sys

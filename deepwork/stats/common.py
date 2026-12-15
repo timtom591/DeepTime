@@ -1,5 +1,6 @@
 """Stats sections list, layout helpers and the 'sections' dialog."""
 import tkinter as tk
+from ..winapi import style_window
 from ..config import ACCENT2, BG, DIM, FG, GREEN
 from ..widgets import link
 
@@ -57,6 +58,7 @@ class SectionsDialog(tk.Toplevel):
 
     def __init__(self, stats):
         super().__init__(stats)
+        style_window(self)
         self.s = stats
         self.title("Stats sections")
         self.configure(bg=BG)

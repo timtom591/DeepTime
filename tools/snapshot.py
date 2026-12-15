@@ -6,6 +6,8 @@ fixed moment (Wed 9 Dec 2026, 15:30). It proves a restructure changes nothing on
 
 Uses a temporary database: your real data is never read or touched.
 """
+import os
+os.environ.setdefault("DEEPWORK_OFFSCREEN", "1")   # windows open off-screen: nothing pops up
 import json
 import random
 import shutil

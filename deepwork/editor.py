@@ -2,6 +2,7 @@
 import tkinter as tk
 from datetime import datetime, date, timedelta
 
+from .winapi import style_window
 from .config import BG, FG, DIM, ACCENT2, RED
 from .util import dur, parse_duration
 from .widgets import link, entry, TagMenu, StarRating, HintEntry
@@ -10,6 +11,7 @@ from .widgets import link, entry, TagMenu, StarRating, HintEntry
 class _Dialog(tk.Toplevel):
     def __init__(self, master, app, title):
         super().__init__(master)
+        style_window(self)
         self.app = app
         self.title(title)
         self.configure(bg=BG, padx=int(28 * app.k), pady=int(20 * app.k))

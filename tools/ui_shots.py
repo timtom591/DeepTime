@@ -1,3 +1,5 @@
+import os
+os.environ.setdefault("DEEPWORK_OFFSCREEN", "shots")   # must be on screen to be captured; no taskbar button
 import sys, shutil, ctypes, ctypes.wintypes as W; sys.path.insert(0, r"C:\Users\gaksa\Deepwork")
 from pathlib import Path
 from PIL import Image
