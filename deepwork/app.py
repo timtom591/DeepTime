@@ -20,7 +20,7 @@ except ImportError:
 from .focus import (SoundPlayer, AppBlocker, parse_app_list, parse_schedule, due_items, parse_ics, fetch_ics,
                     badge_metrics, earned_badges)
 from .store import Store
-from .util import fmt, hm, dur, now_iso, bar_color, pick_font, week_start, deadline_status, mix
+from .util import fmt, dur, now_iso, bar_color, pick_font, week_start, deadline_status, mix
 from .widgets import link, select, TagMenu, StarRating, HintEntry, Segmented, RoundButton, PillLabel
 from .winapi import style_window, enable_dpi_awareness, flash_taskbar, GlobalHotkey, HOTKEYS, pin_topmost, own_window_active
 from .stats import Stats
@@ -95,6 +95,7 @@ class App(tk.Tk):
         self._notice_job, self._cal_result, self._cal_busy = None, None, False
         self._sched_prev = datetime.now()
         self._block_job = self._minute_job = None
+        self._first_job = self.after(700, self._first_run_and_monday)
         if self.setting("theme") != THEME:                   # e.g. after the theme file was changed directly
             self.set_setting("theme", THEME)
         self.after_idle(self._layout_dial)
@@ -110,10 +111,10 @@ class App(tk.Tk):
         self.seg = Segmented(row, [("timer", "Timer"), ("countdown", "Countdown")], "timer", self._set_mode,
                              self.f_small, self.k)
         self.seg.pack(side="left", padx=(0, 14))
-        link(row, "stats", self._open_stats, self.f_small).pack(side="left", padx=8)
-        link(row, "mini", self.enter_mini, self.f_small).pack(side="left", padx=8)
-        link(row, "settings", self._open_settings, self.f_small).pack(side="left", padx=8)
-        self.full_link = link(row, "full screen", self.toggle_fullscreen, self.f_small)
+        link(row, "Stats", self._open_stats, self.f_small).pack(side="left", padx=8)
+        link(row, "Mini", self.enter_mini, self.f_small).pack(side="left", padx=8)
+        link(row, "Settings", self._open_settings, self.f_small).pack(side="left", padx=8)
+        self.full_link = link(row, "Full screen", self.toggle_fullscreen, self.f_small)
         self.full_link.pack(side="left", padx=8)
 
         # clock + progress pill
@@ -160,7 +161,7 @@ class App(tk.Tk):
         self._show_tag()
 
         # session note, writable before you start (Enter starts the session) and while it runs
-        self.plan = HintEntry(self, self.f_small, "what are you working on?", width=36)
+        self.plan = HintEntry(self, self.f_small, "What are you working on?", width=36)
         self.plan.pack(pady=(10, 0), ipady=3)
         self.plan.bind("<Return>", lambda e: self._plan_return())
         self.plan.bind("<Escape>", lambda e: (self.focus_set(), "break")[1])
@@ -189,7 +190,7 @@ class App(tk.Tk):
         tk.Label(rr, text="focus", bg=BG, fg=DIM, font=self.f_small).pack(side="left", padx=(0, 10))
         self.stars = StarRating(rr, self.k, on_change=self._rate, size=17)
         self.stars.pack(side="left")
-        self.note = HintEntry(self.post, self.f_small, "what did you get done?  ·  Enter to save", width=36)
+        self.note = HintEntry(self.post, self.f_small, "What did you get done?  ·  Enter to save", width=36)
         self.note.pack(pady=(8, 0), ipady=3)
         self.note.bind("<FocusIn>", self._note_focus_in, add="+")
         self.note.bind("<FocusOut>", self._note_focus_out, add="+")
@@ -250,7 +251,7 @@ class App(tk.Tk):
     # ------------------------------------------------------------ tags
     def _show_tag(self):
         colour = self.store.tag_colors().get(self.cur_tag) or FG
-        self.tag_lbl.config(text=f"#  {self.cur_tag}" if self.cur_tag else "+  add tag",
+        self.tag_lbl.config(text=f"●  {self.cur_tag}" if self.cur_tag else "+  Add tag",
                             fg=colour if self.cur_tag else DIM)
         self.tag_colour = colour if self.cur_tag else None
         self._show_deadline()
@@ -303,13 +304,17 @@ class App(tk.Tk):
         t, g = date.today(), self.store.goals()
         live = self.elapsed if self.running else 0           # the session in progress counts too
 
+        def short(secs):                                   # 5h, 1h30, 45m
+            h, m = divmod(int(round(secs / 60)), 60)
+            return f"{h}h" if h and not m else f"{h}h {m:02d}m" if h else f"{m}m"
+
         def part(name, secs, goal):
-            s = f"{name} {hm(secs)}"
+            s = f"{name}  {dur(secs)}"
             if goal:
-                s += f" / {hm(goal)}" + ("  ✓" if secs >= goal else "")
+                s += f" of {short(goal)}" + ("  ✓" if secs >= goal else "")
             return s
-        return "   ·   ".join([part("today", self.store.total(t.isoformat()) + live, g.get(("", "day"))),
-                               part("week", self.store.total(week_start(t).isoformat()) + live, g.get(("", "week")))])
+        return "     ".join([part("Today", self.store.total(t.isoformat()) + live, g.get(("", "day"))),
+                             part("This week", self.store.total(week_start(t).isoformat()) + live, g.get(("", "week")))])
 
     def refresh(self):
         self.seg.set(self.mode)
@@ -574,7 +579,7 @@ class App(tk.Tk):
         if self.mini is not None and self.mini.winfo_exists():
             self.mini.destroy()
         self.sound.stop()
-        for job in (self._block_job, self._minute_job, self._notice_job):   # nothing may fire after closing
+        for job in (self._block_job, self._minute_job, self._notice_job, self._first_job):   # nothing fires after closing
             if job:
                 try:
                     self.after_cancel(job)
@@ -725,7 +730,7 @@ class App(tk.Tk):
         if not items:
             self.today_row.pack_forget()
             return
-        tk.Label(self.today_row, text="today", bg=BG, fg=DIM, font=self.f_small).pack(side="left", padx=(0, 4))
+        tk.Label(self.today_row, text="Today", bg=BG, fg=DIM, font=self.f_small).pack(side="left", padx=(0, 4))
         colours = self.store.tag_colors()
         for it in items[:4]:
             name = "total" if it["tag"] is None else it["tag"][:14]
@@ -787,6 +792,15 @@ class App(tk.Tk):
         self.avg_for = per if tag_avg else None   # the bar says whose average it is
         self.avg = tag_avg or self.store.avg_duration(*args) or DEFAULT_AVG_S
         self._avg_tag = self.cur_tag
+
+    def _first_run_and_monday(self):
+        """New users get the welcome sheet; on Mondays, a quiet note that last week's report is ready."""
+        from .onboarding import maybe_welcome
+        maybe_welcome(self)
+        today = date.today()
+        if today.weekday() == 0 and self.store.get("report_noted") != today.isoformat() and self.store.sessions():
+            self.store.set("report_noted", today.isoformat())
+            self.notice("Your weekly report is ready  ·  Stats → Weekly report", 12)
 
     def _plan_pick(self, tag, left):
         """Click a plan item: switch to its tag and, when idle, count down what is left of it today."""
@@ -1203,12 +1217,12 @@ class App(tk.Tk):
             self.clock.config(font=(self.thin, size))
             self.bar_scale = 3.0
             self.top_pad.config(height=int(self.winfo_screenheight() * 0.12))
-            self.full_link.config(text="exit full screen")
+            self.full_link.config(text="Exit full screen")
         else:
             self.clock.config(font=self.f_clock)
             self.bar_scale = 1.0
             self.top_pad.config(height=1)
-            self.full_link.config(text="full screen")
+            self.full_link.config(text="Full screen")
         self.bar.config(width=int(240 * self.k * self.bar_scale), height=int(26 * self.k * (1.4 if self.full else 1)))
         self._layout_dial()
         if self.running:

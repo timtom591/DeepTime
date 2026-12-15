@@ -267,9 +267,29 @@ class Segmented(tk.Canvas):
         self.draw()
 
     def set(self, value):
-        if value != self.value:
-            self.value = value
-            self.draw()
+        """Select a value; the highlight slides across (ease-out, about 0.1 s) like iOS."""
+        if value == self.value:
+            return
+        old, new = self._span(self.value), self._span(value)
+        self.value = value
+        if not old or not new or not self.winfo_ismapped():
+            return self.draw()
+        steps = 6
+
+        def frame(i=1):
+            e = 1 - (1 - i / steps) ** 3
+            self.draw((old[0] + (new[0] - old[0]) * e, old[1] + (new[1] - old[1]) * e))
+            if i < steps:
+                self.after(16, frame, i + 1)
+        frame()
+
+    def _span(self, value):
+        x = 2
+        for (val, _), w in zip(self.options, self.widths):
+            if val == value:
+                return (x, w)
+            x += w
+        return None
 
     def cget(self, key):
         if key == "text":
@@ -285,16 +305,16 @@ class Segmented(tk.Canvas):
                 return
             x += w
 
-    def draw(self):
+    def draw(self, highlight=None):
         self.delete("all")
         h = self.h
         round_rect(self, 1, 1, sum(self.widths) + 3, h + 3, h / 2, fill=mix(FG, BG, 0.86), outline="")
+        hl = highlight or self._span(self.value)
+        if hl:
+            round_rect(self, hl[0] + 1, 3, hl[0] + hl[1] - 1, h + 1, (h - 2) / 2, fill=mix(FG, BG, 0.70), outline="")
         x = 2
         for (val, lab), w in zip(self.options, self.widths):
-            on = val == self.value
-            if on:
-                round_rect(self, x + 1, 3, x + w - 1, h + 1, (h - 2) / 2, fill=mix(FG, BG, 0.70), outline="")
-            self.create_text(x + w / 2, h / 2 + 2, text=lab, fill=FG if on else DIM, font=self.font)
+            self.create_text(x + w / 2, h / 2 + 2, text=lab, fill=FG if val == self.value else DIM, font=self.font)
             x += w
 
 
@@ -322,7 +342,8 @@ class RoundButton(tk.Canvas):
         s, col = self._size, self._tint()
         self.create_oval(2, 2, s - 2, s - 2, fill=mix(col, BG, 0.62 if hover else 0.74), outline="")
         self.create_oval(5, 5, s - 5, s - 5, outline=mix(col, BG, 0.45), width=1)
-        self.create_text(s / 2, s / 2, text=self._text, fill=col, font=self._font, width=s - 12, justify="center")
+        self.create_text(s / 2, s / 2, text=self._text[:1].upper() + self._text[1:], fill=col, font=self._font,
+                         width=s - 12, justify="center")
 
     def config(self, cnf=None, **kw):
         if "text" in kw:
@@ -376,16 +397,24 @@ class Switch(tk.Canvas):
 
     def _click(self, _):
         self.value = not self.value
-        self.draw()
+        self._slide()
         self.on_change(self.value)
 
-    def draw(self):
+    def _slide(self, i=1, steps=6):
+        """The knob slides and the track fades to green (ease-out, about 0.1 s)."""
+        e = 1 - (1 - i / steps) ** 3
+        self.draw(e if self.value else 1 - e)
+        if i < steps:
+            self.after(16, self._slide, i + 1, steps)
+
+    def draw(self, p=None):
         from . import config
         self.delete("all")
         w, h = self.w, self.h
-        round_rect(self, 1, 1, w - 1, h - 1, (h - 2) / 2, fill=config.GREEN if self.value else mix(FG, BG, 0.72), outline="")
+        p = (1.0 if self.value else 0.0) if p is None else p
+        round_rect(self, 1, 1, w - 1, h - 1, (h - 2) / 2, fill=mix(mix(FG, BG, 0.72), config.GREEN, p), outline="")
         d = h - 6
-        x = w - d - 3 if self.value else 3
+        x = 3 + (w - d - 6) * p
         self.create_oval(x, 3, x + d, 3 + d, fill="#FFFFFF", outline="")
 
     def cget(self, key):

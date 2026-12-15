@@ -41,10 +41,15 @@ if ($running) {
 }
 
 Write-Host "Building..."
-python -m PyInstaller --noconfirm --onedir --noconsole --name DeepWork --icon "$d\deepwork.ico" `
-    --exclude-module numpy --exclude-module PIL --exclude-module pandas `
-    --distpath "$d\app" --workpath "$d\build_tmp" --specpath "$d\build_tmp" "$d\run.py" 2>&1 | Out-Null
-$ok = $LASTEXITCODE -eq 0
+# Windows (or antivirus) can hold the old exe for a few seconds after the app closes: retry before giving up.
+$ok = $false
+for ($attempt = 1; $attempt -le 3 -and -not $ok; $attempt++) {
+    if ($attempt -gt 1) { Start-Sleep -Seconds 5 }
+    python -m PyInstaller --noconfirm --onedir --noconsole --name DeepWork --icon "$d\deepwork.ico" `
+        --exclude-module numpy --exclude-module PIL --exclude-module pandas `
+        --distpath "$d\app" --workpath "$d\build_tmp" --specpath "$d\build_tmp" "$d\run.py" 2>&1 | Out-Null
+    $ok = $LASTEXITCODE -eq 0
+}
 Remove-Item "$d\build_tmp" -Recurse -Force -ErrorAction SilentlyContinue
 if (-not $ok) { Write-Host "Build failed."; exit 1 }
 
