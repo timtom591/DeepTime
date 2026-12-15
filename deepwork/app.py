@@ -190,12 +190,18 @@ class App(tk.Tk):
         tk.Label(rr, text="focus", bg=BG, fg=DIM, font=self.f_small).pack(side="left", padx=(0, 10))
         self.stars = StarRating(rr, self.k, on_change=self._rate, size=17)
         self.stars.pack(side="left")
-        self.note = HintEntry(self.post, self.f_small, "What did you get done?  ·  Enter to save", width=36)
+        self.note = HintEntry(self.post, self.f_small, "What did you get done?", width=36)
         self.note.pack(pady=(8, 0), ipady=3)
         self.note.bind("<FocusIn>", self._note_focus_in, add="+")
         self.note.bind("<FocusOut>", self._note_focus_out, add="+")
         self.note.bind("<Return>", lambda e: self._save_note())
         self.note.bind("<Escape>", lambda e: (self._end_post(), "break")[1])
+        # the note saves itself as you type (and when you click away or close the app): no Enter needed
+        self.note.bind("<KeyRelease>", lambda e: self._schedule_note_save(), add="+")
+        self.note.bind("<FocusOut>", lambda e: self._autosave_note(), add="+")
+        self.post_saved = tk.Label(self.post, text="", bg=BG, fg=DIM, font=self.f_small)
+        self.post_saved.pack(pady=(4, 0))
+        self._note_job = None
         self.saved_note = None
 
         # keys and window events
@@ -571,6 +577,8 @@ class App(tk.Tk):
             pass
 
     def _close(self):
+        if self.post_visible:                              # a note typed just before closing is kept
+            self._autosave_note()
         if self.tag_pop is not None and self.tag_pop.winfo_exists():
             self.tag_pop.destroy()
         self._finish("window_closed")
@@ -629,6 +637,25 @@ class App(tk.Tk):
         self.plan.pack(before=self.ctl, pady=(10, 0), ipady=3)
         self.focus_set()
         self.refresh()
+
+    def _schedule_note_save(self):
+        if self._note_job:
+            self.after_cancel(self._note_job)
+        self._note_job = self.after(500, self._autosave_note)
+        if self.post_job and self.setting("post_session_s"):   # typing keeps the prompt open
+            self._arm_post_timer()
+
+    def _autosave_note(self):
+        """Save the note if it changed, and say so quietly."""
+        self._note_job = None
+        if not (self.post_visible and self.last_sid):
+            return
+        text = self.note.value() or None
+        if text != self.saved_note:
+            self.store.update(self.last_sid, note=text)
+            self.saved_note = text
+            self.post_saved.config(text="Saved ✓")
+            self.after(1800, lambda: self.post_saved.winfo_exists() and self.post_saved.config(text=""))
 
     def _rate(self, n):
         if self.post_visible and self.last_sid:
