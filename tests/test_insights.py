@@ -62,6 +62,23 @@ class InsightsTests(unittest.TestCase):
         s = interruption_summary(rows)
         self.assertEqual((s["pauses"], s["breaks"], s["over"], s["over_s"]), (1, 2, 1, 120))
 
+    def test_pace_curves(self):
+        from deepwork.insights import cumulative_curve, usual_curve, pace_verdict
+        d = date(2026, 12, 9)
+        iv = [(datetime(2026, 12, 9, 9), datetime(2026, 12, 9, 10), "X"),
+              (datetime(2026, 12, 8, 8), datetime(2026, 12, 8, 10), "X"),
+              (datetime(2026, 12, 7, 9), datetime(2026, 12, 7, 9, 30), "X")]
+        cur = cumulative_curve(iv, d, 60, until=datetime(2026, 12, 9, 9, 30))
+        self.assertEqual(len(cur), 25)
+        self.assertEqual((cur[9], cur[10]), (0.0, 1800.0))               # 09:00 nothing yet, 10:00 point = now (09:30)
+        self.assertIsNone(cur[12])                                        # the future
+        usual, n = usual_curve(iv, [date(2026, 12, 8), date(2026, 12, 7), date(2026, 12, 6)], 60)
+        self.assertEqual(n, 2)                                            # the empty day doesn't count
+        self.assertEqual(usual[10], (7200 + 1800) / 2)
+        self.assertEqual(pace_verdict(3000, 2000)[0], "above")
+        self.assertEqual(pace_verdict(2000, 3000)[0], "below")
+        self.assertEqual(pace_verdict(2000, 2300)[0], "on")
+
     def test_personal_records(self):
         ss = [sess(datetime(2026, 12, 1, 9), 120, pauses=2), sess(datetime(2026, 12, 1, 14), 60),
               sess(datetime(2026, 12, 8, 6, 45), 30)]

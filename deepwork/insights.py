@@ -4,7 +4,7 @@ and reused by other versions of the app (Mac, web). Inputs are plain data: sessi
 """
 import statistics
 from collections import defaultdict
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 
 from .util import split, week_start
 
@@ -149,3 +149,37 @@ def interruption_summary(rows):
     over = [r[3] - r[2] for r in breaks if r[2] and r[3] > r[2] + 30]
     return dict(pauses=len(pauses), pause_s=sum(r[3] for r in pauses), breaks=len(breaks),
                 break_s=sum(r[3] for r in breaks), over=len(over), over_s=sum(over))
+
+
+def cumulative_curve(intervals, day, step_min=5, until=None):
+    """Running total of focus (seconds) every step_min minutes through `day`, 00:00 to 24:00
+    (24*60/step_min + 1 values). Points after `until` are None (the future)."""
+    d0 = datetime.combine(day, time.min)
+    d1 = d0 + timedelta(days=1)
+    spans = [(max(a, d0), min(b, d1)) for a, b, _ in intervals if b > d0 and a < d1]
+    out = []
+    for i in range(24 * 60 // step_min + 1):
+        edge = d0 + timedelta(minutes=step_min * i)
+        if until is not None and edge > until + timedelta(minutes=step_min):
+            out.append(None)
+            continue
+        cut = min(edge, until) if until is not None else edge
+        out.append(sum(max(0.0, (min(b, cut) - a).total_seconds()) for a, b in spans if a < cut))
+    return out
+
+
+def usual_curve(intervals, days, step_min=5):
+    """(average running total through the day over the given days that had any focus, how many such days)."""
+    curves = [cumulative_curve(intervals, d, step_min) for d in days]
+    curves = [cv for cv in curves if cv[-1] > 0]
+    if not curves:
+        return None, 0
+    return [sum(cv[i] for cv in curves) / len(curves) for i in range(len(curves[0]))], len(curves)
+
+
+def pace_verdict(today_s, usual_s, tolerance_s=600):
+    """('above' | 'below' | 'on', difference in seconds): within tolerance counts as on your usual pace."""
+    diff = today_s - usual_s
+    if abs(diff) < tolerance_s:
+        return "on", diff
+    return ("above" if diff > 0 else "below"), diff

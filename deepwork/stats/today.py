@@ -2,10 +2,11 @@
 import statistics
 from collections import defaultdict
 from datetime import datetime, timedelta
-from ..config import ACCENT, ACCENT2, AMBER, DIM, FG, GREEN, PANEL, RED
+from ..config import ACCENT, ACCENT2, AMBER, DIM, FG, GREEN, GRID, PANEL, RED
 from ..plan import todays_plan
 from ..widgets import round_rect
-from ..insights import best_window, streaks, week_progress, interruption_summary
+from ..insights import (best_window, streaks, week_progress, interruption_summary, cumulative_curve, usual_curve,
+                        pace_verdict)
 from ..util import (bar_color, deadline_status, decreasing_weighted_avg, dur, mix, stars, week_pace, week_start)
 
 
@@ -217,7 +218,74 @@ class TodayMixin:
             c.create_line(px(now), ty - 10, px(now), ty + 10, fill=ACCENT2, width=1.5 * self.k)
         if not spans:
             self.text(X + W / 2, ty, "no deep work logged yet today", DIM, anchor="center")
-        return self._today_details(ty + 50, sess)
+        y = self._pace(ty + 50)                           # today's running total vs your usual day
+        return self._today_details(y, sess)
+
+    def _pace(self, y):
+        """Running total of focus through the day: today (blue) against your usual day (grey), with the
+        current time marked and a verdict. 'Usual' = average of your study days in the last 4 weeks."""
+        X, W, c, today = self.X, self.W, self.c, self.today
+        now = datetime.now()
+        step = 5
+        days = [today - timedelta(days=i) for i in range(1, 29)]
+        usual, n_days = usual_curve(self.iv, days, step)
+        cur = cumulative_curve(self.iv, today, step, until=now)
+        n = len(cur)
+        idx = min(n - 1, (now.hour * 60 + now.minute) // step)
+        t_now = next((v for v in reversed(cur[:idx + 1]) if v is not None), 0.0)
+        self.text(X, y, "Today vs your usual day", FG, self.f_subhead)
+        if usual:
+            kind, diff = pace_verdict(t_now, usual[idx])
+            verdict, colour = {"above": (f"▲ Above your usual by {dur(diff)} at {now:%H:%M}", GREEN),
+                               "below": (f"▼ Below your usual by {dur(-diff)} at {now:%H:%M}", RED),
+                               "on": (f"Right on your usual pace at {now:%H:%M}", ACCENT2)}[kind]
+            self.text(X + W, y, verdict, colour, self.f_ui, anchor="e")
+            sub = f"Running total of focus through the day  ·  usual = average of your last {n_days} study days"
+        else:
+            sub = "Running total of focus through the day  ·  your usual day appears once you have some history"
+        self.text(X, y + 20, sub, DIM)
+        cx, cw, ch, gy = X + 52, W - 112, 120, y + 54
+        top = max([v for v in cur if v] + (usual or [0.0]) + [3600.0]) * 1.08
+        px = lambda i: cx + cw * i / (n - 1)
+        py = lambda v: gy + ch - ch * v / top
+        peak = top / 1.08                              # round gridlines: 30m, 1h, 2h or 3h apart, at most 4
+        tick = next((t for t in (1800, 3600, 7200, 10800, 14400) if peak / t <= 4), 21600)
+        v = tick
+        while v <= top:
+            c.create_line(cx, py(v), cx + cw, py(v), fill=GRID, dash=(2, 4))
+            self.text(cx - 8, py(v), f"{v // 3600}h" if v % 3600 == 0 else dur(v), DIM, anchor="e")
+            v += tick
+        c.create_line(cx, gy + ch, cx + cw, gy + ch, fill=mix(FG, PANEL, 0.80))
+        for h in range(0, 25, 3):
+            self.text(px(h * 60 // step), gy + ch + 12, f"{h:02d}", DIM, anchor="center")
+        if usual:
+            pts = [coord for i, v in enumerate(usual) for coord in (px(i), py(v))]
+            c.create_line(*pts, fill=mix(FG, PANEL, 0.45), width=2, joinstyle="round")
+        pts = [coord for i, v in enumerate(cur) if v is not None for coord in (px(i), py(v))]
+        if len(pts) >= 4:
+            c.create_line(*pts, fill=ACCENT, width=2.6, joinstyle="round", capstyle="round")
+        nx = cx + cw * ((now.hour * 60 + now.minute) / step) / (n - 1)
+        c.create_line(nx, gy - 6, nx, gy + ch, fill=mix(ACCENT2, PANEL, 0.35), dash=(3, 3))
+        for v, col in ((usual[idx] if usual else None, mix(FG, PANEL, 0.25)), (t_now, ACCENT)):
+            if v is not None:
+                c.create_oval(nx - 4, py(v) - 4, nx + 4, py(v) + 4, fill=col, outline=PANEL, width=2)
+        lx = X
+        for name, col in (("Today", ACCENT), ("Usual day", mix(FG, PANEL, 0.45))):
+            c.create_oval(lx, gy + ch + 32, lx + 8, gy + ch + 40, fill=col, outline="")
+            self.text(lx + 14, gy + ch + 36, name, DIM)
+            lx += self.measure(name) + 40
+
+        def describe(px_, _py):
+            i = max(0, min(n - 1, round(px_ / cw * (n - 1))))
+            m = i * step
+            parts = [f"{m // 60:02d}:{m % 60:02d}"]
+            if cur[i] is not None:
+                parts.append(f"today {dur(cur[i])}")
+            if usual:
+                parts.append(f"usual {dur(usual[i])}")
+            return "   ·   ".join(parts)
+        self.raster(cx, gy, cw, ch, [], describe, self.tip_today)
+        return gy + ch + 62
 
     def _today_details(self, y, sess):
         """Today in more detail: a few numbers, time per tag, and every session with its note."""
