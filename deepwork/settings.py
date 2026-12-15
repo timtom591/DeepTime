@@ -5,11 +5,12 @@ import tkinter as tk
 from datetime import datetime
 from tkinter import filedialog
 
-from .config import (BG, FG, DIM, GRID, GREEN, RED, ACCENT2, DATA_DIR, APP_VERSION, THEME_CHOICES, THEME_FILE,
+from .config import (BG, PANEL, FG, DIM, GRID, GREEN, RED, ACCENT2, DATA_DIR, APP_VERSION, THEME_CHOICES, THEME_FILE,
                      THEME)
+from .util import mix
 from .focus import SOUNDS, parse_app_list, visible_apps, parse_schedule, next_due
 from .editor import _Dialog
-from .widgets import Choice, link, HintEntry
+from .widgets import Choice, link, HintEntry, Card, Switch, Segmented
 
 
 class SettingsDialog(_Dialog):
@@ -19,24 +20,43 @@ class SettingsDialog(_Dialog):
         cols.pack(fill="x")
         left, right = tk.Frame(cols, bg=BG), tk.Frame(cols, bg=BG)
         left.pack(side="left", anchor="n")
-        right.pack(side="left", anchor="n", padx=(int(36 * app.k), 0))
-        self._col = left
+        right.pack(side="left", anchor="n", padx=(int(28 * app.k), 0))
+        self._base = self._col = left
+        self._cards, k = [], app.k
 
         def section(title):
-            tk.Label(self._col, text=title, bg=BG, fg=FG, font=(app.ui, 11), anchor="w").pack(fill="x", pady=(14, 4))
+            """A grey group heading above a rounded card; rows and links go inside the card."""
+            tk.Label(self._base, text=title.upper(), bg=BG, fg=DIM, font=self.f_small, anchor="w").pack(
+                fill="x", padx=(int(14 * k), 0), pady=(int(12 * k), int(4 * k)))
+            card = Card(self._base, k)
+            card.pack(fill="x")
+            self._cards.append(card)
+            self._col, self._rows = card.inner, 0
 
         def row(label, key, options, width=30):
-            f = tk.Frame(self._col, bg=BG)
-            f.pack(fill="x", pady=2)
-            tk.Label(f, text=label, bg=BG, fg=DIM, font=self.f_ui, width=width, anchor="w").pack(side="left")
-            Choice(f, self.f_small, options, app.setting(key), lambda v, key=key: self._set(key, v)).pack(side="left")
+            """Label on the left, control on the right: a switch for on/off, a segmented control otherwise."""
+            if self._rows:
+                sep = tk.Frame(self._col, bg=mix(FG, PANEL, 0.88), height=1)
+                sep._row = True
+                sep.pack(fill="x", padx=(int(14 * k), 0))
+            self._rows += 1
+            f = tk.Frame(self._col, bg=PANEL)
+            f._row = True
+            f.pack(fill="x", padx=int(14 * k), pady=int(6 * k))
+            tk.Label(f, text=label, bg=PANEL, fg=FG, font=self.f_ui, width=width, anchor="w").pack(side="left")
+            if {v for v, _ in options} == {True, False} and all(isinstance(v, bool) for v, _ in options):
+                Switch(f, app.setting(key), lambda v, key=key: self._set(key, v), k).pack(side="right")
+            else:
+                seg = Segmented(f, options, app.setting(key), None, self.f_small, k, bg=PANEL)
+                seg.on_change = lambda v, key=key, seg=seg: (seg.set(v), self._set(key, v))
+                seg.pack(side="right", padx=(int(12 * k), 0))
 
         section("Timer")
         row("Default countdown", "countdown_min", [(25, "25m"), (45, "45m"), (50, "50m"), (60, "60m"), (90, "90m")])
-        row("When a countdown ends", "flash", [(True, "flash"), (False, "just count on")])
+        row("Flash when a countdown ends", "flash", [(True, "flash"), (False, "just count on")])
         row("Stay on top while paused", "top_when_paused", [(True, "yes"), (False, "no")])
         row("Break length (break button / B)", "break_min", [(5, "5m"), (10, "10m"), (15, "15m"), (30, "30m"), (0, "no limit")])
-        row("When a break is over", "break_sound", [(False, "flash"), (True, "flash + sound")])
+        row("Sound when a break is over", "break_sound", [(False, "flash"), (True, "flash + sound")])
         row("Rating and note prompt stays", "post_session_s", [(30, "30s"), (45, "45s"), (90, "90s"), (0, "until closed")])
         section("Progress bar")
         row("Average of your last", "avg_last_n", [(6, "6 sessions"), (10, "10"), (20, "20")])
@@ -48,66 +68,83 @@ class SettingsDialog(_Dialog):
         row("Key", "hotkey", [("insert", "Insert"), ("pause", "Pause"), ("scroll", "Scroll Lock"), ("f8", "F8"), ("off", "off")])
         self.hk_status = tk.Label(self._col, text="", bg=BG, fg=DIM, font=self.f_small, anchor="w")
         self.hk_status.pack(fill="x", pady=(2, 0))
-        section("Mini mode")
-        row("Switch to mini when a session starts", "mini_auto", [(True, "yes"), (False, "no")])
-        row("Opacity", "mini_alpha", [(1.0, "100%"), (0.92, "92%"), (0.8, "80%"), (0.65, "65%")])
-        section("Today's plan")
-        row("Show on the timer window", "show_plan", [(True, "yes"), (False, "no")])
-        section("Week heatmap")
-        row("Hide night hours unless used", "night_hours", [("22-5", "22:00–05:00"), ("23-6", "23:00–06:00"), ("0-0", "never")])
+        section("Appearance")
+        row("Theme", "theme", THEME_CHOICES, 30)
+        f = tk.Frame(self._col, bg=BG)
+        f.pack(fill="x", pady=2)
+        self.theme_row = f
+        self.theme_note = tk.Label(f, text="", bg=BG, fg=DIM, font=self.f_small)
+        self.theme_note.pack(side="left")
+        self.restart_link = link(f, "restart now", app.restart, self.f_small, ACCENT2)
         section("Data")
         f = tk.Frame(self._col, bg=BG)
         f.pack(fill="x", pady=2)
         link(f, "open data folder", lambda: os.startfile(DATA_DIR), self.f_ui, ACCENT2).pack(side="left", padx=(0, 18))
         link(f, "open backups", lambda: os.startfile(DATA_DIR / "backups"), self.f_ui, ACCENT2).pack(side="left")
 
+
         # ---------------------------------------------------------------- right column: focus tools
-        self._col = right
+        self._base = self._col = right
         section("Focus sounds  ·  play while you focus")
         row("Sound", "sound", SOUNDS, 16)
         row("Volume", "sound_vol", [("low", "low"), ("medium", "medium"), ("high", "high")], 16)
 
         section("Blocking  ·  minimises chosen apps while you focus")
         row("Block apps", "block_on", [(True, "on"), (False, "off")], 16)
-        f = tk.Frame(right, bg=BG)
+        f = tk.Frame(self._col, bg=BG)
         f.pack(fill="x", pady=2)
         self.block_link = link(f, "", lambda: BlockDialog(self, app, self._refresh_tools), self.f_ui, ACCENT2)
         self.block_link.pack(side="left")
 
         section("Calendar  ·  lectures and events on your timelines")
-        self.cal_status = tk.Label(right, text="", bg=BG, fg=DIM, font=self.f_small, anchor="w")
+        self.cal_status = tk.Label(self._col, text="", bg=BG, fg=DIM, font=self.f_small, anchor="w")
         self.cal_status.pack(fill="x")
-        f = tk.Frame(right, bg=BG)
+        f = tk.Frame(self._col, bg=BG)
         f.pack(fill="x", pady=(4, 2))
         self.ics = HintEntry(f, self.f_small, "calendar link (.ics or webcal://)", width=34)
         self.ics.set_value(app.setting("ics_url"))
         self.ics.pack(side="left", ipady=2)
         link(f, "save & refresh", self._save_ics, self.f_small, ACCENT2).pack(side="left", padx=10)
-        f = tk.Frame(right, bg=BG)
+        f = tk.Frame(self._col, bg=BG)
         f.pack(fill="x", pady=2)
         link(f, "import an .ics file", self._import_file, self.f_small, ACCENT2).pack(side="left", padx=(0, 16))
         link(f, "clear", self._clear_calendar, self.f_small).pack(side="left")
 
         section("Schedule  ·  reminders and planned sessions")
-        f = tk.Frame(right, bg=BG)
+        f = tk.Frame(self._col, bg=BG)
         f.pack(fill="x", pady=2)
         self.sched_link = link(f, "", lambda: ScheduleDialog(self, app, self._refresh_tools), self.f_ui, ACCENT2)
         self.sched_link.pack(side="left")
-        self.sched_status = tk.Label(right, text="", bg=BG, fg=DIM, font=self.f_small, anchor="w")
+        self.sched_status = tk.Label(self._col, text="", bg=BG, fg=DIM, font=self.f_small, anchor="w")
         self.sched_status.pack(fill="x")
 
-        section("Appearance")
-        row("Theme", "theme", THEME_CHOICES, 16)
-        f = tk.Frame(right, bg=BG)
-        f.pack(fill="x", pady=2)
-        self.theme_note = tk.Label(f, text="", bg=BG, fg=DIM, font=self.f_small)
-        self.theme_note.pack(side="left")
-        self.restart_link = link(f, "restart now", app.restart, self.f_small, ACCENT2)
+        section("Display")
+        row("Mini mode when a session starts", "mini_auto", [(True, "yes"), (False, "no")])
+        row("Opacity", "mini_alpha", [(1.0, "100%"), (0.92, "92%"), (0.8, "80%"), (0.65, "65%")])
+        row("Today's plan on the timer", "show_plan", [(True, "yes"), (False, "no")])
+        row("Week view: hide night hours", "night_hours", [("22-5", "22:00–05:00"), ("23-6", "23:00–06:00"), ("0-0", "never")])
         self._refresh_tools()
+        for card in self._cards:
+            self._card_colours(card.inner)
+            for child in card.inner.winfo_children():          # links and status lines: same inset as rows
+                if not getattr(child, "_row", False) and child.winfo_manager() == "pack":
+                    child.pack_configure(padx=int(14 * k), pady=(int(3 * k), int(7 * k)))
         tk.Label(self, text=f"Deep Work v{APP_VERSION}", bg=BG, fg=DIM, font=self.f_small, anchor="w").pack(fill="x", pady=(18, 0))
         self.footer([("done", self.destroy, ACCENT2, "left")])
         self.bind("<Return>", lambda e: self.destroy())
         self.after(500, self._hotkey_status)
+
+    def _card_colours(self, w):
+        for child in w.winfo_children():
+            if isinstance(child, HintEntry):
+                child.config(bg=mix(FG, PANEL, 0.90), highlightbackground=mix(FG, PANEL, 0.90))
+            else:
+                try:
+                    if child.cget("bg") == BG:
+                        child.config(bg=PANEL)
+                except tk.TclError:
+                    pass
+            self._card_colours(child)
 
     def _refresh_tools(self):
         n = len(parse_app_list(self.app.setting("block_apps")))
@@ -128,6 +165,13 @@ class SettingsDialog(_Dialog):
             self.restart_link.pack(side="left", padx=10)
         else:
             self.restart_link.pack_forget()
+        # lines with nothing to say take no space (they are the last thing in their card)
+        k = self.app.k
+        for row, show in ((self.theme_row, changed), (self.sched_status, bool(self.sched_status.cget("text")))):
+            if show and not row.winfo_manager():
+                row.pack(fill="x", padx=int(14 * k), pady=(int(3 * k), int(7 * k)))
+            elif not show and row.winfo_manager():
+                row.pack_forget()
 
     def _cal_done(self, ok, msg):
         if self.winfo_exists():

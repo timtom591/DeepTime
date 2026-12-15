@@ -17,7 +17,7 @@ class _Dialog(tk.Toplevel):
         self.transient(master)
         self.f_ui, self.f_small, self.f_head = app.f_ui, app.f_small, (app.ui, 13)
         self.bind("<Escape>", lambda e: self.destroy())
-        tk.Label(self, text=title, bg=BG, fg=FG, font=self.f_head, anchor="w").pack(fill="x", pady=(0, 6))
+        tk.Label(self, text=title, bg=BG, fg=FG, font=(app.ui, 18, "bold"), anchor="w").pack(fill="x", pady=(0, 8))
 
     def caption(self, text, parent=None, pady=(10, 2)):
         tk.Label(parent or self, text=text, bg=BG, fg=DIM, font=self.f_small, anchor="w").pack(fill="x", pady=pady)

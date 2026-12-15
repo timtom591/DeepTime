@@ -356,3 +356,57 @@ class RoundButton(tk.Canvas):
 
     def cget(self, key):
         return self._text if key == "text" else super().cget(key)
+
+
+
+class Card(tk.Canvas):
+    """A rounded panel, like an iOS grouped list. Put widgets in .inner (background PANEL)."""
+
+    def __init__(self, parent, k=1.0, radius=12):
+        super().__init__(parent, bg=BG, highlightthickness=0)
+        self.r, self.pad = int(radius * k), int(4 * k)
+        self.inner = tk.Frame(self, bg=PANEL)
+        self.win = self.create_window(self.pad, self.pad, window=self.inner, anchor="nw")
+        self.inner.bind("<Configure>", self._fit)
+        self.bind("<Configure>", self._fit)
+
+    def _fit(self, _=None):
+        """At least as big as its contents; as wide as the column when packed with fill='x'."""
+        iw, ih = self.inner.winfo_reqwidth() + 2 * self.pad, self.inner.winfo_reqheight() + 2 * self.pad
+        if int(self.cget("height")) != ih:
+            self.config(height=ih)
+        if int(self.cget("width")) < iw:
+            self.config(width=iw)
+        w = max(self.winfo_width(), iw)
+        self.itemconfig(self.win, width=w - 2 * self.pad)
+        self.delete("bg")
+        round_rect(self, 0, 0, w, ih, self.r, fill=PANEL, outline="", tags="bg")
+        self.tag_lower("bg")
+
+
+class Switch(tk.Canvas):
+    """iOS-style on/off switch: green track with the knob on the right when on."""
+
+    def __init__(self, parent, value, on_change, k=1.0, bg=None):
+        self.w, self.h = int(46 * k), int(28 * k)
+        super().__init__(parent, width=self.w, height=self.h, bg=bg or PANEL, highlightthickness=0, cursor="hand2")
+        self.value, self.on_change = bool(value), on_change
+        self.bind("<Button-1>", self._click)
+        self.draw()
+
+    def _click(self, _):
+        self.value = not self.value
+        self.draw()
+        self.on_change(self.value)
+
+    def draw(self):
+        from . import config
+        self.delete("all")
+        w, h = self.w, self.h
+        round_rect(self, 1, 1, w - 1, h - 1, (h - 2) / 2, fill=config.GREEN if self.value else mix(FG, BG, 0.72), outline="")
+        d = h - 6
+        x = w - d - 3 if self.value else 3
+        self.create_oval(x, 3, x + d, 3 + d, fill="#FFFFFF", outline="")
+
+    def cget(self, key):
+        return ("on" if self.value else "off") if key == "text" else super().cget(key)
