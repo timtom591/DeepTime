@@ -2,8 +2,9 @@
 import statistics
 from collections import defaultdict
 from datetime import datetime, timedelta
-from ..config import ACCENT, ACCENT2, AMBER, DIM, FG, GREEN, RED
+from ..config import ACCENT, ACCENT2, AMBER, DIM, FG, GREEN, PANEL, RED
 from ..plan import todays_plan
+from ..widgets import round_rect
 from ..insights import best_window, streaks, week_progress, interruption_summary
 from ..util import (bar_color, deadline_status, decreasing_weighted_avg, dur, mix, stars, week_pace, week_start)
 
@@ -135,7 +136,7 @@ class TodayMixin:
         for i, (title, value, sub, visual, explain) in enumerate(cards):
             r, col_i = divmod(i, per_row)
             x0, y0 = X + col_i * (cw + gap), y + 30 + r * (chh + gap)
-            box = c.create_rectangle(x0, y0, x0 + cw, y0 + chh, fill="#141414", outline="#232323")
+            box = round_rect(c, x0, y0, x0 + cw, y0 + chh, 12, fill=mix(FG, PANEL, 0.91), outline="")
             self.text(x0 + 12, y0 + 16, self.fit(title, cw - 24, self.f_small), DIM)
             self.text(x0 + 12, y0 + 42, value, FG, self.f_big)
             for j, line in enumerate(sub):

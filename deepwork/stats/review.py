@@ -1,7 +1,7 @@
 """Review (week / month), Personal records and Recent sessions with search."""
 import statistics
 from datetime import date, datetime, timedelta
-from ..config import ACCENT2, DIM, FG, GREEN
+from ..config import DIM, FG, GREEN
 from ..editor import SearchDialog, TrashDialog
 from ..insights import personal_records, streaks
 from ..util import dur, stars, week_start
@@ -42,11 +42,7 @@ class ReviewMixin:
         self.text(X, y, "Review", FG, self.f_head)
         label = span(a0, a1) + ("  (so far)" if partial else "")
         self.nav(X + 84, y, label, self._review_step, True, off < 0, self._review_now if off < 0 else None)
-        px = X + W
-        for k in ("month", "week"):
-            it = self.text(px, y, k, FG if kind == k else DIM, self.f_ui, anchor="e")
-            self.clickable(it, lambda k=k: self._review_kind(k))
-            px -= self.measure(k) + 14
+        self.seg(X + W, y, [("week", "Week"), ("month", "Month")], kind, self._review_kind)
         self.text(X, y + 20, f"{na} day{'s' * (na != 1)}{' so far' if partial else ''} vs {span(b0, b1)} "
                              f"({nb} days)", DIM)
 
@@ -117,18 +113,18 @@ class ReviewMixin:
         else:
             self.section(y, "Recent sessions", "Click the time to edit or delete a session, or the tag to change it")
             rec = store.recent(self.n_recent, self.tag_filter)
-            nxt = {5: 25, 25: 100, 100: 5}.get(self.n_recent, 5)
-            more = self.text(X + W, y, "show fewer" if nxt == 5 else "show more", DIM, self.f_ui, anchor="e")
-            self.clickable(more, self._toggle_recent)
         n_trash = len(store.trashed())
-        links = [("clear search" if self.search else "search", self._search)]
+        buttons = [("Clear search" if self.search else "Search", self._search)]
         if n_trash:
-            links.append((f"trash ({n_trash})", lambda: TrashDialog(self, self.app, self._changed)))
-        lx = X + W
-        for label, fn in reversed(links):
-            it = self.text(lx, y + 20, label, ACCENT2, anchor="e")
-            self.clickable(it, fn)
-            lx -= self.small_font.measure(label) / self.k + 18
+            buttons.append((f"Trash ({n_trash})", lambda: TrashDialog(self, self.app, self._changed)))
+        if not self.search:
+            nxt = {5: 25, 25: 100, 100: 5}.get(self.n_recent, 5)
+            buttons.append(("Show fewer" if nxt == 5 else "Show more", self._toggle_recent))
+        bx = X + W
+        for label, fn in reversed(buttons):                     # right-aligned pill buttons on the title row
+            bx -= self.measure(label) + 24
+            self.pill_button(bx, y + 2, label, fn)
+            bx -= 8
         ry = y + 46
         if not rec:
             self.text(X, ry, "No sessions match." if self.search else "No sessions yet.", DIM, self.f_ui)

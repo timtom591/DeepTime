@@ -672,7 +672,10 @@ class App(tk.Tk):
         for it in items[:4]:
             name = "total" if it["tag"] is None else it["tag"][:14]
             left = it["left"]
-            text = f"{name} ✓ today" if left <= 0 else f"{name} {dur(left)}"
+            if it["tag"] is None:                              # the total: how much of today's goal is left
+                text = "goal met ✓" if left <= 0 else f"{dur(left)} left"
+            else:
+                text = f"{name} ✓ today" if left <= 0 else f"{name} {dur(left)}"
             colour = DIM if left <= 0 else (colours.get(it["tag"]) or FG)
             cmd = lambda t=it["tag"], left=left: self._plan_pick(t, left)
             link(self.today_row, text, cmd, self.f_small, colour).pack(side="left", padx=5)

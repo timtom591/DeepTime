@@ -25,11 +25,7 @@ class CalendarMixin:
             back, fwd = True, self.cal_offset < 0
         away = self.year != today.year if kind == "year" else self.cal_offset < 0
         nav_end = self.nav(X + 96, y, label, self._cal_step, back, fwd, self._cal_now if away else None)
-        px = X + W
-        for k in ("week", "month", "year"):
-            it = self.text(px, y, k, FG if kind == k else DIM, self.f_ui, anchor="e")
-            self.clickable(it, lambda k=k: self._set_cal_kind(k))
-            px -= self.measure(k) + 14
+        px = self.seg(X + W, y, [("year", "Year"), ("month", "Month"), ("week", "Week")], kind, self._set_cal_kind)
         lx = px - 30 - len(heat) * 14                # less ▪▪▪▪▪▪ more, only if there is room
         if kind != "week" and lx - 6 - self.small_font.measure("less") / self.k > nav_end + 16:
             self.text(lx - 6, y, "less", DIM, anchor="e")

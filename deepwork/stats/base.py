@@ -4,10 +4,10 @@ import tkinter as tk
 import tkinter.font as tkfont
 from collections import defaultdict
 from datetime import date, datetime, timedelta
-from ..config import (ACCENT, ACCENT2, APP_VERSION, BG, DIM, EXPORT_DIR, FG, GREEN, GRID, HEAT_MIN, RED, UNTAGGED)
+from ..config import (ACCENT, ACCENT2, APP_VERSION, BG, DIM, EXPORT_DIR, FG, GREEN, HEAT_MIN, RED, UNTAGGED, PANEL)
 from ..editor import GoalsDialog, SessionDialog
 from ..util import bar_color, mix, split
-from ..widgets import TagMenu, link
+from ..widgets import TagMenu, link, round_rect
 from .common import SECTION_FN, SECTION_LABEL, SectionsDialog, format_layout, parse_layout
 from .charts import ChartsMixin
 from .today import TodayMixin
@@ -33,9 +33,10 @@ class Stats(ChartsMixin, TodayMixin, ReviewMixin, CalendarMixin, AnalysisMixin, 
         self.k = app.k
         self.geometry(f"{int(780 * self.k)}x{int(860 * self.k)}")
         self.minsize(int((self.MIN_W + 2 * self.X) * self.k), int(400 * self.k))
-        self.f_title, self.f_head = (app.thin, 20), (app.ui, 12)
+        self.f_title, self.f_head = (app.ui, 22, "bold"), (app.ui, 14, "bold")     # large title, section titles
         self.f_ui, self.f_small, self.f_note = app.f_ui, app.f_small, (app.ui, 9, "italic")
-        self.f_big, self.f_big_stars = (app.thin, 22), (app.ui, 14)
+        self.f_big, self.f_big_stars = (app.ui, 20, "bold"), (app.ui, 14)
+        self.f_subhead = (app.ui, 11, "bold")
         self.ui_font = tkfont.Font(font=self.f_ui)
         self.small_font = tkfont.Font(font=self.f_small)
         self.sub_end = {}                                           # section y -> x where its subtitle ends
@@ -147,6 +148,7 @@ class Stats(ChartsMixin, TodayMixin, ReviewMixin, CalendarMixin, AnalysisMixin, 
         k = self.k
         img = tk.PhotoImage(width=max(1, round(w * k)), height=max(1, round(h * k)))
         for x0, y0, x1, y1, colour in rects:
+            colour = self.card_colour(colour)
             a, b, c2, d = (round((x0 - x) * k), round((y0 - y) * k), round((x1 - x) * k), round((y1 - y) * k))
             if c2 > a and d > b:
                 img.put(colour, to=(a, b, c2, d))
@@ -178,6 +180,61 @@ class Stats(ChartsMixin, TodayMixin, ReviewMixin, CalendarMixin, AnalysisMixin, 
         if keep < len(items):
             self.text(x, y, f"+{len(items) - keep} more", DIM)
 
+    # ------------------------------------------------------------ Apple-style controls drawn on the canvas
+    CARD_MAP = {"#1A1A1A": "#2C2C2E", "#1E1E1E": "#3A3A3C", "#1C1C1C": "#3A3A3C", "#141414": "#242426",
+                "#232323": "#3A3A3C", "#262626": "#545456", "#2A2A2A": "#3A3A3C", "#2C2C2C": "#3A3A3C",
+                "#333333": "#48484A"}
+
+    def card_colour(self, colour):
+        """Dark greys from before the cards existed, lifted so they still show on a card."""
+        if not isinstance(colour, str):
+            return colour
+        if colour.upper() == BG.upper():
+            return PANEL
+        return self.CARD_MAP.get(colour.upper(), colour)
+
+    def seg(self, right, y, options, current, on_select):
+        """Right-aligned segmented control (rounded track, chosen option on a lighter pill).
+        options: [(value, label)]. Returns the control's left edge."""
+        c, pad, h = self.c, 12, 24
+        widths = [self.measure(lab) + 2 * pad for _, lab in options]
+        x = right - sum(widths) - 4
+        round_rect(c, x, y - h / 2, right, y + h / 2, h / 2, fill=mix(FG, BG, 0.86), outline="")
+        cx = x + 2
+        for (val, lab), w in zip(options, widths):
+            on = val == current
+            if on:
+                round_rect(c, cx, y - h / 2 + 2, cx + w, y + h / 2 - 2, (h - 4) / 2, fill=mix(FG, BG, 0.68), outline="")
+            hit = c.create_rectangle(cx, y - h / 2, cx + w, y + h / 2, fill="", outline="")
+            t = self.text(cx + w / 2, y, lab, FG if on else DIM, self.f_ui, anchor="center")
+            if not on:
+                for it in (hit, t):
+                    self.clickable(it, lambda v=val: on_select(v))
+            cx += w
+        return x
+
+    def measure_title(self, text):
+        return tkfont.Font(font=self.f_title).measure(text) / self.k
+
+    def pill_button(self, x, y, label, fn):
+        """A toolbar button: rounded pill, accent-coloured label. Returns its right edge."""
+        w = self.measure(label) + 24
+        r = round_rect(self.c, x, y - 12, x + w, y + 12, 12, fill=mix(FG, BG, 0.88), outline="")
+        t = self.text(x + w / 2, y, label, ACCENT, self.f_ui, anchor="center")
+        for it in (r, t):
+            self.clickable(it, fn)
+        return x + w
+
+    def chip(self, x, y, label, colour, on, fn):
+        """A rounded filter chip; tinted in its colour when chosen. Returns its right edge."""
+        w = self.measure(label) + 22
+        fill = mix(colour, BG, 0.72) if on else mix(FG, BG, 0.90)
+        r = round_rect(self.c, x, y - 12, x + w, y + 12, 12, fill=fill, outline="")
+        t = self.text(x + w / 2, y, label, colour if on else DIM, self.f_ui, anchor="center")
+        for it in (r, t):
+            self.clickable(it, fn)
+        return x + w
+
     def order(self):
         return [self.tag_filter] if self.tag_filter else self.tag_list + [None]
 
@@ -186,15 +243,14 @@ class Stats(ChartsMixin, TodayMixin, ReviewMixin, CalendarMixin, AnalysisMixin, 
         c = self.c
 
         def button(bx, text, enabled, cb):
-            w = max(28, self.measure(text) + 16)
-            r = c.create_rectangle(bx, y - 11, bx + w, y + 11, fill="#1A1A1A" if enabled else BG,
-                                   outline="#2C2C2C" if enabled else "#1A1A1A")
-            t = self.text(bx + w / 2, y, text, FG if enabled else GRID, self.f_ui, anchor="center")
+            w = max(30, self.measure(text) + 18)
+            r = round_rect(c, bx, y - 12, bx + w, y + 12, 12, fill=mix(FG, BG, 0.86 if enabled else 0.94), outline="")
+            t = self.text(bx + w / 2, y, text, FG if enabled else mix(FG, BG, 0.62), self.f_ui, anchor="center")
             if enabled:
                 for it in (r, t):
                     c.tag_bind(it, "<Button-1>", lambda e: cb())
-                    c.tag_bind(it, "<Enter>", lambda e: (c.config(cursor="hand2"), c.itemconfig(r, fill="#2A2A2A")))
-                    c.tag_bind(it, "<Leave>", lambda e: (c.config(cursor=""), c.itemconfig(r, fill="#1A1A1A")))
+                    c.tag_bind(it, "<Enter>", lambda e: (c.config(cursor="hand2"), c.itemconfig(r, fill=mix(FG, BG, 0.76))))
+                    c.tag_bind(it, "<Leave>", lambda e: (c.config(cursor=""), c.itemconfig(r, fill=mix(FG, BG, 0.86))))
             return bx + w
 
         bx = button(x, "‹", can_back, lambda: step(-1)) + 10
@@ -247,8 +303,25 @@ class Stats(ChartsMixin, TodayMixin, ReviewMixin, CalendarMixin, AnalysisMixin, 
         for key, shown in self.layout():               # order and visibility: "⋯ sections"
             if shown:
                 y0 = y
+                first = len(c.find_all())
                 y = getattr(self, SECTION_FN[key])(y)
                 self.anchors[key], self.anchor_h[key] = y0, y - y0
+                if y > y0 + 4:                         # the section's card, behind it
+                    for it in c.find_all()[first:]:      # lift old dark greys so they show on the card
+                        if c.type(it) in ("rectangle", "oval", "polygon", "arc", "line"):
+                            for opt in ("fill", "outline"):
+                                try:
+                                    v = c.itemcget(it, opt)
+                                except tk.TclError:
+                                    continue
+                                if v and self.card_colour(v) != v:
+                                    c.itemconfig(it, **{opt: self.card_colour(v)})
+                    items = [it for it in c.find_all()[first:] if c.type(it) != "text" or c.itemcget(it, "text")]
+                    bottom = c.bbox(*items)[3] if items else y - 10
+                    card = round_rect(c, self.X - 20, y0 - 18, self.X + self.W + 20, bottom + 18, 16, fill=PANEL, outline="")
+                    c.tag_lower(card)
+                    y = bottom + 18 + 20 + 18          # card padding, gap between cards, next card's top padding
+                    self.anchor_h[key] = y - y0
         c.scale("all", 0, 0, self.k, self.k)
         c.config(scrollregion=(0, 0, (self.W + 2 * self.X) * self.k, (y + 20) * self.k))
         self._build_jump()
@@ -287,17 +360,29 @@ class Stats(ChartsMixin, TodayMixin, ReviewMixin, CalendarMixin, AnalysisMixin, 
         self._jump_key = key
         for w in self.jump.winfo_children():
             w.destroy()
-        items = [(SECTION_LABEL[k], lambda k=k: self._jump_to(k)) for k in keys] + [("⋯ sections", self._customise)]
-        row, used, gap = None, avail + 1, 14 * self.k
-        for lab, fn in items:
-            w = self.small_font.measure(lab) + gap + 8 * self.k
-            if used + w > avail:
-                row = tk.Frame(self.jump, bg=BG)
-                row.pack(anchor="w", padx=(int(self.X * self.k), 0))
-                used = 0
-            link(row, lab, fn, self.f_small, ACCENT2 if fn == self._customise else DIM).pack(
-                side="left", padx=(0, int(gap)))
+        gap = 16 * self.k
+        row = tk.Frame(self.jump, bg=BG)
+        row.pack(anchor="w", padx=(int(self.X * self.k), 0))
+        reserve = self.small_font.measure("More ▾") + self.small_font.measure("Edit") + 3 * gap
+        used, rest = 0, []
+        for k in keys:
+            w = self.small_font.measure(SECTION_LABEL[k]) + gap + 8 * self.k
+            if rest or used + w > avail - reserve:
+                rest.append(k)
+                continue
+            link(row, SECTION_LABEL[k], lambda k=k: self._jump_to(k), self.f_small).pack(side="left", padx=(0, int(gap)))
             used += w
+        if rest:
+            more = link(row, "More ▾", lambda: None, self.f_small)
+            more.pack(side="left", padx=(0, int(gap)))
+
+            def menu(e, rest=rest, more=more):
+                m = tk.Menu(self, tearoff=0, bg=PANEL, fg=FG, activebackground=ACCENT, activeforeground=FG, bd=0)
+                for k in rest:
+                    m.add_command(label=SECTION_LABEL[k], command=lambda k=k: self._jump_to(k))
+                m.tk_popup(more.winfo_rootx(), more.winfo_rooty() + more.winfo_height())
+            more.bind("<Button-1>", menu)
+        link(row, "Edit", self._customise, self.f_small, ACCENT).pack(side="left")
 
     def _smooth(self, dist):
         """Queue a scroll of dist (unscaled px) and glide there: each frame covers a third of
@@ -363,40 +448,26 @@ class Stats(ChartsMixin, TodayMixin, ReviewMixin, CalendarMixin, AnalysisMixin, 
         X, W = self.X, self.W
         self.text(X, y, "Statistics", FG, self.f_title)
         ax = X + 150
-        for lab, fn in (("+ add session", self._add_session), ("goals", self._edit_goals), ("export", self._export)):
-            it = self.text(ax, y + 4, lab, DIM, self.f_ui)
-            self.clickable(it, fn)
-            ax += self.measure(lab) + 18
-        px = X + W
-        for name, d in reversed(self.PERIODS):
-            it = self.text(px, y + 4, name, FG if d == self.period else DIM, self.f_ui, anchor="e")
-            self.clickable(it, lambda d=d: self._set_period(d))
-            px -= self.measure(name) + 18
+        ax = X + self.measure_title("Statistics") + 24
+        for lab, fn in (("Add session", self._add_session), ("Goals", self._edit_goals), ("Export", self._export)):
+            ax = self.pill_button(ax, y + 4, lab, fn) + 8
+        short = {"1 month": "1M", "3 months": "3M", "6 months": "6M", "1 year": "1Y", "all": "All"}
+        self.seg(X + W, y + 4, [(d, short.get(name, name)) for name, d in self.PERIODS], self.period, self._set_period)
         if self.status_msg:
             self.text(X + W, y + 28, self.status_msg, ACCENT2, anchor="e")
         if self.tag_list:
             y += 40
             tx = X
             for name in [None] + self.tag_list:
-                lab = "all tags" if name is None else "#" + name
-                if name is None:
-                    fg = ACCENT2 if self.tag_filter is None else DIM
-                else:
-                    fg = self.col(name) if name == self.tag_filter else mix(self.col(name), BG, 0.45)
-                it = self.text(tx, y, lab, fg, self.f_ui)
-                self.clickable(it, lambda n=name: self._set_tag(n))
-                tx += self.measure(lab) + 18
-                if tx > X + W - 170:
-                    tx, y = X, y + 22
+                lab = "All tags" if name is None else "#" + name
+                colour = ACCENT if name is None else self.col(name)
+                if tx + self.measure(lab) + 22 > X + W - 150:
+                    tx, y = X, y + 32
+                tx = self.chip(tx, y, lab, colour, name == self.tag_filter, lambda n=name: self._set_tag(n)) + 8
         if not self.tag_list:
             y += 40
-        px = X + W                                   # bars / lines switch
-        for mode in ("lines", "bars"):
-            it = self.text(px, y, mode, FG if self.mode == mode else DIM, self.f_ui, anchor="e")
-            self.clickable(it, lambda m=mode: self._set_chart_mode(m))
-            px -= self.measure(mode) + 14
-        self.text(px, y, "view", DIM, anchor="e")
-        return y + 52
+        self.seg(X + W, y, [("bars", "Bars"), ("lines", "Lines")], self.mode, self._set_chart_mode)   # chart style
+        return y + 60
 
     def col(self, tag):
         """A tag's colour; untagged is grey."""

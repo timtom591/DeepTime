@@ -5,6 +5,7 @@ Versions are `vX.Y`: **X** goes up for major changes (new data model, big redesi
 
 ## v3 — focus tools
 
+- **v3.13** Apple-style stats: every section on a rounded card, large bold title and section titles, segmented controls (period, bars/lines, calendar, review), tag chips, pill navigation buttons. Timer plan line says what's left ('2h 40m left').
 - **v3.12** Apple-style timer: Apple theme (default; system colours on black), segmented Timer / Countdown control, progress ring around the clock (Settings: ring or bar), round tinted buttons like the iPhone Clock app, pill tag, filled text fields.
 - **v3.11** Two ways to step away: 'pause' (open-ended, as before; Space / Insert) and 'break' (B): a timed break (5/10/15/30 min or no limit under the clock): it counts down, and when it's over the timer comes forward and flashes (optional sound) and counts how far over you are. Full screen: F11 or the 'full screen' link (Esc or F11 to leave; Esc no longer stops a session in full screen). Pauses and breaks are recorded separately: Today, Pauses and the end-of-session summary show both, with breaks that ran over.
 - **v3.10** Undo stop also un-earns badges that only the undone session earned; switching tag mid-session switches the progress bar to that tag's own average straight away.

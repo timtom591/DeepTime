@@ -258,7 +258,7 @@ class AnalysisMixin:
         """A section title, or a sub-heading when the chart sits inside a merged section."""
         if not inner:
             return self.section(y, title, subtitle)
-        self.text(self.X, y, title, FG, self.f_ui)
+        self.text(self.X, y, title, FG, self.f_subhead)
         if subtitle:
             self.text(self.X, y + 20, subtitle, DIM)
             self.sub_end[y] = self.X + self.small_font.measure(subtitle) / self.k + 24
