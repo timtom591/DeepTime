@@ -27,7 +27,7 @@ class SettingsDialog(_Dialog):
         def section(title):
             """A grey group heading above a rounded card; rows and links go inside the card."""
             tk.Label(self._base, text=title.upper(), bg=BG, fg=DIM, font=self.f_small, anchor="w").pack(
-                fill="x", padx=(int(14 * k), 0), pady=(int(12 * k), int(4 * k)))
+                fill="x", padx=(int(14 * k), 0), pady=(int(6 * k), int(2 * k)))
             card = Card(self._base, k)
             card.pack(fill="x")
             self._cards.append(card)
@@ -42,7 +42,7 @@ class SettingsDialog(_Dialog):
             self._rows += 1
             f = tk.Frame(self._col, bg=PANEL)
             f._row = True
-            f.pack(fill="x", padx=int(14 * k), pady=int(6 * k))
+            f.pack(fill="x", padx=int(14 * k), pady=int(3 * k))
             tk.Label(f, text=label, bg=PANEL, fg=FG, font=self.f_ui, width=width, anchor="w").pack(side="left")
             if {v for v, _ in options} == {True, False} and all(isinstance(v, bool) for v, _ in options):
                 Switch(f, app.setting(key), lambda v, key=key: self._set(key, v), k).pack(side="right")
@@ -57,6 +57,8 @@ class SettingsDialog(_Dialog):
         row("Stay on top while paused", "top_when_paused", [(True, "yes"), (False, "no")])
         row("Break length (break button / B)", "break_min", [(5, "5m"), (10, "10m"), (15, "15m"), (30, "30m"), (0, "no limit")])
         row("Sound when a break is over", "break_sound", [(False, "flash"), (True, "flash + sound")])
+        row("Strict countdowns (no pausing)", "strict", [(True, "on"), (False, "off")])
+        row("Suggest a break after", "nudge_min", [(60, "1h"), (90, "90m"), (120, "2h"), (0, "never")])
         row("Rating and note prompt stays", "post_session_s", [(30, "30s"), (45, "45s"), (90, "90s"), (0, "until closed")])
         section("Progress bar")
         row("Average of your last", "avg_last_n", [(6, "6 sessions"), (10, "10"), (20, "20")])
@@ -117,6 +119,11 @@ class SettingsDialog(_Dialog):
         self.sched_link.pack(side="left")
         self.sched_status = tk.Label(self._col, text="", bg=BG, fg=DIM, font=self.f_small, anchor="w")
         self.sched_status.pack(fill="x")
+
+        section("Focus cycles  ·  countdown, break, repeat")
+        row("Focus cycles", "cycles", [(True, "on"), (False, "off")], 16)
+        row("Long break every", "cycle_every", [(3, "3rd"), (4, "4th"), (0, "never")], 16)
+        row("Long break", "long_break_min", [(10, "10m"), (15, "15m"), (20, "20m"), (30, "30m")], 16)
 
         section("Display")
         row("Mini mode when a session starts", "mini_auto", [(True, "yes"), (False, "no")])

@@ -5,6 +5,7 @@ Versions are `vX.Y`: **X** goes up for major changes (new data model, big redesi
 
 ## v3 — focus tools
 
+- **v3.17** Strict countdowns (no pausing; stopping early takes two clicks), focus cycles (countdown, automatic break, next countdown; long break every Nth cycle), break nudges in timer mode; Settings rows a little tighter so it still fits a 1080p screen.
 - **v3.16** Apple-style dialogs: pill buttons (main action filled blue, delete in red, capitalised labels) and segmented option pickers; mini mode as a raised card with a visible track; in countdown mode the ring follows the countdown (fills clockwise, back to 12 o'clock at zero, overtime laps after).
 - **v3.15** The clock is drawn on the dial (no black box over the ring); the ring has a white marker that keeps going past 12 o'clock, with overtime as a brighter second lap; dark title bars and rounded corners on every window (Windows 11); rounded tag pill; tag menu as a raised card; 'undo'; times over an hour use slightly smaller digits. Test tools now run off-screen (DEEPWORK_OFFSCREEN), so checks never pop up over your work.
 - **v3.14** iOS-style Settings: grey group headings over rounded cards, label left and control right, switches for on/off options, segmented controls for the rest.

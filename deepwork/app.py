@@ -6,6 +6,7 @@ import socket
 import subprocess
 import sys
 import threading
+import time
 import tkinter as tk
 from datetime import datetime, date, timedelta
 from pathlib import Path
@@ -127,6 +128,8 @@ class App(tk.Tk):
         self.pause_lbl = tk.Label(self, bg=BG, fg=AMBER, font=self.f_small)   # "break 4:12 left" while paused
         self.cur_pause = 0.0
         self.break_s, self._break_alerted, self.on_break, self._pending_break = None, False, False, None
+        self.cycle_n, self.cycle_start, self.cycle_len, self._cycle_pending = 0, 0.0, 0.0, False
+        self._nudged, self._stop_armed, self.overtime = False, 0.0, False
         self.break_row = tk.Frame(self, bg=BG)                  # 5m 10m 15m 30m no limit, while paused
         self.break_links = {}
         for m in (5, 10, 15, 30, 0):
@@ -356,6 +359,8 @@ class App(tk.Tk):
             self.stretch = self.longest = 0.0
             self.pauses = 0
             self.overtime = False                       # countdown passed zero
+            self.cycle_n, self.cycle_start, self.cycle_len = 0, 0.0, self.planned   # focus cycles
+            self._cycle_pending, self._nudged, self._stop_armed = False, False, 0.0
             self.ev = [(now_iso(now), "start", 0.0, None)]
             self._compute_avg()
             self._show_progress()
@@ -368,7 +373,14 @@ class App(tk.Tk):
             self._focus_changed()
             self._tick()
         else:
+            if not self.paused and self._locked():
+                self.notice("strict mode: no pauses until this countdown ends")
+                self._pending_break = None
+                return
+            if self.paused and self._cycle_pending:      # resuming after a cycle's break
+                self._next_cycle()
             self.paused = not self.paused
+            self._nudged = False
             if self.paused:
                 self.pauses += 1
                 self.longest, self.stretch = max(self.longest, self.stretch), 0.0
@@ -419,11 +431,20 @@ class App(tk.Tk):
             left = self.planned - self.elapsed
             if left > 0:
                 self.clock.config(text=fmt(left + 0.999))
+            elif self.setting("cycles") and not self.overtime:
+                if not self.paused:                     # focus cycles: the break starts by itself
+                    self._cycle_done()
+                self.clock.config(text="00:00")
             else:                                   # keep going: count overtime until you stop
                 if not self.overtime:
                     self.overtime = True
                     self._countdown_alert()
                 self.clock.config(text="+" + fmt(-left))
+        elif (self.setting("nudge_min") and not self.paused and not self._nudged
+              and self.stretch >= self.setting("nudge_min") * 60):
+            self._nudged = True                         # timer mode: a gentle suggestion, once per stretch
+            self.notice(f"{dur(self.stretch)} without a break  ·  a 5-minute break? (B)", 30)
+            self.clock.config(text=fmt(self.elapsed))
         else:
             self.clock.config(text=fmt(self.elapsed))
         self._show_pause()
@@ -499,7 +520,7 @@ class App(tk.Tk):
             start_ts=now_iso(self.start_dt), end_ts=now_iso(now),
             duration_s=int(self.elapsed), paused_s=int(self.paused_s), gap_s=int(self.gap_s),
             mode=self.mode, planned_s=self.planned if self.mode == "countdown" else None,
-            completed=int(self.overtime or (self.mode == "timer" and reason == "manual")),
+            completed=int(self.overtime or getattr(self, "cycle_n", 0) > 0 or (self.mode == "timer" and reason == "manual")),
             status=status, stop_reason=reason, pause_count=self.pauses,
             longest_stretch_s=int(max(self.longest, self.stretch)), label=self.cur_tag,
             note=note,
@@ -509,6 +530,11 @@ class App(tk.Tk):
         return status
 
     def _stop(self, reason):
+        if reason == "manual" and self._locked():
+            if time.time() - self._stop_armed > 4:
+                self._stop_armed = time.time()
+                self.notice("strict mode: click stop again within 4 seconds to end early", 4)
+                return
         snap = self._snapshot() if self.running else None
         status = self._finish(reason)
         if status is None:
@@ -836,6 +862,11 @@ class App(tk.Tk):
     def _show_pause(self):
         """While paused, a line under the clock shows how long this break has lasted."""
         focusing = self.running and not self.paused
+        locked = self._locked() if self.running else False
+        want = "strict" if locked else ("pause" if focusing else self.start_btn.cget("text"))
+        if self.running and self.start_btn.cget("text") != want:
+            self.start_btn.config(text=want)
+        focusing = focusing and not locked
         if focusing and not self.break_btn.winfo_manager():
             self.break_btn.pack(side="left", padx=10, after=self.start_btn)
         elif not focusing and self.break_btn.winfo_manager():
@@ -1085,8 +1116,11 @@ class App(tk.Tk):
         c.create_oval(x0, y0, x1, y1, outline=mix(FG, BG, 0.86), width=s, tags="ring")
         if self.running:
             countdown = self.mode == "countdown" and self.planned
-            # countdown: the ring fills clockwise and reaches 12 o'clock exactly at zero; timer: share of your average
-            f = (self.elapsed / self.planned if countdown else self.elapsed / self.avg if self.avg else 0)
+            # countdown: the ring fills clockwise and reaches 12 o'clock exactly at zero (each cycle starts afresh);
+            # timer: share of your average
+            span = (self.planned - self.cycle_start) if countdown else 0
+            f = ((self.elapsed - self.cycle_start) / span if countdown and span > 0
+                 else self.elapsed / self.avg if self.avg and not countdown else 0)
             col = bar_color(f)
             if f >= 1:                                       # a full lap, then each extra lap brighter on top
                 c.create_oval(x0, y0, x1, y1, outline=col, width=s, tags="ring")
@@ -1101,7 +1135,9 @@ class App(tk.Tk):
             cx, cy, r = (x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 2
             px, py, d = cx + r * math.cos(ang), cy - r * math.sin(ang), s * 0.62
             c.create_oval(px - d, py - d, px + d, py + d, fill="#FFFFFF", outline=BG, width=2, tags="ring")
-            label = (f"{f * 100:.0f}% of your {dur(self.planned)} countdown" if countdown else
+            label = (("strict  ·  " if self._locked() else "")
+                     + (f"cycle {self.cycle_n + 1}  ·  {f * 100:.0f}% of {dur(span)}" if self.setting("cycles")
+                        else f"{f * 100:.0f}% of your {dur(span)} countdown") if countdown else
                      f"{f * 100:.0f}% of your " + (f"#{self.avg_for} " if self.avg_for else "recent ")
                      + f"average  ·  {dur(self.avg)}")
             c.create_text((x0 + x1) / 2, y1 + s / 2 + 16 * self.k, text=label, fill=DIM, font=self.f_small, tags="ring")
@@ -1135,6 +1171,16 @@ class App(tk.Tk):
 
     def _break_over(self):
         self._break_alerted = True
+        if self._cycle_pending:                         # focus cycles: straight into the next countdown
+            if self.setting("break_sound") and winsound is not None:
+                try:
+                    winsound.MessageBeep(0x40)
+                except Exception:
+                    pass
+            self._toggle()
+            self._bring_forward()
+            self.notice(f"cycle {self.cycle_n + 1}: focus for {dur(self.cycle_len)}", 10)
+            return
         self._bring_forward()
         self.notice("break's over: press resume, Space or Insert", 20)
         if self.setting("break_sound") and winsound is not None:
@@ -1173,6 +1219,30 @@ class App(tk.Tk):
             self.toggle_fullscreen()
         else:
             self._stop("manual")
+
+    # ------------------------------------------------------------ strict mode, focus cycles, break nudges
+    def _locked(self):
+        """Strict countdown in progress: no pausing until it reaches zero."""
+        return bool(self.running and not self.paused and self.mode == "countdown" and self.setting("strict")
+                    and not self.overtime and self.elapsed < self.planned)
+
+    def _cycle_done(self):
+        """A focus cycle reached zero: start its break by itself (a long one every Nth cycle)."""
+        self.cycle_n += 1
+        every = self.setting("cycle_every")
+        long_break = bool(every) and self.cycle_n % every == 0
+        minutes = self.setting("long_break_min") if long_break else (self.setting("break_min") or 5)
+        self._cycle_pending = True
+        self._pending_break = minutes * 60
+        self._toggle()
+        self._bring_forward()
+        self.notice(f"cycle {self.cycle_n} done  ·  {minutes}-minute {'long ' if long_break else ''}break", 15)
+
+    def _next_cycle(self):
+        """The break is over (or you resumed early): the next countdown starts from here."""
+        self._cycle_pending = False
+        self.cycle_start = self.elapsed
+        self.planned = self.elapsed + self.cycle_len
 
 
 def main():
