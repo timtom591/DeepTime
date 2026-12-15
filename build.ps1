@@ -28,30 +28,40 @@ public static class DwWin {
       return true; }, IntPtr.Zero);
     return n; } }
 "@
+# 1. Build into a separate folder while the app keeps running (nothing is locked, less downtime).
+Write-Host "Building..."
+Remove-Item "$d\app_next" -Recurse -Force -ErrorAction SilentlyContinue
+python -m PyInstaller --noconfirm --onedir --noconsole --name DeepWork --icon "$d\deepwork.ico" `
+    --exclude-module numpy --exclude-module PIL --exclude-module pandas `
+    --distpath "$d\app_next" --workpath "$d\build_tmp" --specpath "$d\build_tmp" "$d\run.py" 2>&1 | Out-Null
+$ok = $LASTEXITCODE -eq 0
+Remove-Item "$d\build_tmp" -Recurse -Force -ErrorAction SilentlyContinue
+if (-not $ok) { Write-Host "Build failed."; exit 1 }
+
+# 2. Close the app the way clicking X does, so a running session is saved.
 $running = Get-Process DeepWork -ErrorAction SilentlyContinue
 if ($running) {
     foreach ($p in $running) { [void][DwWin]::CloseVisible([uint32]$p.Id) }
     $waited = 0
     while ((Get-Process DeepWork -ErrorAction SilentlyContinue) -and $waited -lt 20) { Start-Sleep -Seconds 1; $waited++ }
     if (Get-Process DeepWork -ErrorAction SilentlyContinue) {
-        Write-Host "Deep Work is still open (maybe a dialog is waiting). Close it, then run build.ps1 again."
+        Write-Host "Deep Work is still open (maybe a dialog is waiting). The new build is in app_next; close the app and run build.ps1 again."
         exit 1
     }
-    Start-Sleep -Seconds 1   # let Windows release the exe file
 }
 
-Write-Host "Building..."
-# Windows (or antivirus) can hold the old exe for a few seconds after the app closes: retry before giving up.
-$ok = $false
-for ($attempt = 1; $attempt -le 3 -and -not $ok; $attempt++) {
-    if ($attempt -gt 1) { Start-Sleep -Seconds 5 }
-    python -m PyInstaller --noconfirm --onedir --noconsole --name DeepWork --icon "$d\deepwork.ico" `
-        --exclude-module numpy --exclude-module PIL --exclude-module pandas `
-        --distpath "$d\app" --workpath "$d\build_tmp" --specpath "$d\build_tmp" "$d\run.py" 2>&1 | Out-Null
-    $ok = $LASTEXITCODE -eq 0
+# 3. Swap the folders. Windows or antivirus may hold a file for a moment: keep trying for up to 20 seconds.
+$swapped = $false
+for ($try = 0; $try -lt 20 -and -not $swapped; $try++) {
+    try {
+        if (Test-Path "$d\app\DeepWork") { Remove-Item "$d\app\DeepWork" -Recurse -Force -ErrorAction Stop }
+        New-Item -ItemType Directory -Force "$d\app" | Out-Null
+        Move-Item "$d\app_next\DeepWork" "$d\app\DeepWork" -ErrorAction Stop
+        $swapped = $true
+    } catch { Start-Sleep -Seconds 1 }
 }
-Remove-Item "$d\build_tmp" -Recurse -Force -ErrorAction SilentlyContinue
-if (-not $ok) { Write-Host "Build failed."; exit 1 }
+Remove-Item "$d\app_next" -Recurse -Force -ErrorAction SilentlyContinue
+if (-not $swapped) { Write-Host "Build failed: the old app files stayed locked."; exit 1 }
 
 explorer.exe "$d\app\DeepWork\DeepWork.exe"
 Write-Host "Built and launched."

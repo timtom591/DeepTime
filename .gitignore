@@ -10,3 +10,4 @@ __pycache__/
 *.spec
 .ipynb_checkpoints/
 screenshots/
+app_next/
