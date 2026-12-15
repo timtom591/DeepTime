@@ -242,29 +242,6 @@ class HintEntry(tk.Entry):
             self.empty = True
 
 
-class Choice(tk.Frame):
-    """Segmented control: options [(value, label)]; the current one is highlighted."""
-
-    def __init__(self, parent, font, options, value, on_change, bg=BG):
-        super().__init__(parent, bg=bg)
-        self.on_change, self.btns, self.bg, self.value = on_change, {}, bg, None
-        for v, lab in options:
-            b = tk.Label(self, text=lab, font=font, bg=bg, fg=DIM, padx=9, pady=3, cursor="hand2")
-            b.pack(side="left", padx=(0, 4))
-            b.bind("<Button-1>", lambda e, v=v: self.set(v, True))
-            b.bind("<Enter>", lambda e, b=b: b.config(fg=FG))
-            b.bind("<Leave>", lambda e, b=b, v=v: b.config(fg=FG if v == self.value else DIM))
-            self.btns[v] = b
-        self.set(value)
-
-    def set(self, v, user=False):
-        self.value = v
-        for k, b in self.btns.items():
-            b.config(bg="#262626" if k == v else self.bg, fg=FG if k == v else DIM)
-        if user:
-            self.on_change(v)
-
-
 
 def round_rect(c, x0, y0, x1, y1, r, **kw):
     """A rounded rectangle on a canvas (smoothed polygon)."""
@@ -466,3 +443,65 @@ def recolour(w, old, new):
             pass
         if child is not w:
             recolour(child, old, new)
+
+
+
+class Choice(Segmented):
+    """Segmented control with the older interface: Choice(parent, font, options, value, on_change, bg).
+    Clicking an option selects it and calls on_change(value)."""
+
+    def __init__(self, parent, font, options, value, on_change, bg=BG):
+        k = float(parent.tk.call("tk", "scaling")) / (96 / 72)
+        self._user_cb = on_change
+        super().__init__(parent, options, value, lambda v: self.set(v, True), font, k, bg=bg)
+
+    def set(self, v, user=False):
+        Segmented.set(self, v)
+        if user and self._user_cb:
+            self._user_cb(v)
+
+
+class PillButton(tk.Canvas):
+    """Apple-style button: kind 'primary' (filled accent), 'destructive' (red label) or 'plain'.
+    Supports config(text=...) and cget('text') like a Label."""
+
+    def __init__(self, parent, text, cmd, font, kind="plain", k=None, bg=BG):
+        from tkinter import font as tkfont
+        self.k = k or float(parent.tk.call("tk", "scaling")) / (96 / 72)
+        self._text, self._cmd, self._font, self.kind = text, cmd, font, kind
+        self._f = tkfont.Font(font=font)
+        super().__init__(parent, height=int(self._f.metrics("linespace") + 14 * self.k), width=10, bg=bg,
+                         highlightthickness=0, cursor="hand2")
+        self.bind("<Button-1>", lambda e: self._cmd())
+        self.bind("<Enter>", lambda e: self._draw(True))
+        self.bind("<Leave>", lambda e: self._draw(False))
+        self._draw()
+
+    def _draw(self, hover=False):
+        from . import config
+        self.delete("all")
+        h = int(self.cget("height"))
+        w = self._f.measure(self._text) + int(32 * self.k)
+        super().config(width=w)
+        if self.kind == "primary":
+            fill, fg = mix(config.ACCENT, FG, 0.12 if hover else 0.0), "#FFFFFF"
+        else:
+            fill = mix(FG, BG, 0.80 if hover else 0.86)
+            fg = config.RED if self.kind == "destructive" else FG
+        round_rect(self, 1, 1, w - 1, h - 1, (h - 2) / 2, fill=fill, outline="")
+        self.create_text(w / 2, h / 2, text=self._text, fill=fg, font=self._font)
+
+    def config(self, cnf=None, **kw):
+        changed = False
+        if "text" in kw:
+            self._text, changed = kw.pop("text"), True
+        kw.pop("fg", None)
+        if changed:
+            self._draw()
+        if cnf or kw:
+            return super().config(cnf, **kw)
+
+    configure = config
+
+    def cget(self, key):
+        return self._text if key == "text" else super().cget(key)

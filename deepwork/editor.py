@@ -3,9 +3,9 @@ import tkinter as tk
 from datetime import datetime, date, timedelta
 
 from .winapi import style_window
-from .config import BG, FG, DIM, ACCENT2, RED
+from .config import BG, FG, DIM, ACCENT2, RED, ACCENT, GREEN
 from .util import dur, parse_duration
-from .widgets import link, entry, TagMenu, StarRating, HintEntry
+from .widgets import link, entry, TagMenu, StarRating, HintEntry, PillButton
 
 
 class _Dialog(tk.Toplevel):
@@ -30,9 +30,11 @@ class _Dialog(tk.Toplevel):
         row = tk.Frame(self, bg=BG)
         row.pack(fill="x", pady=(8, 0))
         out = {}
-        for text, cmd, colour, side in buttons:
-            w = link(row, text, cmd, self.f_ui, colour)
-            w.pack(side=side, padx=(0, 16) if side == "left" else (16, 0))
+        for text, cmd, colour, side in buttons:            # Apple-style pills: main action filled, delete in red
+            kind = "destructive" if colour == RED else "primary" if colour in (ACCENT, ACCENT2, GREEN) else "plain"
+            label = text[:1].upper() + text[1:]
+            w = PillButton(row, label, cmd, self.f_ui, kind, self.app.k)
+            w.pack(side=side, padx=(0, 10) if side == "left" else (10, 0))
             out[text] = w
         return out
 
