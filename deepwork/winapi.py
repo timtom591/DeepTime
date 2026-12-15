@@ -150,3 +150,22 @@ def own_window_active(widget):
         return pid.value == os.getpid() and fg != me
     except Exception:
         return False
+
+
+
+def style_window(widget):
+    """Windows 11: a dark title bar (instead of white) and rounded window corners. No effect elsewhere."""
+    def apply():
+        try:
+            u32 = _user32()
+            hwnd = u32.GetParent(widget.winfo_id()) or widget.winfo_id()
+            dwm = ctypes.windll.dwmapi
+            for attr, value in ((20, 1), (33, 2)):        # DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE=round
+                v = ctypes.c_int(value)
+                dwm.DwmSetWindowAttribute(ctypes.wintypes.HWND(hwnd), attr, ctypes.byref(v), 4)
+            # SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED: repaint the frame now
+            u32.SetWindowPos(hwnd, None, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0020)
+        except Exception:
+            pass
+    for delay in (10, 300, 1500):                       # again once Windows has finished creating the frame
+        widget.after(delay, apply)

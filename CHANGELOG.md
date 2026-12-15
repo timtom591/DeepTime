@@ -5,6 +5,7 @@ Versions are `vX.Y`: **X** goes up for major changes (new data model, big redesi
 
 ## v3 — focus tools
 
+- **v3.15** The clock is drawn on the dial (no black box over the ring); the ring has a white marker that keeps going past 12 o'clock, with overtime as a brighter second lap; dark title bars and rounded corners on every window (Windows 11); rounded tag pill; tag menu as a raised card; 'undo'; times over an hour use slightly smaller digits. Test tools now run off-screen (DEEPWORK_OFFSCREEN), so checks never pop up over your work.
 - **v3.14** iOS-style Settings: grey group headings over rounded cards, label left and control right, switches for on/off options, segmented controls for the rest.
 - **v3.13** Apple-style stats: every section on a rounded card, large bold title and section titles, segmented controls (period, bars/lines, calendar, review), tag chips, pill navigation buttons. Timer plan line says what's left ('2h 40m left').
 - **v3.12** Apple-style timer: Apple theme (default; system colours on black), segmented Timer / Countdown control, progress ring around the clock (Settings: ring or bar), round tinted buttons like the iPhone Clock app, pill tag, filled text fields.

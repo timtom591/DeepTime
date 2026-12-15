@@ -11,7 +11,7 @@ from datetime import datetime, date, timedelta
 from pathlib import Path
 
 from .config import (APP_VERSION, GAP_THRESHOLD_S, MIN_SESSION_S, DEFAULT_AVG_S,
-                     SETTINGS, ICON_PATH, BG, FG, DIM, GREEN, ACCENT2, AMBER, RED, FROZEN, PANEL, THEME)
+                     SETTINGS, ICON_PATH, BG, FG, DIM, GREEN, ACCENT2, AMBER, RED, FROZEN, THEME)
 try:
     import winsound
 except ImportError:
@@ -20,8 +20,8 @@ from .focus import (SoundPlayer, AppBlocker, parse_app_list, parse_schedule, due
                     badge_metrics, earned_badges)
 from .store import Store
 from .util import fmt, hm, dur, now_iso, bar_color, pick_font, week_start, deadline_status, mix
-from .widgets import link, select, TagMenu, StarRating, HintEntry, Segmented, RoundButton
-from .winapi import enable_dpi_awareness, flash_taskbar, GlobalHotkey, HOTKEYS, pin_topmost, own_window_active
+from .widgets import link, select, TagMenu, StarRating, HintEntry, Segmented, RoundButton, PillLabel
+from .winapi import style_window, enable_dpi_awareness, flash_taskbar, GlobalHotkey, HOTKEYS, pin_topmost, own_window_active
 from .stats import Stats
 from .plan import todays_plan
 from .mini import Mini
@@ -29,9 +29,40 @@ from .settings import SettingsDialog
 
 
 
+class DialText:
+    """The clock drawn straight onto the dial canvas (no box behind it), with the bits of the
+    Label interface the app uses: config(text=, fg=, font=), cget, bind."""
+
+    def __init__(self, canvas, font, fill):
+        self.c, self.base, self.small = canvas, font, False
+        self.item = canvas.create_text(0, 0, text="", font=font, fill=fill, tags="clock")
+
+    def config(self, **kw):
+        opts = {"fill" if k == "fg" else k: v for k, v in kw.items() if k in ("text", "fg", "font")}
+        if "font" in opts:
+            self.base = opts["font"]
+        if "text" in opts or "font" in opts:            # past an hour (or overtime), slightly smaller digits
+            text = opts.get("text", self.c.itemcget(self.item, "text"))
+            self.small = len(text) > 5
+            opts["font"] = (self.base[0], int(self.base[1] * 0.8)) + tuple(self.base[2:]) if self.small else self.base
+        self.c.itemconfig(self.item, **opts)
+
+    configure = config
+
+    def cget(self, key):
+        return self.c.itemcget(self.item, "fill" if key == "fg" else key)
+
+    def bind(self, seq, fn):
+        try:
+            self.c.tag_bind(self.item, seq, fn)
+        except Exception:                                   # e.g. <MouseWheel>: the dial canvas handles it
+            pass
+
+
 class App(tk.Tk):
     def __init__(self, db_path=None):
         super().__init__()
+        style_window(self)
         self.store = Store(db_path)
         self.title("Deep Work")
         try:
@@ -87,8 +118,8 @@ class App(tk.Tk):
         # clock + progress pill
         self.dial = tk.Canvas(self, bg=BG, highlightthickness=0)    # the clock, inside a progress ring
         self.dial.pack(pady=(8, 0))
-        self.clock = tk.Label(self.dial, bg=BG, fg=FG, font=self.f_clock)
-        self.clock_item = self.dial.create_window(0, 0, window=self.clock)
+        self.clock = DialText(self.dial, self.f_clock, FG)       # drawn on the dial: nothing covers the ring
+        self.clock_item = self.clock.item
         self.clock.bind("<MouseWheel>", lambda e: self._adjust(1 if e.delta > 0 else -1))
         self.dial.bind("<MouseWheel>", lambda e: self._adjust(1 if e.delta > 0 else -1))
         self.ring_box = (0, 0, 0, 0)
@@ -116,8 +147,7 @@ class App(tk.Tk):
         # tag
         saved = self.store.get("current_tag") or None
         self.cur_tag = saved if saved in self.store.tags() else None
-        self.tag_lbl = tk.Label(self, bg=PANEL, font=self.f_ui, cursor="hand2", padx=16, pady=5,
-                                highlightthickness=1, highlightbackground=PANEL)
+        self.tag_lbl = PillLabel(self, self.f_ui, self.k)
         self.tag_lbl.pack(pady=(10, 0))
         self.tag_lbl.bind("<Button-1>", lambda e: self._tag_menu())
         self.tag_lbl.bind("<Enter>", lambda e: self.tag_lbl.config(highlightbackground="#3A3A3A"))
@@ -139,7 +169,7 @@ class App(tk.Tk):
         self.start_btn = RoundButton(ctl, "start", self._toggle, self.f_small, self.k)
         self.start_btn.pack(side="left", padx=10)
         self.stop_btn = RoundButton(ctl, "stop", lambda: self._stop("manual"), self.f_small, self.k)
-        self.undo_btn = RoundButton(ctl, "undo stop", self._undo_stop, self.f_small, self.k)
+        self.undo_btn = RoundButton(ctl, "undo", self._undo_stop, self.f_small, self.k)
         self.break_btn = RoundButton(ctl, "break", self._start_break, self.f_small, self.k)   # a timed break (B)
         self.notice_lbl = tk.Label(self, bg=BG, fg=ACCENT2, font=self.f_small, wraplength=int(330 * self.k))
         self.cal_lbl = tk.Label(self, bg=BG, fg=DIM, font=self.f_small)   # now / next from your calendar
@@ -1029,7 +1059,7 @@ class App(tk.Tk):
     def _layout_dial(self):
         """Size the dial: a ring around the clock (Apple Fitness style) or just the clock (bar style)."""
         from tkinter import font as tkfont
-        f = tkfont.Font(font=self.clock.cget("font"))
+        f = tkfont.Font(font=self.clock.base)                # size the ring for the full-size digits
         tw, th, k = f.measure("0:00:00"), f.metrics("linespace"), self.k
         if self.ring_style():
             d = int(max(tw * 1.05, th * 1.9) + 24 * k)
@@ -1056,13 +1086,23 @@ class App(tk.Tk):
         if self.running:
             f = self.elapsed / self.avg if self.avg else 0
             col = bar_color(f)
-            if f >= 1:
+            if f >= 1:                                       # a full lap, then each extra lap brighter on top
                 c.create_oval(x0, y0, x1, y1, outline=col, width=s, tags="ring")
+                over = f % 1
+                if over > 0.002:
+                    c.create_arc(x0, y0, x1, y1, start=90, extent=-359.9 * over, style="arc",
+                                 outline=mix(col, FG, 0.45), width=s, tags="ring")
             elif f > 0:
                 c.create_arc(x0, y0, x1, y1, start=90, extent=-359.9 * f, style="arc", outline=col, width=s, tags="ring")
+            # the white marker travels clockwise and keeps going past 12 o'clock in overtime
+            ang = math.radians(90 - 360 * f)
+            cx, cy, r = (x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 2
+            px, py, d = cx + r * math.cos(ang), cy - r * math.sin(ang), s * 0.62
+            c.create_oval(px - d, py - d, px + d, py + d, fill="#FFFFFF", outline=BG, width=2, tags="ring")
             c.create_text((x0 + x1) / 2, y1 + s / 2 + 16 * self.k,
                           text=f"{f * 100:.0f}% of your " + (f"#{self.avg_for} " if self.avg_for else "recent ")
                           + f"average  ·  {dur(self.avg)}", fill=DIM, font=self.f_small, tags="ring")
+        c.tag_raise("clock")                                 # the time always sits on top
 
     def _show_progress(self):
         if self.ring_style():

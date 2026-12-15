@@ -1,4 +1,6 @@
 """Stress test: render every stats view on awkward datasets and exercise timer edge cases."""
+import os
+os.environ.setdefault("DEEPWORK_OFFSCREEN", "1")   # windows open off-screen: nothing pops up
 import sys, shutil, traceback, random
 sys.path.insert(0, r"C:\Users\gaksa\Deepwork")
 from pathlib import Path

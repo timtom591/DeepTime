@@ -4,6 +4,7 @@ import tkinter as tk
 import tkinter.font as tkfont
 from collections import defaultdict
 from datetime import date, datetime, timedelta
+from ..winapi import style_window
 from ..config import (ACCENT, ACCENT2, APP_VERSION, BG, DIM, EXPORT_DIR, FG, GREEN, HEAT_MIN, RED, UNTAGGED, PANEL)
 from ..editor import GoalsDialog, SessionDialog
 from ..util import bar_color, mix, split
@@ -27,6 +28,7 @@ class Stats(ChartsMixin, TodayMixin, ReviewMixin, CalendarMixin, AnalysisMixin, 
 
     def __init__(self, app):
         super().__init__(app)
+        style_window(self)
         self.app = app
         self.title(f"Deep Work · Stats · v{APP_VERSION}")
         self.configure(bg=BG)

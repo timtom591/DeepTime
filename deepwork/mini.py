@@ -2,6 +2,7 @@
 right-click = back to the full window."""
 import tkinter as tk
 
+from .winapi import style_window
 from .config import BG, DIM, BORDER, GREEN
 from .util import bar_color
 
@@ -9,6 +10,7 @@ from .util import bar_color
 class Mini(tk.Toplevel):
     def __init__(self, app):
         super().__init__(app)
+        style_window(self)
         self.app, k = app, app.k
         self.overrideredirect(True)
         self.attributes("-topmost", True)
