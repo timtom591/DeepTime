@@ -11,7 +11,7 @@ from datetime import datetime, date, timedelta
 from pathlib import Path
 
 from .config import (APP_VERSION, GAP_THRESHOLD_S, MIN_SESSION_S, DEFAULT_AVG_S,
-                     SETTINGS, ICON_PATH, BG, FG, DIM, GREEN, ACCENT2, AMBER, RED, FROZEN, PANEL)
+                     SETTINGS, ICON_PATH, BG, FG, DIM, GREEN, ACCENT2, AMBER, RED, FROZEN, PANEL, THEME)
 try:
     import winsound
 except ImportError:
@@ -63,6 +63,8 @@ class App(tk.Tk):
         self._notice_job, self._cal_result, self._cal_busy = None, None, False
         self._sched_prev = datetime.now()
         self._block_job = self._minute_job = None
+        if self.setting("theme") != THEME:                   # e.g. after the theme file was changed directly
+            self.set_setting("theme", THEME)
         self.after_idle(self._layout_dial)
         self._backup_day = date.today()
 
