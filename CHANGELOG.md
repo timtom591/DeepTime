@@ -5,6 +5,7 @@ Versions are `vX.Y`: **X** goes up for major changes (new data model, big redesi
 
 ## v3 — focus tools
 
+- **v3.19** Pace chart in Today: running total of focus through the day, today vs your usual day (last 4 weeks' study days), with the current time marked, an above / below / on-pace verdict, round gridlines and hover details. tools/history_shot.py screenshots any past version off-screen (screenshots/ stays local).
 - **v3.18** Weekly report (Screen Time style: focus time and change, daily bars, sessions, focus efficiency, best day and hours, subjects; week-by-week history; Monday reminder); welcome screen for new users (feature highlights, daily goal, first subject); sentence-case labels, dot tag pill, friendlier totals; sliding segmented controls and switches; tools/render.py renders windows off-screen for design review; build retries if the old exe is still locked.
 - **v3.17** Strict countdowns (no pausing; stopping early takes two clicks), focus cycles (countdown, automatic break, next countdown; long break every Nth cycle), break nudges in timer mode; Settings rows a little tighter so it still fits a 1080p screen.
 - **v3.16** Apple-style dialogs: pill buttons (main action filled blue, delete in red, capitalised labels) and segmented option pickers; mini mode as a raised card with a visible track; in countdown mode the ring follows the countdown (fills clockwise, back to 12 o'clock at zero, overtime laps after).

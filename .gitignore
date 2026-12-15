@@ -9,3 +9,4 @@ __pycache__/
 *.pyc
 *.spec
 .ipynb_checkpoints/
+screenshots/
