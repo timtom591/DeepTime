@@ -215,14 +215,22 @@ class AnalysisMixin:
         if lines:
             shown = [(t, self.col(t), [1]) for t in tags if any(lengths.get(t)) or any(daily.get(t, []))]
             self.legend(sec_y, shown)
-        for title, edges, by_tag, overall, fmt_edge, fmt_val, every, unit in charts:
+        two = W >= 680                                      # wide window: two charts to a row
+        gap, ch, row_h = 28, 80, 0
+        for idx, (title, edges, by_tag, overall, fmt_edge, fmt_val, every, unit) in enumerate(charts):
+            full = not two or (idx == len(charts) - 1 and idx % 2 == 0)     # a lone last chart takes the row
+            r, col = divmod(idx, 2) if two else (idx, 0)
+            cw_box = W if full else (W - gap) / 2
+            x0 = X + (0 if full else col * (cw_box + gap))
+            if two and col == 0 and idx:
+                y += row_h
             n = len(edges) - 1
             order = list(by_tag)
             per = [{t: sum(1 for v in by_tag[t] if edges[i] <= v < edges[i + 1]) for t in order} for i in range(n)]
             names = [f"{fmt_edge(edges[i])}–{fmt_edge(edges[i + 1])}" if edges[i + 1] != inf else f"{fmt_edge(edges[i])}+"
                      for i in range(n)]
-            self.text(X, y, title, FG, self.f_ui)
-            cx, cw, ch = X + 52, W - 112, 80
+            self.text(x0, y, title, FG, self.f_ui)
+            cx, cw = x0 + 48, cw_box - (60 if full else 52)
             self.plot(cx, y + 18, cw, ch, tip, names, per, order, None,
                       [(i, fmt_edge(edges[i])) for i in range(0, n, every)],
                       lambda v: f"{v:.0f}", lambda v: f"{v:.0f} {unit}")
@@ -237,9 +245,11 @@ class AnalysisMixin:
                            f"average {fmt_val(statistics.mean(vals))}   ·   max {fmt_val(vals[-1])}   ·   {len(vals)} {unit}")
             else:
                 summary = f"{len(vals)} {unit}" + ("  ·  not enough data yet" if len(vals) < 2 else "")
-            self.text(X, y + ch + 46, summary, DIM, width=W)
-            y += ch + 82
-        return y + 8
+            self.text(x0, y + ch + 46, summary, DIM, width=cw_box)
+            row_h = ch + (82 if full else 98)                     # half-width summaries may wrap to two lines
+            if not two:
+                y += row_h
+        return (y + row_h if two else y) + 8
 
     def _ratings(self, y, inner=False):
         X, W = self.X, self.W
@@ -287,10 +297,24 @@ class AnalysisMixin:
     def _patterns(self, y):
         self.section(y, "Session patterns", "How long sessions run and rate, how often you pause, when you start")
         y = self._lengths(y + 54, inner=True)
-        y = self._ideal(y)
-        y = self._pauses(y)
-        y = self._starts(y)
-        return self._ratings(y, inner=True)
+        y = self._pair(y, self._ideal, lambda yy: self._ratings(yy, inner=True))
+        return self._pair(y, self._pauses, self._starts)
+
+    def _pair(self, y, first, second):
+        """Two sections side by side on wide windows (one under the other when narrow). Each draws itself
+        in its half by temporarily narrowing the drawing area."""
+        if self.W < 680:
+            return second(first(y))
+        X, W = self.X, self.W
+        half = (W - 28) / 2
+        try:
+            self.W = half
+            y1 = first(y)
+            self.X = X + half + 28
+            y2 = second(y)
+        finally:
+            self.X, self.W = X, W
+        return max(y1, y2)
 
     def _rhythm(self, y):
         """Weekday x hour heatmap: average focus in each hour of each weekday over the period."""
@@ -395,7 +419,7 @@ class AnalysisMixin:
             vals.append(n / (f / 3600))
             tips.append(f"Week of {w:%d %b}: {n / (f / 3600):.1f} pauses per focused hour   ·   "
                         f"average pause {self._mmss(p / n) if n else '–'}   ·   {dur(p)} paused")
-        step = max(1, len(weeks) // 6)
+        step = max(1, -(-len(weeks) // max(2, int((W - 112) / 64))))   # as many date labels as fit
         self.bars(X + 52, y + 50, W - 112, 80, vals, tip, tips,
                   [(i, f"{w:%d %b}") for i, w in enumerate(weeks) if i % step == 0],
                   fmt_axis=lambda v: f"{v:.1f}", stacks=[[(v, AMBER)] for v in vals])

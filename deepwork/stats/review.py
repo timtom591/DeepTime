@@ -1,10 +1,11 @@
 """Review (week / month), Personal records and Recent sessions with search."""
 import statistics
 from datetime import date, datetime, timedelta
-from ..config import DIM, FG, GREEN
+from ..config import DIM, FG, GREEN, PANEL
 from ..editor import SearchDialog, TrashDialog
 from ..insights import goal_on, personal_records, streaks, finished_days, studied_denominator
-from ..util import dur, stars, week_start
+from ..widgets import round_rect
+from ..util import dur, stars, week_start, mix
 
 
 class ReviewMixin:
@@ -57,7 +58,8 @@ class ReviewMixin:
 
         a, b = window(a0, na), window(b0, nb)
         ry = y + 50
-        for cx, lab in ((200, col_name(a0, off)), (330, col_name(b0, off - 1)), (460, "change")):
+        c1, c2, c3 = max(200, W * 0.42), max(330, W * 0.62), max(460, W * 0.82)   # across the whole card
+        for cx, lab in ((c1, col_name(a0, off)), (c2, col_name(b0, off - 1)), (c3, "change")):
             self.text(X + cx, ry, lab, DIM)
         ry += 24
         for name, key, f, kd in (("Focus time", "time", dur, "rate"), ("Sessions", "n", str, "rate"),
@@ -65,9 +67,9 @@ class ReviewMixin:
                                  ("Average focus", "focus", lambda v: f"{v:.1f}", "abs")):
             va, vb = a[key], b[key]
             self.text(X, ry, name, FG, self.f_ui)
-            self.text(X + 200, ry, "–" if va is None else f(va), FG, self.f_ui)
-            self.text(X + 330, ry, "–" if vb is None else f(vb), DIM, self.f_ui)
-            self.delta(X + 460, ry, va, vb, kd == "abs")   # change between the two numbers shown
+            self.text(X + c1, ry, "–" if va is None else f(va), FG, self.f_ui)
+            self.text(X + c2, ry, "–" if vb is None else f(vb), DIM, self.f_ui)
+            self.delta(X + c3, ry, va, vb, kd == "abs")   # change between the two numbers shown
             ry += 24
         if self.tag_filter is None:
             cur = {t: sum(self.tag_day.get((t, d), 0) for d in a["days"]) for t in self.tag_list}
@@ -77,9 +79,9 @@ class ReviewMixin:
                 ry += 8
                 for t in shown:
                     self.text(X, ry, self.fit("#" + t, 190), self.col(t), self.f_ui)
-                    self.text(X + 200, ry, dur(cur[t]), FG, self.f_ui)
-                    self.text(X + 330, ry, dur(prev[t]), DIM, self.f_ui)
-                    self.delta(X + 460, ry, cur[t], prev[t])
+                    self.text(X + c1, ry, dur(cur[t]), FG, self.f_ui)
+                    self.text(X + c2, ry, dur(prev[t]), DIM, self.f_ui)
+                    self.delta(X + c3, ry, cur[t], prev[t])
                     ry += 24
         studied = [d for d in a["days"] if self.by_day.get(d, 0) >= 60]
         # an unfinished today neither counts as a missed day nor drags the average down
@@ -140,12 +142,12 @@ class ReviewMixin:
                     "Yesterday" if st.date() == today - timedelta(days=1) else st.strftime("%a %d %b"))
             it = self.text(X, ry, f"{when}   {st:%H:%M}–{en:%H:%M}", DIM, self.f_ui)
             self.clickable(it, lambda i=sid: self._edit_session(i))
-            self.text(X + 230, ry, dur(secs), FG, self.f_ui)
-            it = self.text(X + 320, ry, self.fit("#" + label, 150) if label else "+ add tag",
+            self.text(X + 185, ry, dur(secs), FG, self.f_ui)
+            it = self.text(X + 262, ry, self.fit("#" + label, 120) if label else "+ add tag",
                            self.col(label) if label else DIM, self.f_ui)
             self.clickable(it, lambda i=sid, l=label: self._retag_menu(i, l))
             extra = "added by hand" if manual else (f"{pauses} pause{'s' * (pauses != 1)}" if pauses else "no pauses")
-            self.text(X + 480, ry, extra, DIM, self.f_ui)
+            self.text(X + 392, ry, extra, DIM, self.f_ui)
             self.text(X + W, ry, stars(rating) if rating else "unrated", GREEN if rating else DIM,
                       self.f_ui, anchor="e")
             if note:
@@ -182,16 +184,18 @@ class ReviewMixin:
                      f"to {end:%d %b %Y}" if end else "–"))
         E = r["earliest"]
         recs.append(("Earliest start", f"{E[0]:%H:%M}", f"{E[0]:%d %b %Y}"))
-        cols = 2 if W >= 720 else 1
-        colw = W / cols
-        rows = (len(recs) + cols - 1) // cols
+        per_row = 4 if W >= 620 else 2                        # compact tiles: label, value, when
+        gap, th = 10, 74
+        tw = (W - gap * (per_row - 1)) / per_row
         for i, (lab, val, when) in enumerate(recs):
-            ci, ri = divmod(i, rows)
-            x0, yy = X + ci * colw, y + 50 + ri * 26
-            self.text(x0, yy, self.fit(lab, 175), DIM, self.f_ui)
-            self.text(x0 + 180, yy, val, FG, self.f_ui)
-            self.text(x0 + 260, yy, self.fit(when, colw - 270, self.f_small), DIM)
-        return y + 50 + rows * 26 + 20
+            r, k = divmod(i, per_row)
+            x0, y0 = X + k * (tw + gap), y + 46 + r * (th + gap)
+            round_rect(self.c, x0, y0, x0 + tw, y0 + th, 12, fill=mix(FG, PANEL, 0.93), outline="")
+            self.text(x0 + 12, y0 + 16, self.fit(lab, tw - 24, self.f_small), DIM)
+            self.text(x0 + 12, y0 + 40, val, FG, self.f_head)
+            self.text(x0 + 12, y0 + 61, self.fit(when, tw - 24, self.f_small), DIM)
+        rows = (len(recs) + per_row - 1) // per_row
+        return y + 46 + rows * (th + gap) + 10
 
     def _search(self):
         if self.search:
