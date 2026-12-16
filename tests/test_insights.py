@@ -79,6 +79,33 @@ class InsightsTests(unittest.TestCase):
         self.assertEqual(pace_verdict(2000, 3000)[0], "below")
         self.assertEqual(pace_verdict(2000, 2300)[0], "on")
 
+    def test_unfinished_today_helpers(self):
+        from deepwork.insights import finished_days, studied_denominator, so_far_on, weekly_rhythm
+        mon, tue, wed = date(2026, 12, 7), date(2026, 12, 8), WED
+        self.assertEqual(finished_days([mon, tue, wed], wed), [mon, tue])
+        self.assertEqual(finished_days([mon], mon), [mon])                    # Monday: today stands in
+        by_day = {mon: 3600, tue: 3600}
+        self.assertEqual(studied_denominator([mon, tue, wed], by_day, wed), 2)  # not studied today yet
+        by_day[wed] = 600
+        self.assertEqual(studied_denominator([mon, tue, wed], by_day, wed), 3)  # studied today: it counts
+        iv = [(datetime(2026, 12, 2, 9), datetime(2026, 12, 2, 12), "X")]    # last Wednesday 09:00-12:00
+        self.assertEqual(so_far_on(iv, date(2026, 12, 2), datetime(2026, 12, 9, 10, 30)), 1.5 * 3600)
+        iv2 = [(datetime(2026, 12, 9, 9), datetime(2026, 12, 9, 10), "X"), (datetime(2026, 12, 2, 9), datetime(2026, 12, 2, 10), "X")]
+        _, avg = weekly_rhythm(iv2, datetime(2026, 12, 1), date(2026, 12, 1), 9, today=WED)
+        self.assertEqual(avg[(2, 9)], 3600)                                  # today's Wednesday left out entirely
+
+    def test_streak_with_goal_history(self):
+        from deepwork.insights import goal_on, streaks
+        mon, tue, wed = date(2026, 12, 7), date(2026, 12, 8), WED
+        hist = [(None, 4 * 3600), (wed, 6 * 3600)]                 # 4h goal, raised to 6h on Wednesday
+        self.assertEqual(goal_on(hist, mon), 4 * 3600)
+        self.assertEqual(goal_on(hist, wed), 6 * 3600)
+        by_day = {mon: 4.5 * 3600, tue: 4.2 * 3600, wed: 6.5 * 3600}
+        cur, best, _ = streaks(by_day, wed, lambda d: goal_on(hist, d))
+        self.assertEqual((cur, best), (3, 3))                       # Mon-Tue met the old 4h goal, Wed the new 6h
+        self.assertEqual(streaks(by_day, wed, 6 * 3600)[:2], (1, 1))   # judged by today's goal alone: just Wed
+        self.assertIsNone(goal_on([(None, 3600), (tue, 0)], wed))     # goal removed
+
     def test_personal_records(self):
         ss = [sess(datetime(2026, 12, 1, 9), 120, pauses=2), sess(datetime(2026, 12, 1, 14), 60),
               sess(datetime(2026, 12, 8, 6, 45), 30)]

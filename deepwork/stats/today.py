@@ -6,7 +6,7 @@ from ..config import ACCENT, ACCENT2, AMBER, DIM, FG, GREEN, GRID, PANEL, RED
 from ..plan import todays_plan
 from ..widgets import round_rect
 from ..insights import (best_window, streaks, week_progress, interruption_summary, cumulative_curve, usual_curve,
-                        pace_verdict)
+                        pace_verdict, finished_days, so_far_on, goal_on)
 from ..util import (bar_color, deadline_status, decreasing_weighted_avg, dur, mix, stars, week_pace, week_start)
 
 
@@ -18,10 +18,12 @@ class TodayMixin:
         X, W = self.X, self.W
         total, n = sum(self.by_day.values()), len(self.ss)
         studied = sum(1 for v in self.by_day.values() if v >= 60)
+        done = [v for d, v in self.by_day.items() if v >= 60 and d != self.today] or \
+               [v for v in self.by_day.values() if v >= 60]        # today joins once it's the only study day
         parts = [dur(total), f"{n} session{'s' * (n != 1)}"]
         if self.by_day:
             parts += [f"since {min(self.by_day):%d %b %Y}", f"{studied} day{'s' * (studied != 1)} studied",
-                      f"{dur(total / studied if studied else 0)} per studied day"]
+                      f"{dur(sum(done) / len(done) if done else 0)} per studied day"]
         self.text(X, y, "All time", FG, self.f_head)
         self.text(X + 96, y, self.fit("   ·   ".join(parts), W - 96), DIM, self.f_ui)
         return y + 50
@@ -57,8 +59,10 @@ class TodayMixin:
         # 2. streak of days meeting the daily goal (or 1h+ without one)
         dgoal = self.goals.get((tag or "", "day"))
         target = dgoal or 3600
-        met = lambda d: self.by_day.get(d, 0) >= target
-        cur, best, _ = streaks(self.by_day, today, target)
+        hist = self.app.store.goal_history(tag or "", "day")
+        day_target = (lambda d: goal_on(hist, d) or 3600) if hist else (lambda d: target)   # each day's own goal
+        met = lambda d: self.by_day.get(d, 0) >= day_target(d)
+        cur, best, _ = streaks(self.by_day, today, day_target)
 
         def v_streak(x0, y0, x1):
             n = 14
@@ -154,8 +158,10 @@ class TodayMixin:
         sess = [x for x in self.ss if x[0].date() == today]
         t_sec = self.by_day.get(today, 0)
         rated = [x[3] for x in sess if x[3]]
-        days_so_far = today.weekday() + 1
-        week_total = sum(self.by_day.get(week_start(today) + timedelta(days=i), 0) for i in range(days_so_far))
+        week_days = [week_start(today) + timedelta(days=i) for i in range(today.weekday() + 1)]
+        done_days = finished_days(week_days, today)              # today isn't over: it doesn't drag this down
+        week_avg = sum(self.by_day.get(d, 0) for d in done_days) / len(done_days)
+        last_same = so_far_on(self.iv, today - timedelta(days=7), datetime.now())   # last week, same time of day
 
         def change(prev):
             if not t_sec and not prev:
@@ -169,8 +175,8 @@ class TodayMixin:
                  ("average focus", stars(round(statistics.mean(rated) * 2) / 2) if rated else "–",
                   GREEN if rated else DIM, self.f_big_stars if rated else self.f_big),
                  ("per day this week",
-                  dur(week_total / days_so_far), FG, self.f_big),
-                 (f"vs last {today:%A}", *change(self.by_day.get(today - timedelta(days=7), 0)), self.f_big)]
+                  dur(week_avg), FG, self.f_big),
+                 (f"vs last {today:%a} by now", *change(last_same), self.f_big)]
         tw = W / len(tiles)
         for i, (label, value, colour, font) in enumerate(tiles):
             self.text(X + i * tw, y + 54, value, colour, font)

@@ -221,6 +221,13 @@ class StoreTests(unittest.TestCase):
         self.assertAlmostEqual(self.s.avg_duration(weighting="equal", tag="LONG", min_count=5), 90 * 60)
         self.assertIsNone(self.s.avg_duration(tag="LONG", min_count=6))       # not enough of its own yet
 
+    def test_goal_history(self):
+        self.s.set_goal("", "day", 4 * 3600, since=date(2026, 12, 1))
+        self.s.set_goal("", "day", 6 * 3600, since=date(2026, 12, 9))
+        hist = self.s.goal_history("", "day")
+        self.assertEqual([t for _, t in hist][-2:], [4 * 3600, 6 * 3600])
+        self.assertEqual(self.s.goals()[("", "day")], 6 * 3600)
+
     def test_pause_rows(self):
         a = self.timed(datetime(2026, 12, 1, 9), 60, "X")
         self.s.update(a, paused_s=300, pause_count=2)

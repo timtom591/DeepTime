@@ -4,7 +4,7 @@ from collections import defaultdict
 from datetime import timedelta
 from ..config import ACCENT, ACCENT2, AMBER, BG, DIM, FG, GREEN, GRID, HEAT
 from ..focus import BADGES, badge_metrics
-from ..insights import first_starts, pauses_by_week, rating_by_length, weekly_rhythm, LENGTH_EDGES, LENGTH_NAMES, length_bucket, interruption_summary
+from ..insights import first_starts, pauses_by_week, rating_by_length, weekly_rhythm, LENGTH_EDGES, LENGTH_NAMES, length_bucket, interruption_summary, finished_days, studied_denominator
 from ..util import dur, split, stars, week_start
 
 
@@ -41,19 +41,33 @@ class AnalysisMixin:
         order = self.order()
         per = [{t: sum(self.tag_day.get((t, d), 0) for d in ds) / 60 for t in order} for _, ds in buckets]
         vals = [sum(self.by_day.get(d, 0) for d in ds) / 60 for _, ds in buckets]
-        if weekly:                                   # rolling average: 4 weeks, or 7 days (using days before the period too)
-            avg = [sum(vals[max(0, i - 3):i + 1]) / len(vals[max(0, i - 3):i + 1]) for i in range(len(vals))]
+        # rolling average: 4 weeks, or 7 days (using days before the period too). The unfinished day or week
+        # at the end uses the finished ones before it, so the line doesn't dip just because today isn't over.
+        today = self.today
+        if weekly:
+            avg = []
+            for i, (_, ds) in enumerate(buckets):
+                lo = i - 3 if today not in ds else i - 4
+                hi = i + 1 if today not in ds else i
+                win = vals[max(0, lo):hi] or vals[i:i + 1]
+                avg.append(sum(win) / len(win))
         else:
-            avg = [sum(self.by_day.get(ds[0] - timedelta(days=j), 0) for j in range(7)) / 7 / 60 for _, ds in buckets]
+            avg = [sum(self.by_day.get(ds[0] - timedelta(days=j), 0)
+                       for j in (range(1, 8) if ds[0] == today else range(7))) / 7 / 60 for _, ds in buckets]
         marks = [len(vals) - 1, max(range(len(vals)), key=lambda i: vals[i])] if vals else []
         self.plot(X + 52, y + 50, W - 112, 140, tip, [n for n, _ in buckets], per, order, vals, labels,
                   section_y=y, goal=goal_s / 60 if goal_s else None, avg=avg,
                   avg_name="4-week avg" if weekly else "7-day avg", marks=marks)
-        p_total = sum(self.by_day.get(cutoff + timedelta(days=i), 0) for i in range(days))
-        p_days = sum(1 for i in range(days) if self.by_day.get(cutoff + timedelta(days=i), 0) >= 60)
-        self.text(X, y + 222, f"Total {dur(p_total)}   ·   Days studied {p_days}/{days}   ·   "
-                              f"Average per studied day {dur(p_total / p_days if p_days else 0)}   ·   "
-                              f"Average over period {dur(p_total / days)}", DIM)
+        period_days = [cutoff + timedelta(days=i) for i in range(days)]
+        p_total = sum(self.by_day.get(d, 0) for d in period_days)
+        p_days = sum(1 for d in period_days if self.by_day.get(d, 0) >= 60)
+        studied_done = [self.by_day[d] for d in period_days if self.by_day.get(d, 0) >= 60 and d != today] or \
+                       [self.by_day[d] for d in period_days if self.by_day.get(d, 0) >= 60]
+        done = finished_days(period_days, today)
+        self.text(X, y + 222, f"Total {dur(p_total)}   ·   Days studied {p_days}/"
+                              f"{studied_denominator(period_days, self.by_day, today)}   ·   "
+                              f"Average per studied day {dur(sum(studied_done) / len(studied_done) if studied_done else 0)}   ·   "
+                              f"Average over period {dur(sum(self.by_day.get(d, 0) for d in done) / len(done))}", DIM)
         return y + 262
 
     def _hourly(self, y, inner=False):
@@ -282,7 +296,7 @@ class AnalysisMixin:
         """Weekday x hour heatmap: average focus in each hour of each weekday over the period."""
         X, W = self.X, self.W
         tip = self._head(y, "Weekly rhythm", "Average focus in each hour of each weekday", True)
-        sums, avg = weekly_rhythm(self.iv, self.cut_dt, self.cutoff, self.days)
+        sums, avg = weekly_rhythm(self.iv, self.cut_dt, self.cutoff, self.days, self.today)
         lx, gy = X + 64, y + 60
         cw, ch = (W - 64) / 24, 16
 

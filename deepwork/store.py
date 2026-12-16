@@ -94,6 +94,12 @@ class Store:
                 since TEXT NOT NULL);             -- YYYY-MM-DD, sessions counted from here
         """)
         c.execute("CREATE TABLE IF NOT EXISTS calendar_events (start_ts TEXT NOT NULL, end_ts TEXT NOT NULL, summary TEXT)")
+        # goal history: each change with the day it took effect, so past days are judged by the goal they had
+        c.execute("CREATE TABLE IF NOT EXISTS goal_history (tag TEXT NOT NULL, period TEXT NOT NULL, since TEXT NOT NULL, "
+                  "target_s INTEGER NOT NULL, PRIMARY KEY (tag, period, since))")
+        if not c.execute("SELECT 1 FROM goal_history LIMIT 1").fetchone():      # today's goals applied all along
+            c.execute("INSERT INTO goal_history (tag, period, since, target_s) "
+                      "SELECT tag, period, '0001-01-01', target_s FROM goals")
         cols = {r[1] for r in c.execute("PRAGMA table_info(sessions)")}
         if "deleted_ts" not in cols:                 # v7: trash (deleted sessions kept 30 days)
             c.execute("ALTER TABLE sessions ADD COLUMN deleted_ts TEXT")
@@ -430,13 +436,22 @@ class Store:
         """{(tag, period): target seconds}; tag '' is the overall goal, period 'day' or 'week'."""
         return {(t, p): s for t, p, s in self.c.execute("SELECT tag, period, target_s FROM goals")}
 
-    def set_goal(self, tag, period, target_s):
+    def set_goal(self, tag, period, target_s, since=None):
+        """Set (or with 0 / None, remove) a goal from `since` (default today) onwards; earlier days keep theirs."""
+        since = (since or datetime.now().date()).isoformat()
         with self.c:
             if target_s:
                 self.c.execute("INSERT OR REPLACE INTO goals (tag, period, target_s) VALUES (?, ?, ?)",
                                (tag or "", period, int(target_s)))
             else:
                 self.c.execute("DELETE FROM goals WHERE tag = ? AND period = ?", (tag or "", period))
+            self.c.execute("INSERT OR REPLACE INTO goal_history (tag, period, since, target_s) VALUES (?, ?, ?, ?)",
+                           (tag or "", period, since, int(target_s or 0)))
+
+    def goal_history(self, tag, period):
+        """[(since date, target seconds or 0 = none)] oldest first."""
+        return [(datetime.fromisoformat(s).date() if s != "0001-01-01" else None, t) for s, t in self.c.execute(
+            "SELECT since, target_s FROM goal_history WHERE tag = ? AND period = ? ORDER BY since", (tag or "", period))]
 
     # ------------------------------------------------------------ tag colours & deadlines
     def _assign_colors(self):
