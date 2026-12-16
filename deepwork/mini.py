@@ -58,19 +58,32 @@ class Mini(tk.Toplevel):
             self.draw()
 
     def draw(self):
+        """Dot, time and progress, in a pill only as wide as its contents (it grows for '1:05:12')."""
+        from tkinter import font as tkfont
         a, c, k = self.app, self.c, self.app.k
-        c.delete("all")
-        mid = self.h / 2 - 3 * k
-        c.create_oval(12 * k, mid - 5 * k, 22 * k, mid + 5 * k, fill=a.tag_colour or DIM, outline="")
         if a.running:
             text, colour = a.clock.cget("text"), a.clock.cget("fg")
         else:
-            text, colour = "start", DIM
-        c.create_text(32 * k, mid, text=text, fill=colour, font=(a.ui, 16, "bold"), anchor="w")
-        if a.running and a.paused:
+            text, colour = "Start", DIM
+        f_time = (a.ui, 16, "bold")
+        paused = a.running and a.paused
+        width = 32 * k + tkfont.Font(font=f_time).measure(text) + 14 * k
+        if paused:
+            width += tkfont.Font(font=a.f_small).measure("paused") + 10 * k
+        w = int(max(92 * k, width))
+        if w != self.w:
+            self.w = w
+            c.config(width=w)
+        c.delete("all")
+        mid = self.h / 2 - 3 * k
+        c.create_oval(12 * k, mid - 5 * k, 22 * k, mid + 5 * k, fill=a.tag_colour or DIM, outline="")
+        c.create_text(32 * k, mid, text=text, fill=colour, font=f_time, anchor="w")
+        if paused:
             c.create_text(self.w - 12 * k, mid, text="paused", fill=DIM, font=a.f_small, anchor="e")
         if a.running:
-            f = a.elapsed / a.avg
+            countdown = a.mode == "countdown" and a.planned          # same measure as the ring
+            span = a.planned - a.cycle_start if countdown else a.avg
+            f = ((a.elapsed - a.cycle_start) if countdown else a.elapsed) / span if span else 0
             x0, x1, y = 12 * k, self.w - 12 * k, self.h - 8 * k
             c.create_line(x0, y, x1, y, width=3 * k, capstyle="round", fill=mix(FG, PANEL, 0.82))
             c.create_line(x0, y, x0 + (x1 - x0) * min(f, 1.0) + 0.01, y, width=3 * k, capstyle="round", fill=bar_color(f))
