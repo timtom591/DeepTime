@@ -6,7 +6,7 @@ import statistics
 from collections import defaultdict
 from datetime import date, datetime, time, timedelta
 
-from .util import split, week_start
+from .util import project_week, split, week_start
 
 LENGTH_EDGES = [0, 15, 30, 45, 60, 90, 120, 10_000]
 LENGTH_NAMES = ["<15m", "15–30m", "30–45m", "45–60m", "60–90m", "90–120m", "2h+"]
@@ -22,7 +22,8 @@ def week_progress(by_day, today, goal=None):
     ws = week_start(today)
     days_in = (today - ws).days + 1
     total = sum(by_day.get(ws + timedelta(days=i), 0) for i in range(days_in))
-    out = dict(total=total, days_in=days_in, pace=total / days_in * 7, left=None, need_per_day=None, frac=None)
+    out = dict(total=total, days_in=days_in, pace=project_week(total, by_day.get(today, 0), today.weekday()),
+               left=None, need_per_day=None, frac=None)
     if goal:
         left, days_left = max(0, goal - total), 7 - today.weekday()
         out.update(left=left, need_per_day=left / days_left, frac=total / goal)

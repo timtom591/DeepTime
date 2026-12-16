@@ -5,6 +5,7 @@ Versions are `vX.Y`: **X** goes up for major changes (new data model, big redesi
 
 ## v3 — focus tools
 
+- **v3.24** 'On pace for' (Goals and the Overview card) projects the week fairly: what's done plus your average finished day for each day left, so an unfinished today no longer drags it down (10h 27m by Wednesday morning -> ~36h, not 24h).
 - **v3.23** Weekly report: the daily average counts finished days only, so an unfinished today no longer drags it down (Mon 5h 26m + Tue 5h 01m = 5h 13m, not 3h 29m).
 - **v3.22** Mini mode is only as wide as its contents (about half the width for '16:41', growing for '1:05:12' or 'paused'); its bar follows the countdown in countdown mode, like the ring.
 - **v3.21** Weekly report chart explains itself: bars split by subject colour, a labelled hour scale instead of grey 'full' columns, each day's total above its bar, daily average and daily goal lines with a legend, and a one-line caption.

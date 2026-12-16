@@ -283,7 +283,10 @@ class UtilTests(unittest.TestCase):
         self.assertEqual(deadline_status(0, 3600, date(2026, 11, 23), date(2026, 11, 22), 0)["state"], "overdue")
         self.assertEqual(deadline_status(5000, 3600, date(2026, 11, 23), date(2026, 11, 30), 0)["state"], "done")
         self.assertEqual(deadline_status(0, 36000, date(2026, 11, 23), date(2026, 11, 27), 3600)["state"], "behind")
-        self.assertEqual(week_pace(6 * 3600, 20 * 3600, 2), (14 * 3600, 14 * 3600 / 5, 5))
+        # Wednesday, 6h done on Mon-Tue (3h a day), nothing yet today: 6h + 5 x 3h = 21h, not 6/3 x 7 = 14h
+        self.assertEqual(week_pace(6 * 3600, 20 * 3600, 2), (21 * 3600, 14 * 3600 / 5, 5))
+        # today already beats the usual day: it counts as it is, plus 4 more usual days
+        self.assertEqual(week_pace(10 * 3600, 20 * 3600, 2, today_s=4 * 3600)[0], (10 + 4 * 3) * 3600)
 
     def test_weighted_recent_avg(self):
         self.assertIsNone(weighted_recent_avg([]))
