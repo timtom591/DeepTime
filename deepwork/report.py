@@ -128,8 +128,11 @@ class WeeklyReport(tk.Toplevel):
         colours = {t: (self.app.store.tag_colors().get(t) or ACCENT) if t else mix(FG, PANEL, 0.45)
                    for parts in s["day_tags"] for t in parts}
         dgoal = self.app.store.goals().get(("", "day")) or (s["goal"] / 7 if s["goal"] else None)
-        studied = sum(1 for d in s["days"] if d <= date.today()) or 1
-        avg = s["total"] / studied
+        # average over finished days only: today isn't over yet (on a Monday, today stands in until then)
+        done = [v for d, v in zip(s["days"], s["per_day"]) if d < date.today()]
+        if not done:
+            done = [v for d, v in zip(s["days"], s["per_day"]) if d <= date.today()] or [0]
+        avg = sum(done) / len(done)
         peak = max(s["per_day"] + [dgoal or 0, 3600])
         tick = next((t for t in (1800, 3600, 7200, 10800, 14400) if peak / t <= 4), 21600)
         top = (int(peak // tick) + 1) * tick                   # the scale always ends on a round line
@@ -178,7 +181,8 @@ class WeeklyReport(tk.Toplevel):
         lx, ly = 40, ly + 22
         if s["total"]:
             c.create_line(lx, ly, lx + 18, ly, fill=FG, dash=(2, 3))
-            self.text(lx + 24, ly, f"daily average {dur(avg)}", DIM, self.f_small)
+            self.text(lx + 24, ly, f"daily average {dur(avg)}" + ("  (finished days)" if this_week else ""), DIM, self.f_small)
+            lx += 40 if this_week else 0
             lx += 200
         if dgoal:
             c.create_line(lx, ly, lx + 18, ly, fill=GREEN, dash=(6, 4), width=1.5)
