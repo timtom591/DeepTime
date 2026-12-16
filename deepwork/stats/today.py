@@ -295,6 +295,9 @@ class TodayMixin:
 
     def _today_details(self, y, sess):
         """Today in more detail: a few numbers, time per tag, and every session with its note."""
+        if not sess and not self.app.running:                  # nothing yet: one friendly line, no empty placeholders
+            self.text(self.X, y + 4, "No sessions yet today  ·  press Start, Space or Insert to begin", DIM, self.f_ui)
+            return y + 44
         X, W, c, today = self.X, self.W, self.c, self.today
         st, tag = self.app.store, self.tag_filter
         rows = [r for r in st.recent(300, tag) if datetime.fromisoformat(r[1]).date() == today]
@@ -337,10 +340,10 @@ class TodayMixin:
         app = self.app
         if app.running and (tag is None or app.cur_tag == tag):
             it = self.text(X, y, f"now   {app.start_dt:%H:%M}–", ACCENT2, self.f_ui)
-            self.text(X + 230, y, dur(app.elapsed), ACCENT2, self.f_ui)
-            self.text(X + 320, y, self.fit("#" + app.cur_tag, 150) if app.cur_tag else "untagged",
+            self.text(X + 185, y, dur(app.elapsed), ACCENT2, self.f_ui)
+            self.text(X + 262, y, self.fit("#" + app.cur_tag, 120) if app.cur_tag else "untagged",
                       self.col(app.cur_tag), self.f_ui)
-            self.text(X + 480, y, "paused" if app.paused else "running", DIM, self.f_ui)
+            self.text(X + 392, y, "paused" if app.paused else "running", DIM, self.f_ui)
             try:
                 live_note = app.plan.value()
             except Exception:
@@ -356,12 +359,12 @@ class TodayMixin:
             a, b = datetime.fromisoformat(st_), datetime.fromisoformat(en)
             it = self.text(X, y, f"{a:%H:%M}–{b:%H:%M}", DIM, self.f_ui)
             self.clickable(it, lambda i=sid: self._edit_session(i))
-            self.text(X + 230, y, dur(secs), FG, self.f_ui)
-            it = self.text(X + 320, y, self.fit("#" + label, 150) if label else "+ add tag",
+            self.text(X + 185, y, dur(secs), FG, self.f_ui)
+            it = self.text(X + 262, y, self.fit("#" + label, 120) if label else "+ add tag",
                            self.col(label) if label else DIM, self.f_ui)
             self.clickable(it, lambda i=sid, l=label: self._retag_menu(i, l))
             extra = "added by hand" if manual else (f"{pauses} pause{'s' * (pauses != 1)}" if pauses else "no pauses")
-            self.text(X + 480, y, extra, DIM, self.f_ui)
+            self.text(X + 392, y, extra, DIM, self.f_ui)
             self.text(X + W, y, stars(rating) if rating else "unrated", GREEN if rating else DIM, self.f_ui, anchor="e")
             if note:
                 self.text(X + 16, y + 19, "“" + self.fit(note, W - 30, self.f_note) + "”", DIM, self.f_note)

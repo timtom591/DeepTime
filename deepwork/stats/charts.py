@@ -17,6 +17,32 @@ class ChartsMixin:
             lab = fmt_axis(goal)
         self.text(x + w + 6, gy, f"goal {lab}", GREEN)
 
+    @staticmethod
+    def _is_time(fmt_axis):
+        try:
+            return any(ch in str(fmt_axis(90)) for ch in "hm")
+        except Exception:
+            return False
+
+    def nice_scale(self, top, fmt_axis):
+        """(rounded top, gridline values): at most 3 lines on round numbers. Time values are minutes."""
+        top = top or 1
+        if self._is_time(fmt_axis):
+            steps = [5, 10, 15, 30, 60, 120, 180, 240, 360, 480, 720, 1440]
+        else:
+            steps = [m * 10 ** e for e in range(-2, 6) for m in (1, 2, 2.5, 5)]
+        fits = [st for st in steps if top / st <= 3] or steps[-1:]
+        exact = [st for st in fits if abs(top / st - round(top / st)) < 1e-9]   # e.g. ratings: 2.5 and 5, not 6
+        step = (exact or fits)[0]
+        n = max(1, -(-top // step))                          # ceil
+        return n * step, [step * i for i in range(1, int(n) + 1)]
+
+    def axis_label(self, v, fmt_axis):
+        if self._is_time(fmt_axis):                          # 30m, 1h, 1h30, 2h
+            h, m = divmod(int(round(v)), 60)
+            return f"{h}h" if h and not m else f"{m}m" if not h else f"{h}h{m:02d}"
+        return f"{v:g}"
+
     def lines(self, x, y, w, h, series, tip, tips, labels=(), fmt_axis=lambda v: dur(v * 60), top=None, goal=None):
         """One line per series: (name, colour, values); None in values leaves a gap."""
         c = self.c
@@ -26,10 +52,11 @@ class ChartsMixin:
             top = max(top, goal * 1.1)
         n = max(1, len(tips))
         bw = w / n
-        for frac in (0.5, 1.0):
-            yy = y + h - h * frac
+        top, ticks = self.nice_scale(top, fmt_axis)          # round gridlines: 2h 4h 6h, or 5 10 15
+        for v in ticks:
+            yy = y + h - h * v / top
             c.create_line(x, yy, x + w, yy, fill=GRID, dash=(2, 4))
-            self.text(x - 8, yy, fmt_axis(top * frac), DIM, anchor="e")
+            self.text(x - 8, yy, self.axis_label(v, fmt_axis), DIM, anchor="e")
         c.create_line(x, y + h, x + w, y + h, fill="#333333")
         for _, colour, vals in series:
             segs, cur = [], []
@@ -86,10 +113,11 @@ class ChartsMixin:
             top = max(top, goal * 1.1)
         n = max(1, len(vals))
         bw = w / n
-        for frac in (0.5, 1.0):
-            yy = y + h - h * frac
+        top, ticks = self.nice_scale(top, fmt_axis)          # round gridlines: 2h 4h 6h, or 5 10 15
+        for v in ticks:
+            yy = y + h - h * v / top
             c.create_line(x, yy, x + w, yy, fill=GRID, dash=(2, 4))
-            self.text(x - 8, yy, fmt_axis(top * frac), DIM, anchor="e")
+            self.text(x - 8, yy, self.axis_label(v, fmt_axis), DIM, anchor="e")
         c.create_line(x, y + h, x + w, y + h, fill="#333333")
         gap = 1 if bw > 4 else 0
         rects = []
