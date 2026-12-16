@@ -1,6 +1,7 @@
 """Calendar: year heatmap, month grid and week timelines."""
 from collections import defaultdict
 from datetime import date, datetime, timedelta
+from ..insights import finished_days, studied_denominator
 from ..config import ACCENT2, BG, DIM, FG, HEAT
 from ..util import dur, mix, split, week_start
 
@@ -83,8 +84,10 @@ class CalendarMixin:
                 run = run + 1 if self.by_day.get(d, 0) >= 60 else 0
                 longest = max(longest, run)
                 d += timedelta(days=1)
-        span = max(1, (min(dec31, today) - jan1).days + 1)
-        avg = sum(self.by_day[d] for d in studied) / len(studied) if studied else 0
+        year_days = [jan1 + timedelta(days=i) for i in range(max(1, (min(dec31, today) - jan1).days + 1))]
+        span = max(1, studied_denominator(year_days, self.by_day, today))
+        done = [d for d in studied if d != today] or studied        # an unfinished today doesn't drag the average
+        avg = sum(self.by_day[d] for d in done) / len(done) if done else 0
         self._summary(tip,
                   f"{yr}: days studied {len(studied)}/{span} ({100 * len(studied) // span}%)   ·   "
                   f"Total {dur(sum(self.by_day[d] for d in studied))}   ·   "
@@ -124,8 +127,10 @@ class CalendarMixin:
         days = [s0 + timedelta(days=i) for i in range(n)]
         total = sum(self.by_day.get(x, 0) for x in days)
         studied = [x for x in days if self.by_day.get(x, 0) >= 60]
-        parts = [f"Total {dur(total)}", f"Days studied {len(studied)}/{n}",
-                 f"Daily average {dur(total / n if n else 0)}"]
+        done = finished_days(days, today) if days else []
+        avg = sum(self.by_day.get(x, 0) for x in done) / len(done) if done else 0
+        parts = [f"Total {dur(total)}", f"Days studied {len(studied)}/{studied_denominator(days, self.by_day, today)}",
+                 f"Daily average {dur(avg)}"]
         if studied:
             best = max(studied, key=lambda x: self.by_day[x])
             parts.append(f"Best day {best:%a %d} ({dur(self.by_day[best])})")

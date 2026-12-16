@@ -3,7 +3,7 @@ import statistics
 from datetime import date, datetime, timedelta
 from ..config import DIM, FG, GREEN
 from ..editor import SearchDialog, TrashDialog
-from ..insights import personal_records, streaks
+from ..insights import goal_on, personal_records, streaks, finished_days, studied_denominator
 from ..util import dur, stars, week_start
 
 
@@ -82,7 +82,12 @@ class ReviewMixin:
                     self.delta(X + 460, ry, cur[t], prev[t])
                     ry += 24
         studied = [d for d in a["days"] if self.by_day.get(d, 0) >= 60]
-        summary = [f"Days studied {len(studied)}/{na}", f"Daily average {dur(a['time'] / na)}"]
+        # an unfinished today neither counts as a missed day nor drags the average down
+        possible = studied_denominator(a["days"], self.by_day, today)
+        done = finished_days(a["days"], today)
+        avg = sum(self.by_day.get(d, 0) for d in done) / len(done) if done else 0
+        summary = [f"Days studied {len(studied)}/{possible}",
+                   f"Daily average {dur(avg)}" + ("  (finished days)" if partial else "")]
         if studied:
             best = max(studied, key=lambda d: self.by_day.get(d, 0))
             summary.insert(1, f"Best day {best:%a %d %b} ({dur(self.by_day[best])})")
@@ -170,8 +175,10 @@ class ReviewMixin:
         recs += [("Best day", dur(v), f"{d:%a %d %b %Y}"), ("Best week", dur(wv), f"w/c {w:%d %b %Y}"),
                  ("Best month", dur(mv), f"{m:%B %Y}"), ("Most sessions in a day", str(n), f"{dc:%a %d %b %Y}")]
         target = self.goals.get((self.tag_filter or "", "day")) or 3600
-        _, best, end = self._streak_runs(target)
-        recs.append((f"Longest streak ({dur(target)}+)", f"{best} day{'s' * (best != 1)}",
+        hist = self.app.store.goal_history(self.tag_filter or "", "day")
+        changed = len({t for _, t in hist}) > 1
+        _, best, end = self._streak_runs((lambda d: goal_on(hist, d) or 3600) if hist else target)
+        recs.append(("Longest streak (daily goal)" if changed else f"Longest streak ({dur(target)}+)", f"{best} day{'s' * (best != 1)}",
                      f"to {end:%d %b %Y}" if end else "–"))
         E = r["earliest"]
         recs.append(("Earliest start", f"{E[0]:%H:%M}", f"{E[0]:%d %b %Y}"))

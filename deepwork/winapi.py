@@ -172,6 +172,6 @@ def style_window(widget):
     root = widget._root()                               # scheduled on the main window: survives this one closing
     for delay in (10, 300, 1500):                       # again once Windows has finished creating the frame
         try:
-            root.after(delay, apply)
+            root.__dict__.setdefault("_style_jobs", []).append(root.after(delay, apply))
         except Exception:
             pass

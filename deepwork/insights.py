@@ -30,10 +30,24 @@ def week_progress(by_day, today, goal=None):
     return out
 
 
+def goal_on(history, day):
+    """The goal in effect on `day` from a goal history [(since or None, target)]; the first entry also
+    covers the days before it. None = no goal that day."""
+    target = history[0][1] if history else 0
+    for since, t in history:
+        if since is None or since <= day:
+            target = t
+        else:
+            break
+    return target or None
+
+
 def streaks(by_day, today, target):
-    """(current streak, longest streak, last day of the longest) of days with at least target seconds.
+    """(current streak, longest streak, last day of the longest) of days that met the target.
+    target: seconds, or a function day -> seconds (e.g. the daily goal in effect that day).
     Today counts once it reaches the target; until then the streak runs to yesterday."""
-    met = lambda d: by_day.get(d, 0) >= target
+    goal = target if callable(target) else (lambda d: target)
+    met = lambda d: by_day.get(d, 0) >= goal(d)
     d = today if met(today) else today - timedelta(days=1)
     cur = 0
     while met(d):
@@ -68,17 +82,21 @@ def best_window(intervals, since):
     return hours, bh, share
 
 
-def weekly_rhythm(intervals, since, first_day, n_days):
+def weekly_rhythm(intervals, since, first_day, n_days, today=None):
     """(totals, averages) keyed by (weekday, hour): the average divides by how many of that weekday
-    the period holds."""
+    the period holds. An unfinished today is left out entirely (its later hours haven't happened)."""
+    end = datetime.combine(today, time.min) if today else None
     sums = defaultdict(float)
     for a, b, _ in intervals:
-        if b > since:
-            for s0, sec in split(max(a, since), b, "hour"):
+        b2 = min(b, end) if end else b
+        if b2 > since and (end is None or a < end):
+            for s0, sec in split(max(a, since), b2, "hour"):
                 sums[(s0.weekday(), s0.hour)] += sec
     n_wd = [0] * 7
     for i in range(n_days):
-        n_wd[(first_day + timedelta(days=i)).weekday()] += 1
+        d = first_day + timedelta(days=i)
+        if today is None or d < today:
+            n_wd[d.weekday()] += 1
     return sums, {key: v / max(1, n_wd[key[0]]) for key, v in sums.items()}
 
 
@@ -184,3 +202,22 @@ def pace_verdict(today_s, usual_s, tolerance_s=600):
     if abs(diff) < tolerance_s:
         return "on", diff
     return ("above" if diff > 0 else "below"), diff
+
+
+
+def finished_days(days, today):
+    """The days that are over. Today joins only when it is the only day there is."""
+    done = [d for d in days if d < today]
+    return done or [d for d in days if d <= today][:1] or list(days)[:1]
+
+
+def studied_denominator(days, by_day, today, threshold=60):
+    """How many days count as 'could have studied': today only once you have studied today."""
+    return sum(1 for d in days if d < today or (d == today and by_day.get(d, 0) >= threshold))
+
+
+def so_far_on(intervals, day, until):
+    """Focus on `day` up to the clock time of `until` (e.g. last Tuesday up to the time it is now)."""
+    d0 = datetime.combine(day, time.min)
+    cut = datetime.combine(day, until.time())
+    return sum(max(0.0, (min(b, cut) - max(a, d0)).total_seconds()) for a, b, _ in intervals if a < cut and b > d0)

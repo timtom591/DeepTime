@@ -587,7 +587,8 @@ class App(tk.Tk):
         if self.mini is not None and self.mini.winfo_exists():
             self.mini.destroy()
         self.sound.stop()
-        for job in (self._block_job, self._minute_job, self._notice_job, self._first_job):   # nothing fires after closing
+        for job in (self._block_job, self._minute_job, self._notice_job, self._first_job,
+                    *self.__dict__.get("_style_jobs", [])):          # nothing fires after closing
             if job:
                 try:
                     self.after_cancel(job)
