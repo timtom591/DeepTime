@@ -5,6 +5,7 @@ Versions are `vX.Y`: **X** goes up for major changes (new data model, big redesi
 
 ## v3 — focus tools
 
+- **v3.21** Weekly report chart explains itself: bars split by subject colour, a labelled hour scale instead of grey 'full' columns, each day's total above its bar, daily average and daily goal lines with a legend, and a one-line caption.
 - **v3.20** The note after a session saves itself as you type (and when you click away or close the app), with a quiet 'Saved ✓'; no Enter needed. Build is sturdier: it builds into a separate folder while the app runs, then closes the app and swaps folders (retrying if a file is briefly locked).
 - **v3.19** Pace chart in Today: running total of focus through the day, today vs your usual day (last 4 weeks' study days), with the current time marked, an above / below / on-pace verdict, round gridlines and hover details. tools/history_shot.py screenshots any past version off-screen (screenshots/ stays local).
 - **v3.18** Weekly report (Screen Time style: focus time and change, daily bars, sessions, focus efficiency, best day and hours, subjects; week-by-week history; Monday reminder); welcome screen for new users (feature highlights, daily goal, first subject); sentence-case labels, dot tag pill, friendlier totals; sliding segmented controls and switches; tools/render.py renders windows off-screen for design review; build retries if the old exe is still locked.

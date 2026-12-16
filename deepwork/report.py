@@ -33,7 +33,15 @@ def weekly_summary(store, ws):
     if untagged > 60:
         tags[None] = untagged
     best_i = max(range(7), key=lambda i: per_day[i]) if total else None
-    return dict(ws=ws, we=we, days=days, per_day=per_day, total=total, prev=prev,
+    day_tags = []
+    for d, v in zip(days, per_day):
+        parts = {t: store.total_between(d, d, t) for t, _ in tags.items() if t}
+        parts = {t: x for t, x in parts.items() if x > 0}
+        rest = v - sum(parts.values())
+        if rest > 30:
+            parts[None] = rest
+        day_tags.append(parts)
+    return dict(ws=ws, we=we, days=days, per_day=per_day, day_tags=day_tags, total=total, prev=prev,
                 change=(total - prev) / prev if prev else None, sessions=len(sess),
                 avg_session=total / len(sess) if sess else 0, efficiency=f_s / (f_s + p_s) if f_s + p_s else None,
                 best_day=(days[best_i], per_day[best_i]) if best_i is not None else None,
@@ -114,30 +122,69 @@ class WeeklyReport(tk.Toplevel):
         if s["goal"]:
             self.text(W - 40, y + 26, f"goal {dur(s['goal'])}  ·  {min(999, s['total'] / s['goal'] * 100):.0f}%",
                       GREEN if s["total"] >= s["goal"] else DIM, self.f_small, "e")
-        cx, cw, ch, cy = 40, W - 80, 120, y + 120
-        top = max(s["per_day"] + [1]) * 1.15
+        # the chart: each bar is a day's focus split by subject, on a labelled hour scale
+        self.text(40, y + 116, "Each bar is a day's focus, split by subject", DIM, self.f_small)
+        cx, cw, ch, cy = 78, W - 78 - 40, 130, y + 146
+        colours = {t: (self.app.store.tag_colors().get(t) or ACCENT) if t else mix(FG, PANEL, 0.45)
+                   for parts in s["day_tags"] for t in parts}
+        dgoal = self.app.store.goals().get(("", "day")) or (s["goal"] / 7 if s["goal"] else None)
+        studied = sum(1 for d in s["days"] if d <= date.today()) or 1
+        avg = s["total"] / studied
+        peak = max(s["per_day"] + [dgoal or 0, 3600])
+        tick = next((t for t in (1800, 3600, 7200, 10800, 14400) if peak / t <= 4), 21600)
+        top = (int(peak // tick) + 1) * tick                   # the scale always ends on a round line
+        py = lambda v: cy + ch - ch * v / top
+        v = tick
+        while v <= top:                                    # gridlines with round labels
+            c.create_line(cx, py(v), cx + cw, py(v), fill=mix(FG, PANEL, 0.88))
+            self.text(cx - 10, py(v), f"{v // 3600}h" if v % 3600 == 0 else dur(v), DIM, self.f_small, "e")
+            v += tick
+        c.create_line(cx, cy + ch, cx + cw, cy + ch, fill=mix(FG, PANEL, 0.75))
         bw = cw / 7
-        avg = s["total"] / (sum(1 for d in s["days"] if d <= date.today()) or 1)
-        for i, (d, v) in enumerate(zip(s["days"], s["per_day"])):
-            x0 = cx + i * bw + bw * 0.22
-            x1 = cx + (i + 1) * bw - bw * 0.22
-            h = ch * v / top
-            future = d > date.today()
-            round_rect(c, x0, cy + ch - ch, x1, cy + ch, 6, fill=mix(FG, PANEL, 0.93), outline="")      # track
-            if h > 1:
-                col = ACCENT if d == date.today() else mix(ACCENT, PANEL, 0.25)
-                round_rect(c, x0, cy + ch - h, x1, cy + ch, min(6, (x1 - x0) / 2), fill=col, outline="")
+        for i, (d, v, parts) in enumerate(zip(s["days"], s["per_day"], s["day_tags"])):
+            x0, x1 = cx + i * bw + bw * 0.24, cx + (i + 1) * bw - bw * 0.24
+            base = cy + ch
+            order = sorted(parts.items(), key=lambda kv: (kv[0] is None, -kv[1]))
+            for j, (t, secs) in enumerate(order):        # stacked segments, the biggest subject at the bottom
+                h = ch * secs / top
+                if h < 0.8:
+                    continue
+                top_seg = j == len(order) - 1
+                if top_seg:
+                    round_rect(c, x0, base - h, x1, base, min(5, (x1 - x0) / 2, h / 2), fill=colours[t], outline="")
+                    if h > 5:                              # square off the bottom so only the top is rounded
+                        c.create_rectangle(x0, base - min(h, 5), x1, base, fill=colours[t], outline="")
+                else:
+                    c.create_rectangle(x0, base - h, x1, base, fill=colours[t], outline="")
+                base -= h
+            if v >= 60:                                   # the day's total above its bar
+                self.text((x0 + x1) / 2, py(v) - 9, dur(v), FG if d == date.today() else DIM, self.f_small, "center")
             self.text((x0 + x1) / 2, cy + ch + 16, "MTWTFSS"[i], FG if d == date.today() else DIM, self.f_small, "center")
-            if v and not future:
+            if v:
                 it = c.create_rectangle(x0, cy, x1, cy + ch, fill="", outline="")
-                c.tag_bind(it, "<Enter>", lambda e, d=d, v=v: self.c.itemconfig(self.tip, text=f"{d:%A}: {dur(v)}"))
+                detail = "   ·   ".join(f"{t or 'untagged'} {dur(x)}" for t, x in order)
+                c.tag_bind(it, "<Enter>", lambda e, d=d, txt=detail: self.c.itemconfig(self.tip, text=f"{d:%a}: {txt}"))
                 c.tag_bind(it, "<Leave>", lambda e: self.c.itemconfig(self.tip, text=""))
         if s["total"]:
-            ay = cy + ch - ch * avg / top
-            c.create_line(cx, ay, cx + cw, ay, fill=GREEN, dash=(4, 3))
-            self.text(W - 40, y + 96, f"daily average {dur(avg)}", GREEN, self.f_small, "e")
+            c.create_line(cx, py(avg), cx + cw, py(avg), fill=FG, dash=(2, 3))
+        if dgoal:
+            c.create_line(cx, py(dgoal), cx + cw, py(dgoal), fill=GREEN, dash=(6, 4), width=2)
+        # legend: subjects, then the two lines
+        lx, ly = 40, cy + ch + 42
+        for t in sorted(colours, key=lambda t: (t is None, t or "")):
+            c.create_oval(lx, ly - 4, lx + 8, ly + 4, fill=colours[t], outline="")
+            self.text(lx + 14, ly, t or "untagged", DIM, self.f_small)
+            lx += 26 + len(t or "untagged") * 7
+        lx, ly = 40, ly + 22
+        if s["total"]:
+            c.create_line(lx, ly, lx + 18, ly, fill=FG, dash=(2, 3))
+            self.text(lx + 24, ly, f"daily average {dur(avg)}", DIM, self.f_small)
+            lx += 200
+        if dgoal:
+            c.create_line(lx, ly, lx + 18, ly, fill=GREEN, dash=(6, 4), width=1.5)
+            self.text(lx + 24, ly, f"daily goal {dur(dgoal)}", GREEN, self.f_small)
         self.tip = self.text(W - 40, y + 62, "", DIM, self.f_small, "e")
-        y1 = cy + ch + 34
+        y1 = cy + ch + 96
         self.card(y, y1)
 
         # four tiles
