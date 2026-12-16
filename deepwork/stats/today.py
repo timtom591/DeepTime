@@ -403,12 +403,13 @@ class TodayMixin:
             return sum(self.tag_day.get((tag, d), 0) for d in days) if tag else sum(self.day_all.get(d, 0) for d in days)
 
         if ("", "day") in g:
-            rows.append(("Today", FG, self.day_all.get(today, 0), g[("", "day")], "day"))
+            rows.append(("Today", FG, self.day_all.get(today, 0), g[("", "day")], "day", 0))
         if ("", "week") in g:
-            rows.append(("This week", FG, week_done(None), g[("", "week")], "week"))
+            rows.append(("This week", FG, week_done(None), g[("", "week")], "week", self.day_all.get(today, 0)))
         for (tag, period), target in sorted(g.items()):
             if tag and period == "week":
-                rows.append(("#" + tag + " this week", self.col(tag), week_done(tag), target, "week"))
+                rows.append(("#" + tag + " this week", self.col(tag), week_done(tag), target, "week",
+                             self.tag_day.get((tag, today), 0)))
         self.section(y, "Goals")
         edit = self.text(X + W, y, "edit goals" if rows else "set goals", ACCENT2 if not rows else DIM,
                          self.f_ui, anchor="e")
@@ -417,7 +418,7 @@ class TodayMixin:
             self.text(X, y + 26, "No goals yet. Set daily, weekly, per-tag or deadline targets.", DIM, self.f_ui)
             return y + 70
         gy, pw = y + 34, max(160, min(520, W - 440))
-        for label, lcol, done, target, kind in rows:
+        for label, lcol, done, target, kind, today_s in rows:
             f = done / target if target else 0
             self.text(X, gy, self.fit(label, 185), lcol, self.f_ui)
             self.pill(X + 200, gy, pw, f)
@@ -428,7 +429,7 @@ class TodayMixin:
                 if kind == "day":
                     pace = f"{dur(target - done)} to go today"
                 else:
-                    proj, per_day, left = week_pace(done, target, today.weekday())
+                    proj, per_day, left = week_pace(done, target, today.weekday(), today_s)
                     pace = (f"On pace for {dur(proj)}  ·  {dur(per_day)}/day for the {left} day"
                             f"{'s' * (left != 1)} left gets you there")
                 self.text(X + 200, gy + 17, self.fit(pace, W - 200, self.f_small), DIM)

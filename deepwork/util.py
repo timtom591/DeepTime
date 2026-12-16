@@ -101,11 +101,23 @@ def mix(c1, c2, t):
     return "#%02x%02x%02x" % tuple(round(x * (1 - t) + y * t) for x, y in zip(a, b))
 
 
-def week_pace(done_s, target_s, weekday):
+def project_week(done_s, today_s, weekday):
+    """Where the week ends up: what's done, plus your average finished day for each day still to come.
+    Today isn't over, so it doesn't drag the average down; if today already beats your average, it
+    counts as it is. On a Monday, today's total so far stands in for 'a usual day'."""
+    finished = done_s - today_s
+    if weekday == 0:
+        return done_s * 7
+    avg = finished / weekday
+    days_left = 7 - weekday                              # including today
+    return max(finished + avg * days_left, done_s + avg * (days_left - 1))
+
+
+def week_pace(done_s, target_s, weekday, today_s=0.0):
     """Monday-Sunday week, weekday 0 = Monday, today counted as a day left.
-    -> (projected total at the current rate, per-day needed to hit target, days left)."""
+    -> (projected total at your usual pace, per-day needed to hit target, days left)."""
     days_left = 7 - weekday
-    return done_s / (weekday + 1) * 7, max(0, target_s - done_s) / days_left, days_left
+    return project_week(done_s, today_s, weekday), max(0, target_s - done_s) / days_left, days_left
 
 
 def deadline_status(done_s, target_s, today, due, recent_per_day=None):

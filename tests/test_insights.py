@@ -18,7 +18,7 @@ class InsightsTests(unittest.TestCase):
         wp = week_progress(by_day, WED, goal=20 * 3600)
         self.assertEqual(wp["total"], 5 * 3600)
         self.assertEqual(wp["days_in"], 3)
-        self.assertAlmostEqual(wp["pace"], 5 * 3600 / 3 * 7)
+        self.assertAlmostEqual(wp["pace"], 5 * 3600 + 2.5 * 3600 * 5)       # Mon+Tue average for each day left
         self.assertAlmostEqual(wp["need_per_day"], 15 * 3600 / 5)        # Wed-Sun
         self.assertIsNone(week_progress(by_day, WED)["frac"])
 
