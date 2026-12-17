@@ -5,6 +5,7 @@ Versions are `vX.Y`: **X** goes up for major changes (new data model, big redesi
 
 ## v3 — focus tools
 
+- **v3.27** Pace chart: your usual day is the average of your last 7 study days.
 - **v3.26** Less dead space: personal records as compact tiles; Session patterns two charts to a row on wide windows; Review table across the whole card; tighter session columns; one-line empty Today; round scales on every chart (2h 4h 6h, 2.5 5); date labels fit their width. Stats page about 10% shorter.
 - **v3.25** Audit: no average treats an unfinished today as a full day (per day this week, Review and Calendar daily averages, per studied day, average over period, the 7-day and 4-week average lines, weekly rhythm); 'days studied' doesn't count today as missed before you've studied; 'vs last Tuesday' compares with last Tuesday up to the same time. Goal history: changing your daily goal no longer rewrites the past, so streaks judge each day against the goal it had.
 - **v3.24** 'On pace for' (Goals and the Overview card) projects the week fairly: what's done plus your average finished day for each day left, so an unfinished today no longer drags it down (10h 27m by Wednesday morning -> ~36h, not 24h).
