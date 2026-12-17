@@ -233,7 +233,8 @@ class TodayMixin:
         X, W, c, today = self.X, self.W, self.c, self.today
         now = datetime.now()
         step = 5
-        days = [today - timedelta(days=i) for i in range(1, 29)]
+        # usual = your last 7 study days (most recent days with any focus, looking back up to 90 days)
+        days = [d for d in (today - timedelta(days=i) for i in range(1, 91)) if self.by_day.get(d, 0) > 0][:7]
         usual, n_days = usual_curve(self.iv, days, step)
         cur = cumulative_curve(self.iv, today, step, until=now)
         n = len(cur)
