@@ -298,7 +298,7 @@ class SearchDialog(_Dialog):
     def __init__(self, master, app, on_search):
         super().__init__(master, app, "Search sessions")
         self.on_search = on_search
-        self.caption("Searches your notes and tags, e.g. problem set, w7, MA221")
+        self.caption("Searches your notes and tags, e.g. problem set, week 7, essay")
         self.entry = HintEntry(self, self.f_ui, "search", width=30)
         self.entry.pack(fill="x", ipady=3, pady=(6, 0))
         self.entry.bind("<Return>", lambda e: self._go())

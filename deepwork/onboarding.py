@@ -64,7 +64,7 @@ class Welcome(tk.Toplevel):
         self.goal.on_change = self.goal.set
         self.goal.pack(anchor="w", pady=(int(4 * k), int(14 * k)))
         tk.Label(body, text="WHAT ARE YOU STUDYING?", bg=BG, fg=DIM, font=app.f_small, anchor="w").pack(fill="x")
-        self.subject = HintEntry(body, app.f_ui, "e.g. MA221 or Macroeconomics", width=34)
+        self.subject = HintEntry(body, app.f_ui, "e.g. Calculus or Macroeconomics", width=34)
         self.subject.pack(fill="x", ipady=int(5 * k), pady=(int(4 * k), int(20 * k)))
         self.subject.bind("<Return>", lambda e: self.done())
         PillButton(body, "Continue", self.done, (app.ui, 12, "bold"), "primary", k).pack()
