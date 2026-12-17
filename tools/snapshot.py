@@ -185,6 +185,8 @@ def _view_diff(a, b):
         if len(ra) != len(rb):
             out.append(f"'{t}': {len(ra)} -> {len(rb)} times")
             continue
+        if not os.environ.get("SNAPSHOT_POSITIONS"):     # positions shift with the monitor and its scaling;
+            continue                                      # overlaps are visual_check.py's job. Texts must match.
         for (y1, x1), (y2, x2) in zip(ra, rb):
             if y1 is not None and (abs(y1 - y2) > TOLERANCE or abs(x1 - x2) > TOLERANCE):
                 out.append(f"'{t}': moved from ({y1}, {x1}) to ({y2}, {x2})")
