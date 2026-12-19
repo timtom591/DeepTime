@@ -1,6 +1,7 @@
 """All database access. The UI never touches SQL directly."""
 import csv
 import socket
+import re
 import sqlite3
 from datetime import datetime, date, timedelta
 from pathlib import Path
@@ -34,10 +35,58 @@ class Store:
     def __init__(self, path=None):
         self.path = Path(path or DB_PATH)
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.c = sqlite3.connect(self.path)
+        # timeout: if antivirus or a backup tool holds the file for a moment, wait instead of failing
+        self.c = sqlite3.connect(self.path, timeout=5)
         self.c.execute("PRAGMA journal_mode=DELETE")   # one file, nothing pending in side files
+        self.healthy = self._quick_check(self.c)
+        if not self.healthy:                           # damaged file: leave it alone; the app offers a restore
+            return
+        self._backup_before_upgrade()
         self._migrate()
         self._daily_backup()
+
+    @staticmethod
+    def _quick_check(conn):
+        try:
+            return conn.execute("PRAGMA quick_check").fetchone()[0] == "ok"
+        except sqlite3.DatabaseError:
+            return False
+
+    def _backup_before_upgrade(self):
+        """Before the app changes the database format, keep a copy of it as it was."""
+        old = self.c.execute("PRAGMA user_version").fetchone()[0]
+        has_data = self.c.execute("SELECT 1 FROM sqlite_master WHERE name = 'sessions'").fetchone()
+        if has_data and 0 < old < SCHEMA_VERSION:
+            bdir = self.path.parent / "backups"
+            bdir.mkdir(exist_ok=True)
+            b = sqlite3.connect(bdir / f"before-upgrade-v{old}-to-v{SCHEMA_VERSION}.db")
+            try:
+                self.c.backup(b)
+            finally:
+                b.close()
+
+    def healthy_backups(self):
+        """Backups that pass the health check, newest first."""
+        out = []
+        for p in sorted((self.path.parent / "backups").glob("*.db"), key=lambda p: p.stat().st_mtime, reverse=True):
+            try:
+                conn = sqlite3.connect(p)
+                ok = self._quick_check(conn)
+                conn.close()
+            except sqlite3.DatabaseError:
+                ok = False
+            if ok:
+                out.append(p)
+        return out
+
+    def restore(self, backup):
+        """Swap in a backup; the damaged file is kept beside it (never deleted)."""
+        import shutil
+        self.c.close()
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        self.path.replace(self.path.with_name(f"deepwork-damaged-{stamp}.db"))
+        shutil.copy2(backup, self.path)
+        self.__init__(self.path)
 
     # ------------------------------------------------------------ schema
     def _migrate(self):
@@ -491,10 +540,15 @@ class Store:
         """Every table as a CSV (Excel-friendly UTF-8) in folder."""
         folder = Path(folder)
         folder.mkdir(parents=True, exist_ok=True)
-        for table in ("sessions", "events", "tags", "goals", "deadlines"):
+        def safe(v):
+            # a note starting with = + - @ would run as a formula in Excel: show it as text instead
+            if isinstance(v, str) and v[:1] in ("=", "+", "-", "@", "\t", "\r") and not re.fullmatch(r"[+-]?\d+(\.\d+)?", v):
+                return "'" + v
+            return v
+        for table in ("sessions", "events", "tags", "goals", "goal_history", "deadlines"):
             cur = self.c.execute(f"SELECT * FROM {table}")
             with open(folder / f"{table}.csv", "w", newline="", encoding="utf-8-sig") as f:
                 w = csv.writer(f)
                 w.writerow([d[0] for d in cur.description])
-                w.writerows(cur)
+                w.writerows([safe(v) for v in row] for row in cur)
         return folder

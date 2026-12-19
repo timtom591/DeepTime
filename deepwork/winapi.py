@@ -41,11 +41,28 @@ class GlobalHotkey:
     def __init__(self, root, vk, callback):
         self.root, self.vk, self.callback = root, vk, callback
         self.ok, self.tid = None, None
+        # Tk is not thread-safe: the listener thread only counts presses; the Tk thread picks them up.
+        self.pending, self.stopped = 0, False
+        self._job = root.after(100, self._poll)
         if IS_WIN:
             import threading
             threading.Thread(target=self._run, daemon=True).start()
         else:
             self.ok = False
+
+    def _poll(self):
+        if self.stopped:
+            return
+        n, self.pending = self.pending, 0
+        for _ in range(n):
+            try:
+                self.callback()
+            except Exception:
+                pass
+        try:
+            self._job = self.root.after(100, self._poll)
+        except Exception:
+            pass
 
     def _run(self):
         from ctypes import wintypes
@@ -57,13 +74,15 @@ class GlobalHotkey:
         msg = wintypes.MSG()
         while u32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
             if msg.message == 0x0312:                                     # WM_HOTKEY
-                try:
-                    self.root.after(0, self.callback)
-                except Exception:
-                    pass
+                self.pending += 1
         u32.UnregisterHotKey(None, 1)
 
     def stop(self):
+        self.stopped = True
+        try:
+            self.root.after_cancel(self._job)
+        except Exception:
+            pass
         if IS_WIN and self.tid:
             ctypes.windll.user32.PostThreadMessageW(self.tid, 0x0012, 0, 0)   # WM_QUIT ends the loop
 
@@ -192,3 +211,26 @@ def enable_maximize(widget):
             u32.SetWindowPos(hwnd, None, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0020)
     except Exception:
         pass
+
+
+
+_instance_mutex = None
+
+
+def already_running(title="Deep Work"):
+    """True if another copy of the app is open; that copy's window is brought to the front."""
+    global _instance_mutex
+    if not IS_WIN:
+        return False
+    try:
+        k32, u32 = ctypes.windll.kernel32, ctypes.windll.user32
+        _instance_mutex = k32.CreateMutexW(None, False, "Local\\DeepWorkTimerSingleInstance")
+        if k32.GetLastError() != 183:                          # ERROR_ALREADY_EXISTS
+            return False
+        hwnd = u32.FindWindowW(None, title)
+        if hwnd:
+            u32.ShowWindow(hwnd, 9)                            # SW_RESTORE
+            u32.SetForegroundWindow(hwnd)
+        return True
+    except Exception:
+        return False

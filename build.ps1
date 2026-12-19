@@ -32,7 +32,7 @@ public static class DwWin {
 Write-Host "Building..."
 Remove-Item "$d\app_next" -Recurse -Force -ErrorAction SilentlyContinue
 python -m PyInstaller --noconfirm --onedir --noconsole --name DeepWork --icon "$d\deepwork.ico" `
-    --exclude-module numpy --exclude-module PIL --exclude-module pandas `
+    --exclude-module numpy --exclude-module PIL --exclude-module pandas --collect-data tzdata --hidden-import tzdata `
     --distpath "$d\app_next" --workpath "$d\build_tmp" --specpath "$d\build_tmp" "$d\run.py" 2>&1 | Out-Null
 $ok = $LASTEXITCODE -eq 0
 Remove-Item "$d\build_tmp" -Recurse -Force -ErrorAction SilentlyContinue

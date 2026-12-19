@@ -1,6 +1,7 @@
 """Main timer window."""
 import atexit
 import math
+import json
 import os
 import socket
 import subprocess
@@ -22,7 +23,7 @@ from .focus import (SoundPlayer, AppBlocker, parse_app_list, parse_schedule, due
 from .store import Store
 from .util import fmt, dur, now_iso, bar_color, pick_font, week_start, deadline_status, mix
 from .widgets import link, select, TagMenu, StarRating, HintEntry, Segmented, RoundButton, PillLabel
-from .winapi import style_window, enable_maximize, enable_dpi_awareness, flash_taskbar, GlobalHotkey, HOTKEYS, pin_topmost, own_window_active
+from .winapi import style_window, enable_maximize, already_running, enable_dpi_awareness, flash_taskbar, GlobalHotkey, HOTKEYS, pin_topmost, own_window_active
 from .stats import Stats
 from .plan import todays_plan
 from .mini import Mini
@@ -65,6 +66,9 @@ class App(tk.Tk):
         super().__init__()
         style_window(self)
         self.store = Store(db_path)
+        self.report_callback_exception = self._log_error   # errors are logged, not lost
+        if not getattr(self.store, 'healthy', True):        # damaged file: offer a backup first
+            self._offer_restore()
         self.title("Deep Work")
         try:
             self.iconbitmap(default=str(ICON_PATH))
@@ -96,6 +100,8 @@ class App(tk.Tk):
         self._sched_prev = datetime.now()
         self._block_job = self._minute_job = None
         self._first_job = self.after(700, self._first_run_and_monday)
+        self._recover()
+        self.after(1500, self._check_hotkey)                 # tell the user if another app owns the key
         # the maximise button (and double-clicking the title bar) goes full screen
         self.bind("<Configure>", self._on_configure, add="+")
         for ms in (400, 1600):
@@ -370,6 +376,7 @@ class App(tk.Tk):
             now = datetime.now()
             self.running, self.paused = True, False
             self.start_dt = self.last = now
+            self.last_mono = time.monotonic()
             self.elapsed = self.paused_s = self.gap_s = 0.0
             self.stretch = self.longest = 0.0
             self.pauses = 0
@@ -420,9 +427,13 @@ class App(tk.Tk):
         if not self.running:
             return
         now = datetime.now()
-        dt, self.last = (now - self.last).total_seconds(), now
-        if dt < 0:                                     # clock moved back (clocks going back, manual change)
-            dt = 0.0                                   # never subtract time from the session
+        mono = time.monotonic()
+        # time passes by the monotonic clock: changing the PC clock (or clocks going forward/back) never
+        # adds or removes focus. A long jump is the PC having slept.
+        dt = mono - getattr(self, "last_mono", mono)
+        self.last, self.last_mono = now, mono
+        if dt < 0:
+            dt = 0.0
         if dt > GAP_THRESHOLD_S:                       # PC slept or hibernated
             self.gap_s += dt
             self.ev.append((now_iso(now), "gap", round(self.elapsed, 3), round(dt, 1)))
@@ -468,6 +479,8 @@ class App(tk.Tk):
         minute = int(self.elapsed // 60)
         if minute != getattr(self, "_live_min", None):     # once a minute: live plan line and totals
             self._live_min = minute
+            if self.running:
+                self._checkpoint(datetime.now())
             self._show_today_plan()
             if not self.post_visible:
                 self.bottom.config(text=self._totals_text())
@@ -530,19 +543,52 @@ class App(tk.Tk):
         except tk.TclError:                            # window already gone
             note = None
         self.ev.append((now_iso(now), "stop", round(self.elapsed, 3), None))
-        status = "done" if self.elapsed >= MIN_SESSION_S else "short"
-        self.last_sid = self.store.save_session(dict(
+        rec = self._record(now, reason, note)
+        self.last_sid = self.store.save_session(rec, self.ev, [])
+        self.ev = None
+        self.store.set("checkpoint", "")                 # saved properly: nothing to recover
+        return rec["status"]
+
+    def _record(self, now, reason, note=None):
+        """The session as it would be saved if it ended now."""
+        return dict(
             start_ts=now_iso(self.start_dt), end_ts=now_iso(now),
             duration_s=int(self.elapsed), paused_s=int(self.paused_s), gap_s=int(self.gap_s),
             mode=self.mode, planned_s=self.planned if self.mode == "countdown" else None,
             completed=int(self.overtime or getattr(self, "cycle_n", 0) > 0 or (self.mode == "timer" and reason == "manual")),
-            status=status, stop_reason=reason, pause_count=self.pauses,
+            status="done" if self.elapsed >= MIN_SESSION_S else "short", stop_reason=reason, pause_count=self.pauses,
             longest_stretch_s=int(max(self.longest, self.stretch)), label=self.cur_tag,
             note=note,
             tz_offset=now.astimezone().strftime("%z"), host=socket.gethostname(),
-            app_version=APP_VERSION), self.ev, [])
-        self.ev = None
-        return status
+            app_version=APP_VERSION)
+
+    def _checkpoint(self, now):
+        """Once a minute while running: what to save if the app dies (power cut, crash, forced restart)."""
+        try:
+            note = self.plan.value() or None
+        except tk.TclError:
+            note = None
+        data = {"rec": self._record(now, "recovered", note),
+                "ev": list(self.ev or []) + [(now_iso(now), "stop", round(self.elapsed, 3), None)]}
+        self.store.set("checkpoint", json.dumps(data))
+
+    def _recover(self):
+        """A checkpoint left behind means the app didn't close properly: save that session."""
+        raw = self.store.get("checkpoint")
+        if not raw:
+            return
+        self.store.set("checkpoint", "")
+        try:
+            data = json.loads(raw)
+            rec = data["rec"]
+            if rec["duration_s"] < MIN_SESSION_S:
+                return
+            rec["status"], rec["stop_reason"] = "recovered", "recovered"
+            self.store.save_session(rec, [tuple(e) for e in data["ev"]], [])
+            self.after(1500, lambda: self.notice(
+                f"Recovered a {dur(rec['duration_s'])} session from last time (the app closed unexpectedly)", 15))
+        except Exception:
+            pass
 
     def _stop(self, reason):
         if reason == "manual" and self._locked():
@@ -731,6 +777,11 @@ class App(tk.Tk):
         if HOTKEYS.get(key):
             self.hotkey = GlobalHotkey(self, HOTKEYS[key], self._hotkey_pressed)
 
+    def _check_hotkey(self):
+        if self.hotkey is not None and self.hotkey.ok is False:
+            name = {"insert": "Insert", "pause": "Pause", "scroll": "Scroll Lock", "f8": "F8"}.get(self.hotkey_key, "pause")
+            self.notice(f"The {name} key is already used by another app  ·  choose another key in Settings", 15)
+
     def _hotkey_pressed(self):
         if self.tag_pop is not None and self.tag_pop.winfo_exists():
             return
@@ -825,6 +876,34 @@ class App(tk.Tk):
         self.avg = tag_avg or self.store.avg_duration(*args) or DEFAULT_AVG_S
         self._avg_tag = self.cur_tag
 
+    def _log_error(self, exc, val, tb):
+        """Unexpected errors go to data/errors.log (kept under 200 KB) instead of vanishing."""
+        import traceback
+        try:
+            log = self.store.path.parent / "errors.log"
+            if log.exists() and log.stat().st_size > 200_000:
+                log.replace(log.with_suffix(".old.log"))
+            with open(log, "a", encoding="utf-8") as f:
+                f.write(f"--- {datetime.now():%Y-%m-%d %H:%M:%S}  v{APP_VERSION}\n")
+                f.write("".join(traceback.format_exception(exc, val, tb)))
+        except Exception:
+            pass
+
+    def _offer_restore(self):
+        """The data file failed its health check: offer the newest healthy backup."""
+        from tkinter import messagebox
+        backups = self.store.healthy_backups()
+        if not backups:
+            messagebox.showerror("Deep Work", "Your data file looks damaged and no healthy backup was found.\n"
+                                 f"Nothing has been deleted. The file is here:\n{self.store.path}")
+            return
+        b = backups[0]
+        when = datetime.fromtimestamp(b.stat().st_mtime)
+        if messagebox.askyesno("Deep Work", "Your data file looks damaged (for example after a power cut).\n\n"
+                               f"Restore the most recent healthy backup, from {when:%A %d %B %H:%M}?\n"
+                               "The damaged file is kept beside it, not deleted."):
+            self.store.restore(b)
+
     def _first_run_and_monday(self):
         """New users get the welcome sheet; on Mondays, a quiet note that last week's report is ready."""
         from .onboarding import maybe_welcome
@@ -890,6 +969,7 @@ class App(tk.Tk):
             self.pauses += 1
         self.paused_s += (now - u["stopped"]).total_seconds()
         self.paused, self.running, self.last = u["paused"], True, now
+        self.last_mono = time.monotonic()
         self.last_sid = None
         self.plan.set_value(u["note"] or "")
         self._show_progress()
@@ -1084,7 +1164,8 @@ class App(tk.Tk):
             self.store.set("calendar_refreshed", now_iso())
             msg = f"✓ {len(payload)} events imported"
         else:
-            self.store.set("calendar_refreshed", now_iso())   # don't retry a broken link every 20 s
+            # don't retry a broken link every 20 s, but if we were just offline, try again in 15 minutes
+            self.store.set("calendar_refreshed", now_iso(datetime.now() - timedelta(hours=11, minutes=45)))
             msg = "couldn't import: " + payload[:70]
         self.refresh_calendar_line()
         self._refresh_stats()
@@ -1096,11 +1177,12 @@ class App(tk.Tk):
         if self.running:
             self.notice("stop the session first, then restart")
             return
+        q = lambda p: str(p).replace("'", "''")             # PowerShell single quotes: '' is a literal '
         if FROZEN:
-            target = f"Start-Process -FilePath '{sys.executable}'"
+            target = f"Start-Process -FilePath '{q(sys.executable)}'"
         else:
             run = Path(__file__).resolve().parent.parent / "run.py"
-            target = f"Start-Process -FilePath '{sys.executable}' -ArgumentList '\"{run}\"'"
+            target = f"Start-Process -FilePath '{q(sys.executable)}' -ArgumentList '\"{q(run)}\"'"
         subprocess.Popen(["powershell", "-NoProfile", "-Command", f"Start-Sleep -Seconds 2; {target}"],
                          creationflags=0x08000000)       # CREATE_NO_WINDOW
         self._close()
@@ -1299,5 +1381,7 @@ class App(tk.Tk):
 
 
 def main():
+    if already_running():
+        return
     enable_dpi_awareness()
     App().mainloop()

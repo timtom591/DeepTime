@@ -221,6 +221,27 @@ class StoreTests(unittest.TestCase):
         self.assertAlmostEqual(self.s.avg_duration(weighting="equal", tag="LONG", min_count=5), 90 * 60)
         self.assertIsNone(self.s.avg_duration(tag="LONG", min_count=6))       # not enough of its own yet
 
+    def test_export_neutralises_formulas(self):
+        import csv
+        self.s.add_manual(datetime(2026, 12, 1, 9), 3600, "X", note="=1+1")
+        out = self.s.export_csv(Path(self.tmp.name) / "exp")
+        rows = list(csv.reader(open(out / "sessions.csv", encoding="utf-8-sig")))
+        self.assertIn("'=1+1", [c for r in rows for c in r])
+
+    def test_damaged_file_and_restore(self):
+        self.s._daily_backup()
+        path = self.s.path
+        self.s.close()
+        data = bytearray(path.read_bytes()); data[4096:6144] = b"\xff" * 2048; path.write_bytes(bytes(data))
+        s = Store(path)
+        self.assertFalse(s.healthy)
+        backups = s.healthy_backups()
+        self.assertTrue(backups)
+        s.restore(backups[0])
+        self.assertTrue(s.healthy)
+        self.assertTrue(list(path.parent.glob("deepwork-damaged-*.db")))
+        self.s = s
+
     def test_goal_history(self):
         self.s.set_goal("", "day", 4 * 3600, since=date(2026, 12, 1))
         self.s.set_goal("", "day", 6 * 3600, since=date(2026, 12, 9))

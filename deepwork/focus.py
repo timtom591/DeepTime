@@ -12,6 +12,7 @@ import os
 import random
 import re
 import threading
+import urllib.error
 import urllib.request
 import wave
 from collections import defaultdict
@@ -234,8 +235,15 @@ def _parse_dt(value, params=()):
         return None
     dt = datetime.strptime(m[1] + m[2].ljust(6, "0"), "%Y%m%d%H%M%S")
     if m[3]:                                         # UTC -> local time
-        dt = dt.replace(tzinfo=timezone.utc).astimezone().replace(tzinfo=None)
-    return dt                                        # with TZID or floating: taken as local time
+        return dt.replace(tzinfo=timezone.utc).astimezone().replace(tzinfo=None)
+    tzid = next((p.split("=", 1)[1].strip('"') for p in params if p.upper().startswith("TZID=")), None)
+    if tzid:                                         # a named zone (e.g. America/New_York) -> local time
+        try:
+            from zoneinfo import ZoneInfo
+            return dt.replace(tzinfo=ZoneInfo(tzid)).astimezone().replace(tzinfo=None)
+        except Exception:
+            pass                                     # unknown zone name (e.g. Outlook's own names): local
+    return dt                                        # floating time: local
 
 
 def _parse_until(value):
@@ -300,6 +308,21 @@ def _expand(ev, window=400):
             occ = s + timedelta(days=k * interval)
             if occ > hi or not add(occ):
                 break
+    elif freq in ("MONTHLY", "YEARLY"):
+        # same day of the month (or of the year); months without that day are skipped, as calendars do
+        step = interval * (12 if freq == "YEARLY" else 1)
+        day = int(parts["BYMONTHDAY"]) if parts.get("BYMONTHDAY", "").isdigit() else s.day
+        for k in range(0, 1200):
+            mi = s.month - 1 + k * step
+            y, mo = s.year + mi // 12, mi % 12 + 1
+            try:
+                occ = s.replace(year=y, month=mo, day=day)
+            except ValueError:
+                continue
+            if occ > hi:
+                break
+            if occ >= s and not add(occ):
+                break
     else:                                            # other rules: first occurrence only
         return [(s, s + length, summary)]
     return out
@@ -308,7 +331,7 @@ def _expand(ev, window=400):
 def parse_ics(text):
     """[(start, end, summary)] sorted, from iCalendar text (Outlook, Google, LSE timetable exports).
     Weekly and daily repeats are expanded; all-day items are skipped."""
-    events, cur = [], None
+    events, cur, raw = [], None, []
     for line in _unfold(text):
         up = line.upper()
         if up == "BEGIN:VEVENT":
@@ -316,7 +339,7 @@ def parse_ics(text):
             continue
         if up == "END:VEVENT":
             if cur is not None:
-                events.extend(_expand(cur))
+                raw.append(cur)
             cur = None
             continue
         if cur is None or ":" not in line:
@@ -336,6 +359,19 @@ def parse_ics(text):
             cur["DURATION"] = _duration(value)
         elif name == "STATUS":
             cur["STATUS"] = value.strip()
+        elif name == "UID":
+            cur["UID"] = value.strip()
+        elif name == "RECURRENCE-ID":
+            cur["RID"] = _parse_dt(value, params)
+    # a moved or changed occurrence comes as its own event with RECURRENCE-ID: drop the original slot
+    moved = {}
+    for ev in raw:
+        if ev.get("UID") and ev.get("RID"):
+            moved.setdefault(ev["UID"], []).append(ev["RID"])
+    for ev in raw:
+        if ev.get("RRULE") and ev.get("UID") in moved and not ev.get("RID"):
+            ev.setdefault("EXDATE", []).extend(moved[ev["UID"]])
+        events.extend(_expand(ev))
     return sorted(events)
 
 
@@ -344,8 +380,16 @@ def fetch_ics(url):
     if url.lower().startswith("webcal://"):
         url = "https://" + url[9:]
     req = urllib.request.Request(url, headers={"User-Agent": "DeepWork calendar import"})
-    with urllib.request.urlopen(req, timeout=20) as r:
-        return r.read().decode("utf-8", "replace")
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            text = r.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as e:
+        raise RuntimeError(f"the calendar link didn't work (error {e.code}): check it's the full link") from None
+    except (urllib.error.URLError, TimeoutError, OSError):
+        raise RuntimeError("couldn't reach the calendar: are you online?") from None
+    if "BEGIN:VCALENDAR" not in text[:2000].upper():
+        raise RuntimeError("that link isn't a calendar (.ics) file")
+    return text
 
 
 # ====================================================================== scheduled sessions / reminders
