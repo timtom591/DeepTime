@@ -22,7 +22,7 @@ from .focus import (SoundPlayer, AppBlocker, parse_app_list, parse_schedule, due
 from .store import Store
 from .util import fmt, dur, now_iso, bar_color, pick_font, week_start, deadline_status, mix
 from .widgets import link, select, TagMenu, StarRating, HintEntry, Segmented, RoundButton, PillLabel
-from .winapi import style_window, enable_dpi_awareness, flash_taskbar, GlobalHotkey, HOTKEYS, pin_topmost, own_window_active
+from .winapi import style_window, enable_maximize, enable_dpi_awareness, flash_taskbar, GlobalHotkey, HOTKEYS, pin_topmost, own_window_active
 from .stats import Stats
 from .plan import todays_plan
 from .mini import Mini
@@ -96,6 +96,10 @@ class App(tk.Tk):
         self._sched_prev = datetime.now()
         self._block_job = self._minute_job = None
         self._first_job = self.after(700, self._first_run_and_monday)
+        # the maximise button (and double-clicking the title bar) goes full screen
+        self.bind("<Configure>", self._on_configure, add="+")
+        for ms in (400, 1600):
+            self.after(ms, lambda: enable_maximize(self))
         if self.setting("theme") != THEME:                   # e.g. after the theme file was changed directly
             self.set_setting("theme", THEME)
         self.after_idle(self._layout_dial)
@@ -1231,6 +1235,12 @@ class App(tk.Tk):
             except Exception:
                 pass
 
+    def _on_configure(self, e):
+        if e.widget is self and self.state() == "zoomed":
+            self.state("normal")
+            if not self.full:
+                self.after(10, self.toggle_fullscreen)
+
     def toggle_fullscreen(self):
         """F11 or 'full screen': a big clock and bar filling the screen. Esc or F11 goes back."""
         if self.mini is not None and self.mini.winfo_exists():
@@ -1251,6 +1261,7 @@ class App(tk.Tk):
             self.bar_scale = 1.0
             self.top_pad.config(height=1)
             self.full_link.config(text="Full screen")
+            self.after(200, lambda: enable_maximize(self))     # leaving full screen resets the window frame
         self.bar.config(width=int(240 * self.k * self.bar_scale), height=int(26 * self.k * (1.4 if self.full else 1)))
         self._layout_dial()
         if self.running:

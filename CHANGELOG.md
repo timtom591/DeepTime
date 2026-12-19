@@ -5,6 +5,7 @@ Versions are `vX.Y`: **X** goes up for major changes (new data model, big redesi
 
 ## v3 — focus tools
 
+- **v3.29** The window's maximise button (and double-clicking the title bar) puts the timer in full screen.
 - **v3.28** Generic examples in the welcome and search hints (ready to share).
 - **v3.27** Pace chart: your usual day is the average of your last 7 study days.
 - **v3.26** Less dead space: personal records as compact tiles; Session patterns two charts to a row on wide windows; Review table across the whole card; tighter session columns; one-line empty Today; round scales on every chart (2h 4h 6h, 2.5 5); date labels fit their width. Stats page about 10% shorter.

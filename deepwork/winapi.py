@@ -175,3 +175,20 @@ def style_window(widget):
             root.__dict__.setdefault("_style_jobs", []).append(root.after(delay, apply))
         except Exception:
             pass
+
+
+
+def enable_maximize(widget):
+    """Bring back the maximise button on a fixed-size window (Tk greys it out); the app turns a
+    maximise into full screen. The window still can't be dragged to another size."""
+    if not IS_WIN:
+        return
+    try:
+        u32 = _user32()
+        hwnd = int(widget.wm_frame(), 16)
+        style = u32.GetWindowLongW(hwnd, -16)                   # GWL_STYLE
+        if not style & 0x00010000:                               # WS_MAXIMIZEBOX
+            u32.SetWindowLongW(hwnd, -16, style | 0x00010000)
+            u32.SetWindowPos(hwnd, None, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0020)
+    except Exception:
+        pass
