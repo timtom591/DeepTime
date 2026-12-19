@@ -106,6 +106,22 @@ class InsightsTests(unittest.TestCase):
         self.assertEqual(streaks(by_day, wed, 6 * 3600)[:2], (1, 1))   # judged by today's goal alone: just Wed
         self.assertIsNone(goal_on([(None, 3600), (tue, 0)], wed))     # goal removed
 
+    def test_calendar_review_fixes(self):
+        from deepwork.focus import parse_ics
+        ics = "\n".join([
+            "BEGIN:VCALENDAR",
+            "BEGIN:VEVENT", "UID:lec1", "DTSTART:20261201T100000", "DTEND:20261201T110000",
+            "RRULE:FREQ=WEEKLY;COUNT=3", "SUMMARY:Lecture", "END:VEVENT",
+            "BEGIN:VEVENT", "UID:lec1", "RECURRENCE-ID:20261208T100000", "DTSTART:20261208T140000",
+            "DTEND:20261208T150000", "SUMMARY:Lecture (moved)", "END:VEVENT",
+            "BEGIN:VEVENT", "UID:m1", "DTSTART:20261215T090000", "DTEND:20261215T093000",
+            "RRULE:FREQ=MONTHLY;COUNT=3", "SUMMARY:Monthly", "END:VEVENT",
+            "END:VCALENDAR"])
+        evs = parse_ics(ics)
+        lectures = [(s.strftime("%d %H"), name) for s, _, name in evs if name.startswith("Lecture")]
+        self.assertEqual(lectures, [("01 10", "Lecture"), ("08 14", "Lecture (moved)"), ("15 10", "Lecture")])
+        self.assertEqual(len([e for e in evs if e[2] == "Monthly"]), 3)
+
     def test_personal_records(self):
         ss = [sess(datetime(2026, 12, 1, 9), 120, pauses=2), sess(datetime(2026, 12, 1, 14), 60),
               sess(datetime(2026, 12, 8, 6, 45), 30)]

@@ -64,6 +64,7 @@ class Stats(ChartsMixin, TodayMixin, ReviewMixin, CalendarMixin, AnalysisMixin, 
         self.n_recent, self.pop, self.status_msg = 5, None, ""
         self.search = ""
         self._live_job = self.after(60_000, self._live_tick)   # live refresh while a session runs
+        self.bind("<Map>", self._on_shown, add="+")              # minimised while running: catch up on return
         self.mode = app.store.get("chart_mode") or "bars"          # bars | lines
         self.review_kind, self.review_offset = "week", 0            # 0 = current period, -1 = previous ...
         self.cal_kind, self.cal_offset = "year", 0                  # calendar heatmap: year | month | week
@@ -419,12 +420,24 @@ class Stats(ChartsMixin, TodayMixin, ReviewMixin, CalendarMixin, AnalysisMixin, 
         super().destroy()
 
     def _live_tick(self):
-        """While a session runs, refresh once a minute (keeping the scroll position)."""
+        """While a session runs, refresh once a minute (keeping the scroll position). While the window
+        is minimised nothing is redrawn; it catches up the moment it's shown again."""
         if self.app.running:
-            top = self.c.yview()[0]
-            self.reload()
-            self.c.yview_moveto(top)
+            if self.state() == "iconic" or not self.winfo_viewable():
+                self._stale = True
+            else:
+                self._live_refresh()
         self._live_job = self.after(60_000, self._live_tick)
+
+    def _live_refresh(self):
+        self._stale = False
+        top = self.c.yview()[0]
+        self.reload()
+        self.c.yview_moveto(top)
+
+    def _on_shown(self, e):
+        if e.widget is self and getattr(self, "_stale", False):
+            self._live_refresh()
 
     def click_edit(self, item, when, manual=None):
         """Clicking a timeline block opens that session's edit dialog."""
