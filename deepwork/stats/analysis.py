@@ -198,6 +198,11 @@ class AnalysisMixin:
             daily = {"__all__": daily_total}
         lengths = {t: [x[1] / 60 for x in ss if x[2] == t] for t in tags}
         starts = {t: [x[0].hour + x[0].minute / 60 for x in ss if x[2] == t] for t in tags}
+        # where pauses come: focus minutes into the session at the first pause, and at every pause
+        points = self.app.store.pause_points()
+        by_sid = {x[4]: x[2] for x in ss if len(x) > 4}
+        first_p = {t: [pts[0] / 60 for sid, pts in points.items() if by_sid.get(sid, "\0") == t] for t in tags}
+        all_p = {t: [p / 60 for sid, pts in points.items() if by_sid.get(sid, "\0") == t for p in pts] for t in tags}
         inf = float("inf")
 
         def hm_edge(m):
@@ -210,6 +215,10 @@ class AnalysisMixin:
                    lambda m: dur(m * 60), 2, "days"),
                   ("Session length", list(range(0, 181, 10)) + [inf], lengths,
                    [x[1] / 60 for x in ss], hm_edge, lambda m: dur(m * 60), 3, "sessions"),
+                  ("First pause  ·  focus before it", list(range(0, 121, 5)) + [inf], first_p,
+                   [v for vs in first_p.values() for v in vs], hm_edge, lambda m: dur(m * 60), 4, "sessions"),
+                  ("All pauses  ·  focus time into the session", list(range(0, 121, 5)) + [inf], all_p,
+                   [v for vs in all_p.values() for v in vs], hm_edge, lambda m: dur(m * 60), 4, "pauses"),
                   ("Start time", list(range(0, 25)), starts,
                    [x[0].hour + x[0].minute / 60 for x in ss], lambda h: f"{int(h) % 24:02d}", clock, 3, "sessions")]
         if lines:

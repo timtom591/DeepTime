@@ -415,6 +415,16 @@ class Store:
              " ORDER BY start_ts DESC LIMIT ?")
         return self.c.execute(q, (tag, n) if tag else (n,)).fetchall()
 
+    def pause_points(self):
+        """{session id: [focus seconds into the session at each pause or break, in order]} for counted
+        sessions. Sessions with no pauses don't appear."""
+        out = {}
+        for sid, el in self.c.execute(
+                "SELECT e.session_id, e.elapsed_s FROM events e JOIN sessions s ON s.id = e.session_id "
+                f"WHERE s.{DONE} AND e.kind = 'pause' AND e.elapsed_s IS NOT NULL ORDER BY e.session_id, e.id"):
+            out.setdefault(sid, []).append(el)
+        return out
+
     def intervals(self):
         """Focused (start, end, tag) spans, rebuilt from start/pause/resume/stop/gap events."""
         rows = self.c.execute(

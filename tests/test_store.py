@@ -242,6 +242,17 @@ class StoreTests(unittest.TestCase):
         self.assertTrue(list(path.parent.glob("deepwork-damaged-*.db")))
         self.s = s
 
+    def test_pause_points(self):
+        now = datetime(2026, 12, 1, 9)
+        ev = [(now.isoformat(), "start", 0.0, None), ((now + timedelta(minutes=25)).isoformat(), "pause", 1500.0, None),
+              ((now + timedelta(minutes=30)).isoformat(), "resume", 1500.0, None),
+              ((now + timedelta(minutes=70)).isoformat(), "pause", 3900.0, 300),
+              ((now + timedelta(minutes=75)).isoformat(), "resume", 3900.0, None),
+              ((now + timedelta(minutes=90)).isoformat(), "stop", 4800.0, None)]
+        sid = self.s.save_session(dict(start_ts=now.isoformat(), end_ts=(now + timedelta(minutes=90)).isoformat(),
+                                       duration_s=4800, paused_s=600, status="done", label="X"), ev, [])
+        self.assertEqual(self.s.pause_points()[sid], [1500.0, 3900.0])     # a plain pause and a break
+
     def test_goal_history(self):
         self.s.set_goal("", "day", 4 * 3600, since=date(2026, 12, 1))
         self.s.set_goal("", "day", 6 * 3600, since=date(2026, 12, 9))

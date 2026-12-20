@@ -5,6 +5,7 @@ Versions are `vX.Y`: **X** goes up for major changes (new data model, big redesi
 
 ## v3 — focus tools
 
+- **v3.32** Two new distributions in Session patterns: First pause (focus before your first pause) and All pauses (focus time into the session at every pause or break), with medians and tag colours.
 - **v3.31** The tag picker is a dropdown inside the window (under the tag, or where you clicked in Stats) instead of a separate pop-up; closes on a pick, a click elsewhere, or Esc.
 - **v3.30** Code review: a running session survives a crash or power cut (saved each minute, recovered at the next start); thread-safe Insert key; focus timed by a monotonic clock (clock changes add nothing); one copy at a time (a second launch brings the first forward); moved timetable lessons no longer appear twice; calendar time zones converted; monthly/yearly repeats; friendly calendar errors and a 15-minute retry when offline; theme restart works with apostrophes in paths; CSV export neutralises formulas and includes goal history; database busy timeout, health check with restore from the newest healthy backup, backup before upgrades; errors written to data/errors.log; stats idle while minimised; tests for all of it.
 - **v3.29** The window's maximise button (and double-clicking the title bar) puts the timer in full screen.
