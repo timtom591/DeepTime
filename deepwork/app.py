@@ -1250,12 +1250,8 @@ class App(tk.Tk):
             f = ((self.elapsed - self.cycle_start) / span if countdown and span > 0
                  else self.elapsed / self.avg if self.avg and not countdown else 0)
             col = bar_color(f)
-            if f >= 1:                                       # a full lap, then each extra lap brighter on top
-                c.create_oval(x0, y0, x1, y1, outline=col, width=s, tags="ring")
-                over = f % 1
-                if over > 0.002:
-                    c.create_arc(x0, y0, x1, y1, start=90, extent=-359.9 * over, style="arc",
-                                 outline=mix(col, FG, 0.45), width=s, tags="ring")
+            if f >= 1:                                       # past 12 o'clock: the whole ring takes the overtime colour
+                c.create_oval(x0, y0, x1, y1, outline=mix(col, FG, 0.45), width=s, tags="ring")
             elif f > 0:
                 c.create_arc(x0, y0, x1, y1, start=90, extent=-359.9 * f, style="arc", outline=col, width=s, tags="ring")
             # the white marker travels clockwise and keeps going past 12 o'clock in overtime

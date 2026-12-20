@@ -5,6 +5,7 @@ Versions are `vX.Y`: **X** goes up for major changes (new data model, big redesi
 
 ## v3 — focus tools
 
+- **v3.35** Past 12 o'clock the whole ring changes to the overtime colour (the white marker still shows how far round you are).
 - **v3.34** Start time and End time distributions are dot plots: one point per session, stacked by hour and coloured by tag.
 - **v3.33** End time distribution (when sessions stop), next to Start time.
 - **v3.32** Two new distributions in Session patterns: First pause (focus before your first pause) and All pauses (focus time into the session at every pause or break), with medians and tag colours.
