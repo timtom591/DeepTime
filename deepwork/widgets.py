@@ -1,7 +1,6 @@
 """Shared dark-theme widgets."""
 import tkinter as tk
 
-from .winapi import style_window
 from .config import BG, FG, DIM, PANEL, BORDER, ACCENT, TAG_COLORS, GREEN
 from .util import clean_tag, star_points, clip_left, mix
 
@@ -29,35 +28,60 @@ def entry(parent, font, text="", width=22, bg=BG):
     return e
 
 
-class TagMenu(tk.Toplevel):
-    """Dropdown of saved tags; calls on_pick(name or None). With editable=True each tag gets
-    rename and remove buttons, and on_changed(old, new_or_None) fires after either."""
+class TagMenu(tk.Frame):
+    """Dropdown of saved tags, drawn inside the same window (under the tag, or under the pointer);
+    calls on_pick(name or None). With editable=True each tag gets rename and remove buttons, and
+    on_changed(old, new_or_None) fires after either. Closes on a pick, a click elsewhere, or Esc."""
 
     def __init__(self, master, store, f_ui, f_small, current, on_pick,
                  anchor=None, editable=False, on_changed=None):
-        super().__init__(master)
-        style_window(self)
-        self.after(1, lambda: recolour(self, BG, PANEL))
+        top = master.winfo_toplevel()
+        super().__init__(top, bg=PANEL, highlightthickness=1, highlightbackground=BORDER)
+        self.top = top
         self.store, self.f_ui, self.f_small = store, f_ui, f_small
         self.current, self.on_pick, self.anchor = current, on_pick, anchor
         self.editable, self.on_changed = editable, on_changed
         self.placed = False
-        self.overrideredirect(True)
-        self.attributes("-topmost", True)
-        self.configure(bg=PANEL, highlightthickness=1, highlightbackground=BORDER)
-        self.bind("<FocusOut>", lambda e: master.after(150, self._maybe_close))
-        self.bind("<Escape>", lambda e: self.destroy())
+        self._pointer = top.winfo_pointerxy()
+        old = getattr(top, "_open_tag_dropdown", None)            # only one dropdown at a time
+        if old is not None and old.winfo_exists() and old is not self:
+            old.destroy()
+        top._open_tag_dropdown = self
+        if not getattr(top, "_tag_dropdown_bound", False):   # one handler per window, shared by every dropdown
+            top.bind("<Button-1>", TagMenu._outside_click, add="+")
+            top.bind("<Escape>", TagMenu._escape, add="+")
+            top._tag_dropdown_bound = True
         self.fill()
 
-    def _maybe_close(self):
-        if not self.winfo_exists():
-            return
+    @staticmethod
+    def _open(top):
+        m = getattr(top, "_open_tag_dropdown", None)
+        return m if m is not None and m.winfo_exists() else None
+
+    @staticmethod
+    def _outside_click(e):
         try:
-            f = self.focus_get()
-        except Exception:
-            f = None
-        if f is None or not str(f).startswith(str(self)):
-            self.destroy()
+            top = e.widget.winfo_toplevel()
+        except (tk.TclError, AttributeError):
+            return
+        m = TagMenu._open(top)
+        if m is None or not m.placed:
+            return
+        w = e.widget
+        while w is not None:                            # a click inside the dropdown (or on its tag) keeps it
+            if w is m or w is m.anchor:
+                return
+            w = getattr(w, "master", None)
+        m.destroy()
+
+    @staticmethod
+    def _escape(e):
+        try:
+            m = TagMenu._open(e.widget.winfo_toplevel())
+        except (tk.TclError, AttributeError):
+            return
+        if m is not None:
+            m.destroy()
 
     def _pick(self, name):
         if name:
@@ -138,19 +162,28 @@ class TagMenu(tk.Toplevel):
         e.pack(fill="x", ipady=3)
         e.bind("<Return>", lambda ev: self._pick(clean_tag(e.get())) if clean_tag(e.get()) else None)
 
+        recolour(self, BG, PANEL)                       # fields a touch lighter than the panel
+        if not self.placed:                             # place once so its real size is known, then position it
+            self.place(x=-2000, y=0, bordermode="outside")
         self.update_idletasks()
-        if not self.placed:
-            if self.anchor is not None:
-                a = self.anchor
-                x = a.winfo_rootx() + a.winfo_width() // 2 - self.winfo_reqwidth() // 2
-                y = a.winfo_rooty() + a.winfo_height() + 4
-            else:
-                px, py = self.winfo_pointerxy()
-                x, y = px - 10, py + 14
-            self.geometry(f"+{x}+{y}")
-            self.placed = True
-        self.lift()
-        (target or e).focus_force()
+        top, w, h = self.top, max(self.winfo_width(), self.winfo_reqwidth()), max(self.winfo_height(), self.winfo_reqheight())
+        tx, ty = top.winfo_rootx(), top.winfo_rooty()
+        if self.anchor is not None:                     # drop down from the tag (or up, if no room below)
+            a = self.anchor
+            x = a.winfo_rootx() - tx + a.winfo_width() // 2 - w // 2
+            below = a.winfo_rooty() - ty + a.winfo_height() + 4
+            above = a.winfo_rooty() - ty - h - 4
+            y = below if below + h <= top.winfo_height() or above < 0 else above
+        else:                                           # from where you clicked
+            x, y = self._pointer[0] - tx - 10, self._pointer[1] - ty + 14
+            if y + h > top.winfo_height():
+                y = max(0, self._pointer[1] - ty - h - 6)
+        x = max(6, min(x, top.winfo_width() - w - 6))
+        y = max(6, y)
+        self.place(x=x, y=y, bordermode="outside")      # measured from the window edge, not inside its padding
+        self.placed = True
+        self.tkraise()
+        (target or e).focus_set()
 
 
 class StarRating(tk.Canvas):
