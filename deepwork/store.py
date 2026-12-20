@@ -415,6 +415,11 @@ class Store:
              " ORDER BY start_ts DESC LIMIT ?")
         return self.c.execute(q, (tag, n) if tag else (n,)).fetchall()
 
+    def end_times(self):
+        """{session id: when it ended} for counted sessions."""
+        return {sid: datetime.fromisoformat(ts) for sid, ts in self.c.execute(
+            f"SELECT id, end_ts FROM sessions WHERE {DONE} AND end_ts IS NOT NULL")}
+
     def pause_points(self):
         """{session id: [focus seconds into the session at each pause or break, in order]} for counted
         sessions. Sessions with no pauses don't appear."""
