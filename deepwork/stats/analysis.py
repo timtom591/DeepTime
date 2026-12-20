@@ -2,10 +2,10 @@
 import statistics
 from collections import defaultdict
 from datetime import timedelta
-from ..config import ACCENT, ACCENT2, AMBER, BG, DIM, FG, GREEN, GRID, HEAT
+from ..config import ACCENT, ACCENT2, AMBER, BG, DIM, FG, GREEN, GRID, HEAT, PANEL
 from ..focus import BADGES, badge_metrics
 from ..insights import first_starts, pauses_by_week, rating_by_length, weekly_rhythm, LENGTH_EDGES, LENGTH_NAMES, length_bucket, interruption_summary, finished_days, studied_denominator
-from ..util import dur, split, stars, week_start
+from ..util import dur, split, stars, week_start, mix
 
 
 class AnalysisMixin:
@@ -245,9 +245,12 @@ class AnalysisMixin:
                      for i in range(n)]
             self.text(x0, y, title, FG, self.f_ui)
             cx, cw = x0 + 48, cw_box - (60 if full else 52)
-            self.plot(cx, y + 18, cw, ch, tip, names, per, order, None,
-                      [(i, fmt_edge(edges[i])) for i in range(0, n, every)],
-                      lambda v: f"{v:.0f}", lambda v: f"{v:.0f} {unit}")
+            if title in ("Start time", "End time"):         # one point per session
+                self._dots(cx, y + 18, cw, ch, tip, names, per, order, [(i, fmt_edge(edges[i])) for i in range(0, n, every)], unit)
+            else:
+                self.plot(cx, y + 18, cw, ch, tip, names, per, order, None,
+                          [(i, fmt_edge(edges[i])) for i in range(0, n, every)],
+                          lambda v: f"{v:.0f}", lambda v: f"{v:.0f} {unit}")
             vals = sorted(overall)
             if len(vals) >= 2:
                 q1, med, q3 = statistics.quantiles(vals, n=4)
@@ -264,6 +267,32 @@ class AnalysisMixin:
             if not two:
                 y += row_h
         return (y + row_h if two else y) + 8
+
+    def _dots(self, x, y, w, h, tip, names, per, order, labels, unit):
+        """Dot plot: every item is a point, stacked in its bin and coloured by tag. Points are as big as
+        possible while the tallest column still fits."""
+        c, n = self.c, len(per)
+        totals = [sum(col.values()) for col in per]
+        top = max(totals + [1])
+        bw = w / n
+        d = max(2.0, min(bw * 0.8, h / top))                     # dot spacing
+        r = d * 0.42
+        c.create_line(x, y + h, x + w, y + h, fill=mix(FG, PANEL, 0.75))
+        for i, col in enumerate(per):
+            cx, k = x + bw * (i + 0.5), 0
+            for t in order:
+                for _ in range(col.get(t, 0)):
+                    cy = y + h - (k + 0.5) * d
+                    c.create_oval(cx - r, cy - r, cx + r, cy + r, fill=self.col(t), outline="")
+                    k += 1
+        for i, lab in labels:
+            self.text(x + bw * (i + 0.5), y + h + 12, lab, DIM, anchor="center")
+
+        def describe(px, _py):
+            i = max(0, min(n - 1, int(px / bw)))
+            parts = [f"{t or 'untagged'} {per[i][t]}" for t in order if per[i].get(t)]
+            return f"{names[i]}: {totals[i]} {unit}" + (f"   ({'  ·  '.join(parts)})" if len(parts) > 1 else "")
+        self.raster(x, y, w, h, [], describe, tip)
 
     def _ratings(self, y, inner=False):
         X, W = self.X, self.W
