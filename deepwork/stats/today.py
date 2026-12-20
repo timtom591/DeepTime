@@ -79,19 +79,43 @@ class TodayMixin:
                       (" (your daily goal)" if dgoal else " (set a daily goal to use it instead)") +
                       "; squares = last 14 days"))
 
-        # 3. focus efficiency: focused / (focused + paused) in the selected period
-        f_s, p_s = st.focus_paused(self.cutoff, tag)
-        eff = f_s / (f_s + p_s) if f_s + p_s else None
         pname = next((n for n, dd in self.PERIODS if dd == self.period), "selected period")
+        # 3. focus efficiency: today (live), against your best day. Not a red/amber/green score: nobody
+        #    focuses 100% of session time, so the yardstick is your own best day (days with 1h+ of focus).
+        today = self.today
+        per_day = defaultdict(lambda: [0.0, 0.0])
+        for d0, fs, ps, _ in st.pause_rows(self.today.replace(year=self.today.year - 5), tag):
+            per_day[d0.date()][0] += fs
+            per_day[d0.date()][1] += ps
+        tf, tp = per_day.get(today, (0.0, 0.0))
+        if self.app.running and (tag is None or self.app.cur_tag == tag):     # the session in progress counts too
+            tf, tp = tf + self.app.elapsed, tp + self.app.paused_s
+        eff = tf / (tf + tp) if tf + tp > 0 else None
+        past = {d: f / (f + q) for d, (f, q) in per_day.items() if d != today and f >= 3600 and f + q > 0}
+        best_d = max(past, key=past.get) if past else None
+        best = past.get(best_d)
+        if eff is None:
+            e_sub = ["nothing timed yet today", f"best day {round(best * 100)}%" if best else "", f"{best_d:%a %d %b}" if best_d else ""]
+        elif best is None:
+            e_sub = ["focused today", "best day appears", "after 1h+ in a day"]
+        elif eff >= best:
+            e_sub = ["focused today", "\u25b2 personal best", f"was {round(best * 100)}%"]
+        else:
+            e_sub = ["focused today", f"best day {round(best * 100)}%", f"{best_d:%a %d %b}"]
 
         def v_eff(x0, y0, x1):
-            if eff is not None:
-                c.create_line(x0, y0, x1, y0, width=5 * self.k, capstyle="round", fill="#1E1E1E")
-                c.create_line(x0, y0, x0 + (x1 - x0) * eff + 0.01, y0, width=5 * self.k, capstyle="round",
-                              fill=GREEN if eff >= 0.9 else AMBER if eff >= 0.75 else RED)
-        cards.append(("Focus efficiency", "–" if eff is None else f"{round(eff * 100)}%",
-                      ["of session time focused", f"{dur(p_s)} paused", f"in {pname}"], v_eff,
-                      "Share of session time actually focused, over the selected period (timed sessions only)"))
+            if eff is None:
+                return
+            scale = max(best or 0, eff) or 1                 # the bar runs to your best day, not to 100%
+            c.create_line(x0, y0, x1, y0, width=5 * self.k, capstyle="round", fill="#1E1E1E")
+            c.create_line(x0, y0, x0 + (x1 - x0) * eff / scale + 0.01, y0, width=5 * self.k, capstyle="round",
+                          fill=GREEN if best and eff >= best else ACCENT)
+            if best:
+                bx = x0 + (x1 - x0) * best / scale
+                c.create_line(bx, y0 - 5 * self.k, bx, y0 + 5 * self.k, fill=FG, width=2)
+        cards.append(("Focus efficiency", "–" if eff is None else f"{round(eff * 100)}%", e_sub, v_eff,
+                      "Share of today's session time actually focused (pauses are the rest), compared with your best "
+                      "day. Only days with at least an hour of timed focus count as a best day."))
 
         # 4. typical session: the expected length the progress bar uses, plus recent lengths
         n_last, weighting = self.app.setting("avg_last_n"), self.app.setting("avg_weighting")

@@ -5,6 +5,7 @@ Versions are `vX.Y`: **X** goes up for major changes (new data model, big redesi
 
 ## v3 — focus tools
 
+- **v3.36** Focus efficiency card: today's figure (live), compared with your best day (days with 1h+ of focus) instead of a red/amber/green 0-100% bar; green only at or above your best.
 - **v3.35** Past 12 o'clock the whole ring changes to the overtime colour (the white marker still shows how far round you are).
 - **v3.34** Start time and End time distributions are dot plots: one point per session, stacked by hour and coloured by tag.
 - **v3.33** End time distribution (when sessions stop), next to Start time.
