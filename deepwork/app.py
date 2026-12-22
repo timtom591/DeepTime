@@ -1355,7 +1355,7 @@ class App(tk.Tk):
         ang = math.radians(-90 - 360 * (now - d0).total_seconds() / day)
         r0, r1 = r - s / 2, r + s / 2
         c.create_line(cx + r0 * math.cos(ang), cy - r0 * math.sin(ang), cx + r1 * math.cos(ang),
-                      cy - r1 * math.sin(ang), fill=ACCENT2, width=max(2, 1.5 * self.k), tags="ring")
+                      cy - r1 * math.sin(ang), fill="#FFFFFF", width=max(2, 1.5 * self.k), tags="ring")
         if self.running:
             countdown = self.mode == "countdown" and self.planned
             span = (self.planned - self.cycle_start) if countdown else 0
