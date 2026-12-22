@@ -221,3 +221,49 @@ def so_far_on(intervals, day, until):
     d0 = datetime.combine(day, time.min)
     cut = datetime.combine(day, until.time())
     return sum(max(0.0, (min(b, cut) - max(a, d0)).total_seconds()) for a, b, _ in intervals if a < cut and b > d0)
+
+
+
+def session_segments(events, until=None):
+    """[(kind, start s, end s)] from 0 = session start; kind is focus, pause, break or sleep.
+    events: [(timestamp iso or datetime, kind, value)] in order (a pause's value = planned break, None = pause;
+    a gap's value = seconds asleep). until: end for a session still running."""
+    def t(x):
+        return x if isinstance(x, datetime) else datetime.fromisoformat(x)
+    if not events:
+        return []
+    t0 = t(events[0][0])
+    segs, state, since = [], "focus", t0
+
+    def close(at, kind=None):
+        nonlocal since
+        if at > since:
+            segs.append((kind or state, (since - t0).total_seconds(), (at - t0).total_seconds()))
+        since = max(since, at)
+    for ts, kind, value in events:
+        at = t(ts)
+        if kind == "start":
+            state, since = "focus", at
+        elif kind == "gap" and state == "focus":           # slept while focusing
+            g0 = max(since, at - timedelta(seconds=value or 0))
+            close(g0)
+            close(at, "sleep")
+        elif kind == "pause":
+            close(at)
+            state = "break" if value is not None else "pause"
+        elif kind == "resume":
+            close(at)
+            state = "focus"
+        elif kind == "stop":
+            close(at)
+            state = None
+    if state and until is not None:
+        close(until)
+    return segs
+
+
+def segment_counts(segs):
+    """(pauses, pause s, breaks, break s, sleep s) from session_segments."""
+    p = [b - a for k, a, b in segs if k == "pause"]
+    br = [b - a for k, a, b in segs if k == "break"]
+    return len(p), sum(p), len(br), sum(br), sum(b - a for k, a, b in segs if k == "sleep")

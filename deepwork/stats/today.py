@@ -6,7 +6,7 @@ from ..config import ACCENT, ACCENT2, AMBER, DIM, FG, GREEN, GRID, PANEL, RED
 from ..plan import todays_plan
 from ..widgets import round_rect
 from ..insights import (best_window, streaks, week_progress, interruption_summary, cumulative_curve, usual_curve,
-                        pace_verdict, finished_days, so_far_on, goal_on)
+                        pace_verdict, finished_days, so_far_on, goal_on, session_segments, segment_counts)
 from ..util import (bar_color, deadline_status, decreasing_weighted_avg, dur, mix, stars, week_pace, week_start)
 
 
@@ -89,7 +89,7 @@ class TodayMixin:
             per_day[d0.date()][1] += ps
         tf, tp = per_day.get(today, (0.0, 0.0))
         if self.app.running and (tag is None or self.app.cur_tag == tag):     # the session in progress counts too
-            tf, tp = tf + self.app.elapsed, tp + self.app.paused_s
+            tf, tp = tf + self.app.elapsed, tp + self.app.paused_total()
         eff = tf / (tf + tp) if tf + tp > 0 else None
         past = {d: f / (f + q) for d, (f, q) in per_day.items() if d != today and f >= 3600 and f + q > 0}
         best_d = max(past, key=past.get) if past else None
@@ -361,7 +361,12 @@ class TodayMixin:
         # every session today, with its note
         self.text(X, y, "Today's sessions", FG, self.f_ui)
         self.text(X + W, y, "click the time to edit, the tag to change it", DIM, anchor="e")
-        y += 28
+        lx = X                                          # what the colours on each session's timeline mean
+        for name, col in (("focus", ACCENT), ("pause", AMBER), ("break", GREEN), ("sleep", mix(FG, PANEL, 0.62))):
+            self.c.create_rectangle(lx, y + 20, lx + 10, y + 26, fill=col, outline="")
+            self.text(lx + 15, y + 23, name, DIM)
+            lx += self.measure(name) + 34
+        y += 44
         app = self.app
         if app.running and (tag is None or app.cur_tag == tag):
             it = self.text(X, y, f"now   {app.start_dt:%H:%M}–", ACCENT2, self.f_ui)
@@ -376,7 +381,7 @@ class TodayMixin:
             if live_note:
                 self.text(X + 16, y + 19, "“" + self.fit(live_note, W - 30, self.f_note) + "”", DIM, self.f_note)
                 y += 19
-            y += 27
+            y = self._session_bar(y + 20, app.live_segments()) + 6
         if not rows and not app.running:
             self.text(X, y, "No sessions yet today. Press start, Space or Insert to begin.", DIM, self.f_ui)
             y += 26
@@ -388,14 +393,44 @@ class TodayMixin:
             it = self.text(X + 262, y, self.fit("#" + label, 120) if label else "+ add tag",
                            self.col(label) if label else DIM, self.f_ui)
             self.clickable(it, lambda i=sid, l=label: self._retag_menu(i, l))
-            extra = "added by hand" if manual else (f"{pauses} pause{'s' * (pauses != 1)}" if pauses else "no pauses")
+            segs = [] if manual else session_segments(self.app.store.session_events(sid))
+            n_p, _, n_b, _, _ = segment_counts(segs)
+            extra = ("added by hand" if manual else "  ·  ".join(x for x in (
+                f"{n_p} pause{'s' * (n_p != 1)}" if n_p else "", f"{n_b} break{'s' * (n_b != 1)}" if n_b else "") if x)
+                or "no pauses")
             self.text(X + 392, y, extra, DIM, self.f_ui)
             self.text(X + W, y, stars(rating) if rating else "unrated", GREEN if rating else DIM, self.f_ui, anchor="e")
             if note:
                 self.text(X + 16, y + 19, "“" + self.fit(note, W - 30, self.f_note) + "”", DIM, self.f_note)
                 y += 19
-            y += 27
+            y = self._session_bar(y + 20, segs or [("focus", 0.0, float(secs))]) + 6
         return y + 30
+
+    def _session_bar(self, y, segs):
+        """One session from 0 to its full length: focus, pauses, breaks and sleep, with hover details."""
+        if not segs:
+            return y
+        X, W, c = self.X, self.W, self.c
+        total = max(b for _, _, b in segs) or 1
+        w = W - 64
+        colours = {"focus": ACCENT, "pause": AMBER, "break": GREEN, "sleep": mix(FG, PANEL, 0.62)}
+        round_rect(c, X, y - 3, X + w, y + 3, 3, fill=mix(FG, PANEL, 0.9), outline="")
+        for kind, a, b in segs:
+            x0, x1 = X + w * a / total, X + w * b / total
+            c.create_rectangle(x0, y - 3, max(x1, x0 + 1.5), y + 3, fill=colours.get(kind, DIM), outline="")
+        self.text(X + W, y, dur(total), DIM, anchor="e")
+
+        def clock(s):
+            return f"{int(s // 3600)}:{int(s % 3600 // 60):02d}"
+
+        def describe(px, _py):
+            at = px / w * total
+            for kind, a, b in segs:
+                if a <= at <= b:
+                    return f"{kind}  {dur(b - a)}   ·   {clock(a)} to {clock(b)} into the session"
+            return ""
+        self.raster(X, y - 7, w, 14, [], describe, self.tip_today)
+        return y + 8
 
     def _pause_break_text(self, st, since, tag):
         s = interruption_summary(st.interruptions(since, tag))

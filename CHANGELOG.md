@@ -5,6 +5,7 @@ Versions are `vX.Y`: **X** goes up for major changes (new data model, big redesi
 
 ## v3 — focus tools
 
+- **v3.37** Pauses run by the real clock from the moment you paused, so sleep during a pause counts as pause (it used to be filed as a sleep gap); one-time repair moves that time back for past sessions (backup first). Every session in Today shows pauses and breaks separately and a timeline from 0 to its full length (focus, pause, break, sleep) with hover details and a legend.
 - **v3.36** Focus efficiency card: today's figure (live), compared with your best day (days with 1h+ of focus) instead of a red/amber/green 0-100% bar; green only at or above your best.
 - **v3.35** Past 12 o'clock the whole ring changes to the overtime colour (the white marker still shows how far round you are).
 - **v3.34** Start time and End time distributions are dot plots: one point per session, stacked by hour and coloured by tag.

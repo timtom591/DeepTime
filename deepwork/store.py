@@ -420,6 +420,41 @@ class Store:
         return {sid: datetime.fromisoformat(ts) for sid, ts in self.c.execute(
             f"SELECT id, end_ts FROM sessions WHERE {DONE} AND end_ts IS NOT NULL")}
 
+    def session_events(self, sid):
+        """[(timestamp, kind, value)] of one session, in order."""
+        return self.c.execute("SELECT ts, kind, value FROM events WHERE session_id = ? ORDER BY ts, id", (sid,)).fetchall()
+
+    def repair_pause_sleep(self):
+        """Once: sleep that happened during a pause was filed as a sleep gap instead of pause time.
+        Move it back into the pause (a backup is taken first). Returns (sessions fixed, seconds moved)."""
+        if self.get("pause_sleep_repaired"):
+            return 0, 0.0
+        rows = self.c.execute("SELECT session_id, ts, kind, value FROM events ORDER BY session_id, ts, id").fetchall()
+        moved, cur, paused = {}, None, False
+        for sid, ts, kind, val in rows:
+            if sid != cur:
+                cur, paused = sid, False
+            if kind == "pause":
+                paused = True
+            elif kind in ("resume", "stop", "start"):
+                paused = False
+            elif kind == "gap" and paused and val:
+                moved[sid] = moved.get(sid, 0.0) + float(val)
+        if moved:
+            bdir = self.path.parent / "backups"
+            bdir.mkdir(exist_ok=True)
+            b = sqlite3.connect(bdir / "before-pause-sleep-repair.db")
+            try:
+                self.c.backup(b)
+            finally:
+                b.close()
+            with self.c:
+                for sid, secs in moved.items():
+                    self.c.execute("UPDATE sessions SET paused_s = COALESCE(paused_s, 0) + ?, "
+                                   "gap_s = MAX(0, COALESCE(gap_s, 0) - ?) WHERE id = ?", (int(secs), int(secs), sid))
+        self.set("pause_sleep_repaired", "1")
+        return len(moved), sum(moved.values())
+
     def pause_points(self):
         """{session id: [focus seconds into the session at each pause or break, in order]} for counted
         sessions. Sessions with no pauses don't appear."""

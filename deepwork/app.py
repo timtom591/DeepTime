@@ -21,6 +21,7 @@ except ImportError:
 from .focus import (SoundPlayer, AppBlocker, parse_app_list, parse_schedule, due_items, parse_ics, fetch_ics,
                     badge_metrics, earned_badges)
 from .store import Store
+from .insights import session_segments
 from .util import fmt, dur, now_iso, bar_color, pick_font, week_start, deadline_status, mix
 from .widgets import link, select, TagMenu, StarRating, HintEntry, Segmented, RoundButton, PillLabel
 from .winapi import style_window, enable_maximize, already_running, enable_dpi_awareness, flash_taskbar, GlobalHotkey, HOTKEYS, pin_topmost, own_window_active
@@ -101,6 +102,10 @@ class App(tk.Tk):
         self._block_job = self._minute_job = None
         self._first_job = self.after(700, self._first_run_and_monday)
         self._recover()
+        fixed, secs = self.store.repair_pause_sleep()     # once: sleep during past pauses back into pause time
+        if fixed:
+            self.after(2500, lambda: self.notice(f"Fixed {fixed} past sessions: {dur(secs)} of pause time "
+                                                 "had been missed while the laptop slept", 15))
         self.after(1500, self._check_hotkey)                 # tell the user if another app owns the key
         # the maximise button (and double-clicking the title bar) goes full screen
         self.bind("<Configure>", self._on_configure, add="+")
@@ -415,6 +420,10 @@ class App(tk.Tk):
             if not self.paused and self._break_alerted and self._notice_job:   # resumed: the break notice has done its job
                 self.after_cancel(self._notice_job)
                 self._hide_notice()
+            if self.paused:
+                self.pause_started = datetime.now()
+            else:                                      # resumed: the whole pause (sleep included) counts
+                self.paused_s += self.cur_pause
             self.cur_pause = 0.0
             self.on_break = self.paused and self._pending_break is not None
             self.break_s = (self._pending_break or None) if self.on_break else None
@@ -434,12 +443,11 @@ class App(tk.Tk):
         self.last, self.last_mono = now, mono
         if dt < 0:
             dt = 0.0
-        if dt > GAP_THRESHOLD_S:                       # PC slept or hibernated
-            self.gap_s += dt
-            self.ev.append((now_iso(now), "gap", round(self.elapsed, 3), round(dt, 1)))
-        elif self.paused:
-            self.paused_s += dt
-            self.cur_pause += dt
+        if self.paused:
+            # a pause runs by the real clock from the moment you paused, so sleep during it still counts as
+            # pause; the monotonic clock is a floor, so moving the PC clock back can't shrink it
+            started = getattr(self, "pause_started", None) or now
+            self.cur_pause = max(self.cur_pause + min(dt, GAP_THRESHOLD_S), (now - started).total_seconds())
             if self.break_s and not self._break_alerted and self.cur_pause >= self.break_s:
                 self._break_over()
             if self.setting("top_when_paused") and int(self.cur_pause) % 2 == 0:   # every 2 s: stay on top
@@ -449,6 +457,9 @@ class App(tk.Tk):
                 else:
                     target.attributes("-topmost", True)
                     pin_topmost(target)
+        elif dt > GAP_THRESHOLD_S:                     # slept while focusing: not focus
+            self.gap_s += dt
+            self.ev.append((now_iso(now), "gap", round(self.elapsed, 3), round(dt, 1)))
         else:
             self.elapsed += dt
             self.stretch += dt
@@ -553,7 +564,7 @@ class App(tk.Tk):
         """The session as it would be saved if it ended now."""
         return dict(
             start_ts=now_iso(self.start_dt), end_ts=now_iso(now),
-            duration_s=int(self.elapsed), paused_s=int(self.paused_s), gap_s=int(self.gap_s),
+            duration_s=int(self.elapsed), paused_s=int(self.paused_total()), gap_s=int(self.gap_s),
             mode=self.mode, planned_s=self.planned if self.mode == "countdown" else None,
             completed=int(self.overtime or getattr(self, "cycle_n", 0) > 0 or (self.mode == "timer" and reason == "manual")),
             status="done" if self.elapsed >= MIN_SESSION_S else "short", stop_reason=reason, pause_count=self.pauses,
@@ -561,6 +572,16 @@ class App(tk.Tk):
             note=note,
             tz_offset=now.astimezone().strftime("%z"), host=socket.gethostname(),
             app_version=APP_VERSION)
+
+    def paused_total(self):
+        """Pause time so far, including a pause that is still running."""
+        return self.paused_s + (self.cur_pause if self.running and self.paused else 0.0)
+
+    def live_segments(self):
+        """The running session as timeline pieces (see insights.session_segments)."""
+        if not self.running or not self.ev:
+            return []
+        return session_segments([(e[0], e[1], e[3]) for e in self.ev], until=datetime.now())
 
     def _checkpoint(self, now):
         """Once a minute while running: what to save if the app dies (power cut, crash, forced restart)."""
@@ -969,6 +990,7 @@ class App(tk.Tk):
             self.pauses += 1
         self.paused_s += (now - u["stopped"]).total_seconds()
         self.paused, self.running, self.last = u["paused"], True, now
+        self.pause_started = now
         self.last_mono = time.monotonic()
         self.last_sid = None
         self.plan.set_value(u["note"] or "")

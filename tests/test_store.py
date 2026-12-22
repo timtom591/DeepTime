@@ -253,6 +253,18 @@ class StoreTests(unittest.TestCase):
                                        duration_s=4800, paused_s=600, status="done", label="X"), ev, [])
         self.assertEqual(self.s.pause_points()[sid], [1500.0, 3900.0])     # a plain pause and a break
 
+    def test_repair_pause_sleep(self):
+        now = datetime(2026, 12, 1, 9)
+        iso = lambda m: (now + timedelta(minutes=m)).isoformat()
+        ev = [(iso(0), "start", 0.0, None), (iso(20), "pause", 1200.0, None), (iso(60), "gap", 1200.0, 2400.0),
+              (iso(61), "resume", 1200.0, None), (iso(90), "stop", 2940.0, None)]
+        sid = self.s.save_session(dict(start_ts=iso(0), end_ts=iso(90), duration_s=2940, paused_s=60, gap_s=2400,
+                                       status="done", label="X"), ev, [])
+        self.assertEqual(self.s.repair_pause_sleep(), (1, 2400.0))
+        row = self.s.c.execute("SELECT paused_s, gap_s FROM sessions WHERE id = ?", (sid,)).fetchone()
+        self.assertEqual(row, (2460, 0))
+        self.assertEqual(self.s.repair_pause_sleep(), (0, 0.0))        # only ever once
+
     def test_goal_history(self):
         self.s.set_goal("", "day", 4 * 3600, since=date(2026, 12, 1))
         self.s.set_goal("", "day", 6 * 3600, since=date(2026, 12, 9))

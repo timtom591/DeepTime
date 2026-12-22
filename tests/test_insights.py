@@ -122,6 +122,16 @@ class InsightsTests(unittest.TestCase):
         self.assertEqual(lectures, [("01 10", "Lecture"), ("08 14", "Lecture (moved)"), ("15 10", "Lecture")])
         self.assertEqual(len([e for e in evs if e[2] == "Monthly"]), 3)
 
+    def test_session_segments(self):
+        from deepwork.insights import session_segments, segment_counts
+        t = lambda m: (datetime(2026, 12, 9, 9) + timedelta(minutes=m)).isoformat()
+        ev = [(t(0), "start", None), (t(20), "pause", None), (t(30), "resume", None),
+              (t(50), "gap", 300), (t(60), "pause", 600), (t(70), "resume", None), (t(90), "stop", None)]
+        segs = [(k, a / 60, b / 60) for k, a, b in session_segments(ev)]
+        self.assertEqual(segs, [("focus", 0, 20), ("pause", 20, 30), ("focus", 30, 45), ("sleep", 45, 50),
+                                ("focus", 50, 60), ("break", 60, 70), ("focus", 70, 90)])
+        self.assertEqual(segment_counts(session_segments(ev))[:4:2], (1, 1))
+
     def test_personal_records(self):
         ss = [sess(datetime(2026, 12, 1, 9), 120, pauses=2), sess(datetime(2026, 12, 1, 14), 60),
               sess(datetime(2026, 12, 8, 6, 45), 30)]
