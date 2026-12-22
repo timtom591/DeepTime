@@ -5,6 +5,7 @@ Versions are `vX.Y`: **X** goes up for major changes (new data model, big redesi
 
 ## v4 — your day at a glance
 
+- **v4.6** The ring around the clock is drawn smooth (anti-aliased; Pillow now bundled); All time by subject card on the Progress page (click a subject to filter Stats).
 - **v4.5** The weekly report carries the DeepTime logo and name (included when you copy it as an image).
 - **v4.4** The countdown chunk on the day dial uses the tag's own colour.
 - **v4.3** The now line on the day dial is white.

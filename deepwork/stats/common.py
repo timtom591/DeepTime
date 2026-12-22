@@ -16,7 +16,7 @@ SECTIONS = [("alltime", "All time", "_alltime"), ("overview", "Overview", "_over
             ("records", "Records", "_records"), ("recent", "Sessions", "_recent"), ("calendar", "Calendar", "_calendar"),
             ("focus_time", "Focus time", "_focus_time"), ("when", "When", "_when"),
             ("patterns", "Patterns", "_patterns"), ("tags", "Tags", "_tags"), ("tagweeks", "By tag", "_tagweeks"),
-            ("badges", "Badges", "_badges")]
+            ("badges", "Badges", "_badges"), ("subjects", "By subject", "_subjects")]
 
 
 SECTION_LABEL = {k: lab for k, lab, _ in SECTIONS}

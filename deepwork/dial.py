@@ -1,0 +1,117 @@
+"""The ring around the clock, drawn smooth. Tk on Windows draws canvas shapes without anti-aliasing, so curves
+look stair-stepped; this paints the ring 3x larger with Pillow and scales it down (anti-aliased), once per change.
+
+Angles here are Pillow's: degrees clockwise from 3 o'clock. 12 o'clock is -90, 6 o'clock is 90."""
+import math
+
+try:
+    from PIL import Image, ImageDraw, ImageTk
+except ImportError:                                    # no Pillow: fall back to plain canvas shapes
+    Image = None
+
+
+class Ring:
+    """Collect drawing steps for one ring (centre line radius r, stroke width s, in canvas pixels), then show them."""
+    SS = 3                                             # supersampling factor
+
+    def __init__(self, canvas, x0, y0, x1, y1, s):
+        self.c, self.s = canvas, s
+        self.cx, self.cy, self.r = (x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 2
+        self.ops = []
+
+    # ---- steps (angles in degrees, clockwise from 3 o'clock)
+    def track(self, colour):
+        self.ops.append(("ring", colour))
+
+    def arc(self, start, end, colour):
+        if end - start > 0.01:
+            self.ops.append(("arc", round(start * 4) / 4, round(end * 4) / 4, colour))   # quarter-degree steps
+
+    def radial(self, angle, r0, r1, width, colour):
+        self.ops.append(("line", round(angle * 4) / 4, r0, r1, width, colour))
+
+    def dot(self, angle, d, fill, outline, ow):
+        self.ops.append(("dot", round(angle * 4) / 4, d, fill, outline, ow))
+
+    # ---- output
+    def show(self, tags="ring"):
+        """Draw everything: one smooth image (Pillow), or canvas shapes without it. Returns the item ids."""
+        if Image is None:
+            return self._canvas_fallback(tags)
+        key = (round(self.r, 1), self.s, tuple(self.ops))
+        cache = getattr(self.c, "_ring_cache", None)
+        if not cache or cache[0] != key:
+            self.c._ring_cache = (key, self._render())
+        img, half = self.c._ring_cache[1]
+        item = self.c.create_image(self.cx - half, self.cy - half, image=img, anchor="nw", tags=tags)
+        self.c.tag_lower(item)                         # labels and the clock sit on top of it
+        return [item]
+
+    def _render(self):
+        ss, s, r = self.SS, self.s, self.r
+        half = r + s * 0.75 + 3                        # room for the marker dot
+        size = int(math.ceil(half * 2))
+        im = Image.new("RGBA", (size * ss, size * ss), (0, 0, 0, 0))
+        d = ImageDraw.Draw(im)
+        c = size * ss / 2
+        ro = (r + s / 2) * ss
+        box = (c - ro, c - ro, c + ro, c + ro)
+        width = max(1, int(round(s * ss)))
+        rgb = lambda col: self._rgb(col)
+        for op in self.ops:
+            kind = op[0]
+            if kind == "ring":
+                d.ellipse(box, outline=rgb(op[1]), width=width)
+            elif kind == "arc":
+                _, a0, a1, col = op
+                if a1 - a0 >= 359.99:
+                    d.ellipse(box, outline=rgb(col), width=width)
+                else:
+                    d.arc(box, a0, a1, fill=rgb(col), width=width)
+            elif kind == "line":
+                _, ang, r0, r1, w, col = op
+                t = math.radians(ang)
+                d.line([(c + r0 * ss * math.cos(t), c + r0 * ss * math.sin(t)),
+                        (c + r1 * ss * math.cos(t), c + r1 * ss * math.sin(t))], fill=rgb(col), width=max(1, int(round(w * ss))))
+            elif kind == "dot":
+                _, ang, rad, fill, outline, ow = op
+                t = math.radians(ang)
+                px, py = c + r * ss * math.cos(t), c + r * ss * math.sin(t)
+                rr = rad * ss
+                d.ellipse((px - rr, py - rr, px + rr, py + rr), fill=rgb(fill),
+                          outline=rgb(outline) if outline else None, width=int(ow * ss))
+        im = im.resize((size, size), Image.BOX)           # exact 3x: box averaging is smooth and fast
+        return ImageTk.PhotoImage(im, master=self.c), size / 2
+
+    def _rgb(self, colour):
+        r, g, b = self.c.winfo_rgb(colour)
+        return (r // 256, g // 256, b // 256, 255)
+
+    def _canvas_fallback(self, tags):
+        """Plain Tk shapes (stair-stepped, but always available)."""
+        c, cx, cy, r, s = self.c, self.cx, self.cy, self.r, self.s
+        box = (cx - r, cy - r, cx + r, cy + r)
+        items = []
+        for op in self.ops:
+            kind = op[0]
+            if kind == "ring":
+                items.append(c.create_oval(*box, outline=op[1], width=s, tags=tags))
+            elif kind == "arc":
+                _, a0, a1, col = op
+                if a1 - a0 >= 1.5:                     # tiny Windows arcs draw as full circles: skip them
+                    items.append(c.create_arc(*box, start=-a0, extent=-(a1 - a0), style="arc", outline=col,
+                                              width=s, tags=tags))
+            elif kind == "line":
+                _, ang, r0, r1, w, col = op
+                t = math.radians(ang)
+                items.append(c.create_line(cx + r0 * math.cos(t), cy + r0 * math.sin(t), cx + r1 * math.cos(t),
+                                           cy + r1 * math.sin(t), fill=col, width=w, tags=tags))
+            elif kind == "dot":
+                _, ang, rad, fill, outline, ow = op
+                t = math.radians(ang)
+                px, py = cx + r * math.cos(t), cy + r * math.sin(t)
+                items.append(c.create_oval(px - rad, py - rad, px + rad, py + rad, fill=fill,
+                                           outline=outline or "", width=ow, tags=tags))
+        for it in items:
+            c.tag_lower(it)
+        return items

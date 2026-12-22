@@ -160,6 +160,48 @@ class ReviewMixin:
         """(current, longest, last day of the longest) streak of days with at least target seconds."""
         return streaks(self.by_day, self.today, target)
 
+    def _subjects(self, y):
+        """All time by subject: every tag's total since you started, with sessions and share. Click a row to
+        filter Stats to that subject."""
+        X, W, c = self.X, self.W, self.c
+        totals, counts, first, last = {}, {}, {}, {}
+        for x in self.all_ss:
+            t = x[2]
+            totals[t] = totals.get(t, 0) + x[1]
+            counts[t] = counts.get(t, 0) + 1
+            d = x[0].date()
+            first[t], last[t] = min(first.get(t, d), d), max(last.get(t, d), d)
+        grand = sum(totals.values())
+        if not grand:
+            return y
+        since = min(first.values())
+        tip = self.section(y, "All time by subject",
+                          f"since {since:%d %b %Y}  \u00b7  {dur(grand)} in {sum(counts.values())} sessions  \u00b7  "
+                          "click a subject to see only it")
+        rows = sorted(totals, key=lambda t: (t is None, -totals[t]))
+        top = max(totals.values())
+        yy = y + 56
+        bx0, bx1 = X + 190, X + W - 250
+        for t in rows:
+            colour = self.col(t)
+            c.create_oval(X, yy - 5, X + 10, yy + 5, fill=colour, outline="")
+            name = self.text(X + 18, yy, self.fit(("#" + t) if t else "untagged", 160), FG if t else DIM, self.f_ui)
+            round_rect(c, bx0, yy - 4, bx1, yy + 4, 4, fill=mix(FG, PANEL, 0.9), outline="")
+            round_rect(c, bx0, yy - 4, bx0 + max(8, (bx1 - bx0) * totals[t] / top), yy + 4, 4, fill=colour, outline="")
+            self.text(X + W - 150, yy, dur(totals[t]), FG, self.f_ui, anchor="e")
+            self.text(X + W - 62, yy, f"{counts[t]} session{'s' * (counts[t] != 1)}", DIM, anchor="e")
+            self.text(X + W, yy, f"{totals[t] / grand * 100:.0f}%", DIM, anchor="e")
+            hit = c.create_rectangle(X - 4, yy - 13, X + W + 4, yy + 13, fill="", outline="")
+            self.hover(hit, tip, f"{('#' + t) if t else 'untagged'}:  {dur(totals[t])}  \u00b7  average session "
+                                 f"{dur(totals[t] / counts[t])}  \u00b7  first {first[t]:%d %b}, last {last[t]:%d %b}")
+            if t:
+                for it in (hit, name):
+                    self.c.tag_bind(it, "<Button-1>", lambda e, t=t: self._set_tag(t))
+                self.c.tag_bind(hit, "<Enter>", lambda e: self.c.config(cursor="hand2"), add="+")
+                self.c.tag_bind(hit, "<Leave>", lambda e: self.c.config(cursor=""), add="+")
+            yy += 30
+        return yy + 18
+
     def _records(self, y):
         """Personal bests, all time (follow the tag filter)."""
         X, W = self.X, self.W
