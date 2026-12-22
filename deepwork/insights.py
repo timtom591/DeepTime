@@ -42,21 +42,31 @@ def goal_on(history, day):
     return target or None
 
 
-def streaks(by_day, today, target):
+def streaks(by_day, today, target, rest=()):
     """(current streak, longest streak, last day of the longest) of days that met the target.
     target: seconds, or a function day -> seconds (e.g. the daily goal in effect that day).
+    rest: weekdays (0 = Monday) you take off: missing one doesn't break a streak (studying on one still counts).
     Today counts once it reaches the target; until then the streak runs to yesterday."""
     goal = target if callable(target) else (lambda d: target)
     met = lambda d: by_day.get(d, 0) >= goal(d)
+    rest = set(rest)
+    first = min(by_day) if by_day else today
     d = today if met(today) else today - timedelta(days=1)
     cur = 0
-    while met(d):
-        cur, d = cur + 1, d - timedelta(days=1)
+    while d >= first:
+        if met(d):
+            cur += 1
+        elif d.weekday() not in rest:
+            break
+        d -= timedelta(days=1)
     best, best_end, run = 0, None, 0
     if by_day:
-        d = min(by_day)
+        d = first
         while d <= today:
-            run = run + 1 if met(d) else 0
+            if met(d):
+                run += 1
+            elif d.weekday() not in rest:
+                run = 0
             if run > best:
                 best, best_end = run, d
             d += timedelta(days=1)

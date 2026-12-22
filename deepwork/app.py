@@ -839,7 +839,8 @@ class App(tk.Tk):
                 text = "goal met ✓" if left <= 0 else f"{dur(left)} left"
             else:
                 text = f"{name} ✓ today" if left <= 0 else f"{name} {dur(left)}"
-            colour = DIM if left <= 0 else (colours.get(it["tag"]) or FG)
+            colour = (mix(colours.get(it["tag"]) or FG, BG, 0.45) if left <= 0       # done: a dimmed shade of the tag, to match the dial
+                      else (colours.get(it["tag"]) or FG))
             cmd = lambda t=it["tag"], left=left: self._plan_pick(t, left)
             link(self.today_row, text, cmd, self.f_small, colour).pack(side="left", padx=5)
         self.today_row.pack(after=self.dl_lbl if self.dl_lbl.winfo_ismapped() else self.tag_lbl, pady=(6, 0))

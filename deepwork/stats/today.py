@@ -4,7 +4,7 @@ from collections import defaultdict
 from datetime import datetime, timedelta
 from ..config import ACCENT, ACCENT2, AMBER, DIM, FG, GREEN, GRID, PANEL, RED
 from ..plan import todays_plan
-from ..widgets import round_rect
+from ..widgets import hatch, round_rect
 from ..insights import (best_window, streaks, week_progress, interruption_summary, cumulative_curve, usual_curve,
                         pace_verdict, finished_days, so_far_on, goal_on, session_segments, segment_counts)
 from ..util import (bar_color, deadline_status, decreasing_weighted_avg, dur, mix, stars, week_pace, week_start)
@@ -62,18 +62,22 @@ class TodayMixin:
         hist = self.app.store.goal_history(tag or "", "day")
         day_target = (lambda d: goal_on(hist, d) or 3600) if hist else (lambda d: target)   # each day's own goal
         met = lambda d: self.by_day.get(d, 0) >= day_target(d)
-        cur, best, _ = streaks(self.by_day, today, day_target)
+        rest = self._rest_days()
+        cur, best, _ = streaks(self.by_day, today, day_target, rest)
 
         def v_streak(x0, y0, x1):
             n = 14
             sw = (x1 - x0) / n
             for i in range(n):
                 dd = today - timedelta(days=n - 1 - i)
-                fill = GREEN if met(dd) else ("#262626" if self.by_day.get(dd, 0) > 0 else "#1C1C1C")
+                fill = (GREEN if met(dd) else "#30363D" if dd.weekday() in rest    # a rest day: kept, not missed
+                        else ("#262626" if self.by_day.get(dd, 0) > 0 else "#1C1C1C"))
                 c.create_rectangle(x0 + i * sw + 1, y0 - 4, x0 + (i + 1) * sw - 1, y0 + 4, fill=fill,
                                    outline=FG if dd == today else "")
         need = day_target(today) - self.by_day.get(today, 0)
-        streak_sub = ([f"{dur(need)} more today", "keeps it going" if cur else "starts a streak",
+        streak_sub = (["rest day today", "your streak is safe", f"longest {best} day{'s' * (best != 1)}"]
+                      if need > 0 and today.weekday() in rest else
+                      [f"{dur(need)} more today", "keeps it going" if cur else "starts a streak",
                        f"longest {best} day{'s' * (best != 1)}"] if need > 0 else
                       [f"longest {best} day{'s' * (best != 1)}", f"{dur(target)}+ a day",
                        "your daily goal" if dgoal else "no daily goal set"])
@@ -368,8 +372,13 @@ class TodayMixin:
         self.text(X, y, "Today's sessions", FG, self.f_ui)
         self.text(X + W, y, "click the time to edit, the tag to change it", DIM, anchor="e")
         lx = X                                          # what the colours on each session's timeline mean
-        for name, col in (("focus", ACCENT), ("pause", AMBER), ("break", GREEN), ("sleep", mix(FG, PANEL, 0.62))):
-            self.c.create_rectangle(lx, y + 20, lx + 10, y + 26, fill=col, outline="")
+        for name, col in (("focus (tag colour)", None), ("pause", "pause"), ("break", "break")):
+            if col is None:
+                self.c.create_rectangle(lx, y + 20, lx + 10, y + 26, fill=ACCENT, outline="")
+            else:
+                self.c.create_rectangle(lx, y + 20, lx + 10, y + 26, fill=mix(FG, PANEL, 0.9), outline="")
+                hatch(self.c, lx, y + 20, lx + 10, y + 26, GREEN if col == "break" else mix(FG, PANEL, 0.45),
+                      gap=3 * self.k, width=max(1, self.k))
             self.text(lx + 15, y + 23, name, DIM)
             lx += self.measure(name) + 34
         y += 44
@@ -387,7 +396,7 @@ class TodayMixin:
             if live_note:
                 self.text(X + 16, y + 19, "“" + self.fit(live_note, W - 30, self.f_note) + "”", DIM, self.f_note)
                 y += 19
-            y = self._session_bar(y + 20, app.live_segments()) + 6
+            y = self._session_bar(y + 20, app.live_segments(), tag=app.cur_tag) + 6
         if not rows and not app.running:
             self.text(X, y, "No sessions yet today. Press start, Space or Insert to begin.", DIM, self.f_ui)
             y += 26
@@ -409,7 +418,7 @@ class TodayMixin:
             if note:
                 self.text(X + 16, y + 19, "“" + self.fit(note, W - 30, self.f_note) + "”", DIM, self.f_note)
                 y += 19
-            y = self._session_bar(y + 20, segs or [("focus", 0.0, float(secs))], None if manual else sid) + 6
+            y = self._session_bar(y + 20, segs or [("focus", 0.0, float(secs))], None if manual else sid, label) + 6
         return y + 30
 
     def _today_report(self):
@@ -421,18 +430,22 @@ class TodayMixin:
         spans = [(b - a).total_seconds() for a, b, _ in self.iv if a.date() == day]
         return max(spans, default=0)
 
-    def _session_bar(self, y, segs, sid=None):
-        """One session from 0 to its full length: focus, pauses, breaks and sleep, with hover details."""
+    def _session_bar(self, y, segs, sid=None, tag=None):
+        """One session from 0 to its full length: focus in the tag's colour, pauses as grey stripes, breaks
+        as green stripes (sleep is left as empty track), with hover details."""
         if not segs:
             return y
         X, W, c = self.X, self.W, self.c
         total = max(b for _, _, b in segs) or 1
         w = W - 64
-        colours = {"focus": ACCENT, "pause": AMBER, "break": GREEN, "sleep": mix(FG, PANEL, 0.62)}
         round_rect(c, X, y - 3, X + w, y + 3, 3, fill=mix(FG, PANEL, 0.9), outline="")
         for kind, a, b in segs:
-            x0, x1 = X + w * a / total, X + w * b / total
-            c.create_rectangle(x0, y - 3, max(x1, x0 + 1.5), y + 3, fill=colours.get(kind, DIM), outline="")
+            x0, x1 = X + w * a / total, max(X + w * b / total, X + w * a / total + 1.5)
+            if kind == "focus":
+                c.create_rectangle(x0, y - 3, x1, y + 3, fill=self.col(tag), outline="")
+            elif kind in ("pause", "break"):
+                hatch(c, x0, y - 3, x1, y + 3, GREEN if kind == "break" else mix(FG, PANEL, 0.45),
+                      gap=4 * self.k, width=max(1, 1.2 * self.k))
         self.text(X + W, y, dur(total), DIM, anchor="e")
 
         def clock(s):
@@ -441,7 +454,7 @@ class TodayMixin:
         def describe(px, _py):
             at = px / w * total
             for kind, a, b in segs:
-                if a <= at <= b:
+                if a <= at <= b and kind != "sleep":
                     return f"{kind}  {dur(b - a)}   ·   {clock(a)} to {clock(b)} into the session"
             return ""
         item = self.raster(X, y - 7, w, 14, [], describe, self.tip_today)

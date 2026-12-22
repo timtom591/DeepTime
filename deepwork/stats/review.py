@@ -158,7 +158,7 @@ class ReviewMixin:
 
     def _streak_runs(self, target):
         """(current, longest, last day of the longest) streak of days with at least target seconds."""
-        return streaks(self.by_day, self.today, target)
+        return streaks(self.by_day, self.today, target, self._rest_days())
 
     def _subjects(self, y):
         """All time by subject: every tag's total since you started, with sessions and share. Click a row to

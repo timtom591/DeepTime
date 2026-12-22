@@ -4,10 +4,10 @@ import tkinter as tk
 from collections import defaultdict
 from datetime import date, datetime, timedelta
 
-from .config import BG, FG, DIM, PANEL, ACCENT, ACCENT2, AMBER, GREEN, RED
+from .config import BG, FG, DIM, PANEL, ACCENT, ACCENT2, GREEN, RED
 from .insights import best_window, session_segments, segment_counts, usual_curve, pace_verdict
 from .util import dur, mix, week_start
-from .widgets import round_rect, PillButton
+from .widgets import hatch, round_rect, PillButton
 from .logo import logo_image
 from .winapi import style_window, copy_widget_image
 
@@ -352,7 +352,6 @@ class TodayReport(_Report):
             y0 = y
             self.text(40, y + 26, "SESSIONS", DIM, self.f_small)
             yy = y + 56
-            colours_k = {"focus": ACCENT, "pause": AMBER, "break": GREEN, "sleep": mix(FG, PANEL, 0.62)}
             for start, secs, tag, sg in items[:8]:
                 self.text(40, yy, f"{start:%H:%M}", DIM, self.f_small)
                 self.text(96, yy, dur(secs), FG, self.f_ui)
@@ -361,8 +360,11 @@ class TodayReport(_Report):
                 lx0, lw = 270, W - 270 - 40
                 round_rect(c, lx0, yy - 3, lx0 + lw, yy + 3, 3, fill=mix(FG, PANEL, 0.9), outline="")
                 for kind, a, b in (sg or [("focus", 0, secs)]):
-                    xa, xb = lx0 + lw * a / tot, lx0 + lw * b / tot
-                    c.create_rectangle(xa, yy - 3, max(xb, xa + 1.5), yy + 3, fill=colours_k.get(kind, DIM), outline="")
+                    xa, xb = lx0 + lw * a / tot, max(lx0 + lw * b / tot, lx0 + lw * a / tot + 1.5)
+                    if kind == "focus":
+                        c.create_rectangle(xa, yy - 3, xb, yy + 3, fill=col(tag), outline="")
+                    elif kind in ("pause", "break"):
+                        hatch(c, xa, yy - 3, xb, yy + 3, GREEN if kind == "break" else mix(FG, PANEL, 0.45), gap=4)
                 yy += 26
             self.card(y0, yy - 4)
             y = yy + 8

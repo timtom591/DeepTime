@@ -94,6 +94,15 @@ class InsightsTests(unittest.TestCase):
         _, avg = weekly_rhythm(iv2, datetime(2026, 12, 1), date(2026, 12, 1), 9, today=WED)
         self.assertEqual(avg[(2, 9)], 3600)                                  # today's Wednesday left out entirely
 
+    def test_streak_rest_days(self):
+        from deepwork.insights import streaks
+        mon = date(2026, 12, 7)
+        days = {mon + timedelta(days=i): 7200 for i in range(6)}            # Mon-Sat met, Sunday off
+        days[mon + timedelta(days=7)] = 7200                                  # and the next Monday
+        today = mon + timedelta(days=7)
+        self.assertEqual(streaks(days, today, 3600)[:2], (1, 6))             # without rest days Sunday breaks it
+        self.assertEqual(streaks(days, today, 3600, rest={6})[:2], (7, 7))    # Sunday as a rest day: kept
+
     def test_streak_with_goal_history(self):
         from deepwork.insights import goal_on, streaks
         mon, tue, wed = date(2026, 12, 7), date(2026, 12, 8), WED

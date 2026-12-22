@@ -26,6 +26,8 @@ class Mini(tk.Toplevel):
         self.c.bind("<B1-Motion>", self._drag)
         self.c.bind("<ButtonRelease-1>", self._release)
         self.c.bind("<Button-3>", lambda e: app.exit_mini())
+        self.c.bind("<Double-Button-1>", self._double)       # double-click: back to the full window
+        self._click_job, self._ignore_release = None, False
         self._dragging, self._origin = False, (0, 0, 0, 0)
         self.draw()
 
@@ -54,9 +56,23 @@ class Mini(tk.Toplevel):
     def _release(self, e):
         if self._dragging:
             self.app.set_setting("mini_pos", f"{self.winfo_x()},{self.winfo_y()}")
-        else:
-            self.app._toggle()
+        elif self._ignore_release:                          # the second click of a double-click
+            self._ignore_release = False
+        else:                                               # wait a moment: is a second click coming?
+            self._click_job = self.after(250, self._single)
+
+    def _single(self):
+        self._click_job = None
+        self.app._toggle()                                  # start, pause or resume
+        if self.winfo_exists():
             self.draw()
+
+    def _double(self, e):
+        if self._click_job:
+            self.after_cancel(self._click_job)
+            self._click_job = None
+        self._ignore_release = True
+        self.app.exit_mini()
 
     def draw(self):
         """Dot, time and progress, in a pill only as wide as its contents (it grows for '1:05:12')."""

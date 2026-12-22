@@ -396,6 +396,10 @@ class Stats(ChartsMixin, TodayMixin, ReviewMixin, CalendarMixin, AnalysisMixin, 
             self._page = saved if saved in dict(self.PAGES) else "Today"
         return self._page
 
+    def _rest_days(self):
+        """Weekdays you take off (Settings > Progress > Rest days)."""
+        return {int(ch) for ch in str(self.app.setting("rest_days") or "") if ch.isdigit()}
+
     def _page_layout(self):
         """[(section, shown)] for the current page, in the page's order."""
         order = self.layout()

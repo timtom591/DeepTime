@@ -36,3 +36,11 @@ Suggestions that were discussed but not built yet, kept so nothing gets lost.
 
 ## Bigger features
 - Website blocking (browser extension), task estimates, the Mac app, then website and iPhone/iPad.
+
+## More ideas (22 Dec)
+- **Year in review:** a "Wrapped"-style summary of the year (hours, best month, longest session, top subject, streaks, typical start time) as a shareable image with the DeepTime brand.
+- **Pause reasons:** tap why you paused (phone, food, toilet, distracted, stuck) or skip; Stats shows why you pause, not just when.
+- **Which subject you focus best on:** focus efficiency and pauses per hour for each tag.
+- **Session intentions:** say what you will finish before starting, tick done or not at the end; a completion rate.
+- **Milestones:** quiet celebrations at 100 h, 500 h, your first 6-hour day and so on.
+- **Light theme,** optionally following Windows' own light/dark setting.

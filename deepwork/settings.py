@@ -126,6 +126,39 @@ class SettingsDialog(_Dialog):
             seg.on_change = lambda v, key=key, seg=seg: (seg.set(v), self._set(key, v))
             seg.pack(side="right", padx=(int(16 * k), 0))
 
+    def days_row(self, label, key):
+        """Seven day letters (M T W T F S S) you can switch on and off."""
+        app, k = self.app, self.app.k
+        if self._rows:
+            sep = tk.Frame(self._col, bg=mix(FG, PANEL, 0.88), height=1)
+            sep._row = True
+            sep.pack(fill="x", padx=(int(14 * k), 0))
+        self._rows += 1
+        f = tk.Frame(self._col, bg=PANEL)
+        f._row = True
+        f.pack(fill="x", padx=int(14 * k), pady=int(4 * k))
+        tk.Label(f, text=label, bg=PANEL, fg=FG, font=self.f_ui, anchor="w").pack(side="left")
+        box = tk.Frame(f, bg=PANEL)
+        box.pack(side="right")
+        chosen = {int(ch) for ch in str(app.setting(key) or "") if ch.isdigit()}
+        labels = []
+
+        def toggle(wd):
+            chosen.symmetric_difference_update({wd})
+            self._set(key, "".join(str(d) for d in sorted(chosen)))
+            paint()
+
+        def paint():
+            for wd, lab in enumerate(labels):
+                on = wd in chosen
+                lab.config(bg=ACCENT if on else mix(FG, PANEL, 0.86), fg="#FFFFFF" if on else DIM)
+        for wd, letter in enumerate("MTWTFSS"):
+            lab = tk.Label(box, text=letter, font=self.f_small, width=2, cursor="hand2", padx=2, pady=2)
+            lab.pack(side="left", padx=2)
+            lab.bind("<Button-1>", lambda e, wd=wd: toggle(wd))
+            labels.append(lab)
+        paint()
+
     def line(self):
         f = tk.Frame(self._col, bg=BG)
         f.pack(fill="x", pady=2)
@@ -160,6 +193,8 @@ class SettingsDialog(_Dialog):
         self.row("Weighting", "avg_weighting", [("decreasing", "newest counts most"), ("equal", "equal")])
         self.row("Ignore sessions shorter than", "avg_min_min", [(0, "keep all"), (5, "5m"), (10, "10m"), (15, "15m")])
         self.row("Use each tag's own average", "avg_per_tag", [(True, "on"), (False, "off")])
+        self.section("Streaks  \u00b7  rest days don't break them")
+        self.days_row("Rest days", "rest_days")
 
     def _page_focus(self):
         self.section("Focus sounds  \u00b7  play while you focus")

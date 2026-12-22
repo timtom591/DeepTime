@@ -574,3 +574,20 @@ class PillButton(tk.Canvas):
 
     def cget(self, key):
         return self._text if key == "text" else super().cget(key)
+
+
+
+def hatch(c, x0, y0, x1, y1, colour, gap=4.0, width=1.2, tags=None):
+    """Diagonal stripes inside a rectangle. Pauses and breaks use patterns rather than colours, so they can
+    never clash with a colour someone picks for a tag."""
+    h = y1 - y0
+    x = x0 - h
+    while x < x1:
+        ax, ay, bx, by = x, y1, x + h, y0             # 45 degrees: up and to the right
+        if ax < x0:
+            ay, ax = ay - (x0 - ax), x0
+        if bx > x1:
+            by, bx = by + (bx - x1), x1
+        if bx > ax:
+            c.create_line(ax, ay, bx, by, fill=colour, width=width, tags=tags)
+        x += gap
