@@ -103,6 +103,9 @@ class App(tk.Tk):
         self._block_job = self._minute_job = None
         self._first_job = self.after(700, self._first_run_and_monday)
         self._recover()
+        from . import dial
+        if dial.PROBLEM:                                   # the smooth ring fell back: say so in errors.log
+            self._log_error(RuntimeError, RuntimeError(dial.PROBLEM), None)
         self.store.undo_pause_sleep_repair()              # sleep isn't pause: put back what v3.37 moved
         self.after(1500, self._check_hotkey)                 # tell the user if another app owns the key
         # the maximise button (and double-clicking the title bar) goes full screen
@@ -127,8 +130,9 @@ class App(tk.Tk):
         link(row, "Stats", self._open_stats, self.f_small).pack(side="left", padx=8)
         link(row, "Mini", self.enter_mini, self.f_small).pack(side="left", padx=8)
         link(row, "Settings", self._open_settings, self.f_small).pack(side="left", padx=8)
-        self.full_link = link(row, "Full screen", self.toggle_fullscreen, self.f_small)
-        self.full_link.pack(side="left", padx=8)
+        # full screen comes from the window's maximise button (or F11); this link only shows in full screen,
+        # where there is no title bar, as a visible way back
+        self.full_link = link(row, "Exit full screen", self.toggle_fullscreen, self.f_small)
 
         # clock + progress pill
         self.dial = tk.Canvas(self, bg=BG, highlightthickness=0)    # the clock, inside a progress ring
@@ -1333,7 +1337,7 @@ class App(tk.Tk):
             if left > 0:
                 finish = now + timedelta(seconds=left)
                 col = (colours.get(self.cur_tag) or ACCENT) if self.cur_tag else ACCENT
-                piece((now - d0).total_seconds() / day, min(0.999, left / day), col)     # the tag's own colour
+                piece((now - d0).total_seconds() / day, min(0.999, left / day), mix(col, "#FFFFFF", 0.4))   # the tag's colour, lighter
         # now: a thin white line across the ring (exactly the track's width), as on the Today timeline
         ring.radial(90 + 360 * (now - d0).total_seconds() / day, r - s / 2, r + s / 2, max(2, 1.5 * self.k), "#FFFFFF")
         if self.running:
@@ -1419,12 +1423,12 @@ class App(tk.Tk):
             self.clock.config(font=(self.thin, size))
             self.bar_scale = 3.0
             self.top_pad.config(height=int(self.winfo_screenheight() * 0.12))
-            self.full_link.config(text="Exit full screen")
+            self.full_link.pack(side="left", padx=8)
         else:
             self.clock.config(font=self.f_clock)
             self.bar_scale = 1.0
             self.top_pad.config(height=1)
-            self.full_link.config(text="Full screen")
+            self.full_link.pack_forget()
             self.after(200, lambda: enable_maximize(self))     # leaving full screen resets the window frame
         self.bar.config(width=int(240 * self.k * self.bar_scale), height=int(26 * self.k * (1.4 if self.full else 1)))
         self._layout_dial()

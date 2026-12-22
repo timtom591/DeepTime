@@ -21,6 +21,7 @@ class SettingsDialog(_Dialog):
 
     def __init__(self, master, app):
         super().__init__(master, app, "Settings")
+        self.withdraw()                                      # build and measure out of sight: no flicking through
         k = app.k
         body = tk.Frame(self, bg=BG)
         body.pack(fill="both", expand=True)
@@ -48,6 +49,7 @@ class SettingsDialog(_Dialog):
         for name in self.PAGES:                              # measure every category once, then fix the size
             self.show(name, measure=True)
         self.show(getattr(app, "_settings_page", None) or "Timer")
+        self.deiconify()                                     # appear once, already on your last category
         self.after(500, self._hotkey_status)
 
     # ------------------------------------------------------------------ sidebar

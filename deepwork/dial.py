@@ -6,8 +6,9 @@ import math
 
 try:
     from PIL import Image, ImageDraw, ImageTk
-except ImportError:                                    # no Pillow: fall back to plain canvas shapes
-    Image = None
+    PROBLEM = None
+except ImportError as e:                               # no Pillow: fall back to plain canvas shapes
+    Image, PROBLEM = None, f"smooth ring unavailable (Pillow: {e}); using plain drawing"
 
 
 class Ring:
@@ -115,3 +116,29 @@ class Ring:
         for it in items:
             c.tag_lower(it)
         return items
+
+
+_switch_cache = {}
+
+
+def switch_image(widget, w, h, track, knob_x, knob_d):
+    """An iOS-style switch drawn smooth: rounded track in `track` colour, white knob (with a faint shadow) whose
+    left edge is at knob_x. Cached, so the slide animation costs almost nothing. None without Pillow."""
+    if Image is None:
+        return None
+    key = (w, h, track, round(knob_x * 2) / 2, knob_d)
+    img = _switch_cache.get(key)
+    if img is None:
+        ss = 3
+        rgb = lambda col: tuple(v // 256 for v in widget.winfo_rgb(col)) + (255,)
+        im = Image.new("RGBA", (w * ss, h * ss), (0, 0, 0, 0))
+        dr = ImageDraw.Draw(im)
+        dr.rounded_rectangle((ss, ss, (w - 1) * ss, (h - 1) * ss), radius=(h - 2) * ss / 2, fill=rgb(track))
+        y = (h - knob_d) / 2
+        dr.ellipse((knob_x * ss, (y + 0.8) * ss, (knob_x + knob_d) * ss, (y + knob_d + 0.8) * ss), fill=(0, 0, 0, 55))
+        dr.ellipse((knob_x * ss, y * ss, (knob_x + knob_d) * ss, (y + knob_d) * ss), fill=(255, 255, 255, 255))
+        img = ImageTk.PhotoImage(im.resize((w, h), Image.BOX), master=widget)
+        if len(_switch_cache) > 400:
+            _switch_cache.clear()
+        _switch_cache[key] = img
+    return img

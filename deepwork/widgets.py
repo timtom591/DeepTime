@@ -445,9 +445,16 @@ class Switch(tk.Canvas):
         self.delete("all")
         w, h = self.w, self.h
         p = (1.0 if self.value else 0.0) if p is None else p
-        round_rect(self, 1, 1, w - 1, h - 1, (h - 2) / 2, fill=mix(mix(FG, BG, 0.72), config.GREEN, p), outline="")
+        track = mix(mix(FG, BG, 0.72), config.GREEN, p)
         d = h - 6
         x = 3 + (w - d - 6) * p
+        from .dial import switch_image
+        img = switch_image(self, int(w), int(h), track, x, d)     # smooth (anti-aliased), like the dial
+        if img is not None:
+            self._img = img
+            self.create_image(0, 0, image=img, anchor="nw")
+            return
+        round_rect(self, 1, 1, w - 1, h - 1, (h - 2) / 2, fill=track, outline="")
         self.create_oval(x, 3, x + d, 3 + d, fill="#FFFFFF", outline="")
 
     def cget(self, key):
