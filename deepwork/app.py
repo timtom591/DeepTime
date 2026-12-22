@@ -1256,7 +1256,7 @@ class App(tk.Tk):
         s = max(6, int((x1 - x0) * 0.05))
         x0, y0, x1, y1 = x0 + s / 2, y0 + s / 2, x1 - s / 2, y1 - s / 2
         c.create_oval(x0, y0, x1, y1, outline=mix(FG, BG, 0.86), width=s, tags="ring")
-        if self.setting("progress_style") == "day":          # v4: the ring is your day, 0:00 at the top
+        if self.setting("progress_style") == "day" and not self.running:   # idle: your day; running: this session
             self._draw_day_ring(c, x0, y0, x1, y1, s)
             c.tag_raise("clock")
             return
@@ -1301,8 +1301,22 @@ class App(tk.Tk):
                     spans.append((self.start_dt + timedelta(seconds=a), self.start_dt + timedelta(seconds=b), self.cur_tag))
         return spans
 
+    @staticmethod
+    def _sector(c, cx, cy, r, s, start, length, colour):
+        """A piece of the day ring as a filled shape, from `start` for `length` (fractions of the day), 00:00 at
+        the bottom, clockwise. Drawn as a polygon, not an arc: exactly as long as it really is (it grows with the
+        now line), and a tiny piece can't turn into a full circle the way a near-zero Windows arc does."""
+        if length <= 0:
+            return
+        steps = max(2, int(length * 720) + 1)                  # a point every half degree
+        ro, ri = r + s / 2, r - s / 2
+        angles = [math.radians(-90 - 360 * (start + length * i / (steps - 1))) for i in range(steps)]
+        pts = [coord for a in angles for coord in (cx + ro * math.cos(a), cy - ro * math.sin(a))]
+        pts += [coord for a in reversed(angles) for coord in (cx + ri * math.cos(a), cy - ri * math.sin(a))]
+        c.create_polygon(pts, fill=colour, outline="", tags="ring")
+
     def _draw_day_ring(self, c, x0, y0, x1, y1, s):
-        """Today from 0:00 (top) clockwise to 24:00: focus in each tag's colour, gaps left as track,
+        """Today from 0:00 (bottom) clockwise through 12:00 (top) to 24:00: focus in each tag's colour, gaps left as track,
         a white marker at the current time."""
         now = datetime.now()
         d0 = datetime(now.year, now.month, now.day)
@@ -1315,12 +1329,10 @@ class App(tk.Tk):
             if b <= a:
                 continue
             total += (b - a).total_seconds()
-            # at least 1.5 degrees: Windows draws an arc whose ends land on the same pixel as a FULL circle
-            fa, ext = (a - d0).total_seconds() / day, max((b - a).total_seconds() / day, 1.5 / 360)
-            c.create_arc(x0, y0, x1, y1, start=90 - 360 * fa, extent=-360 * ext, style="arc",
-                         outline=(colours.get(tag) or ACCENT) if tag else mix(FG, BG, 0.5), width=s, tags="ring")
+            self._sector(c, cx, cy, r, s, (a - d0).total_seconds() / day, (b - a).total_seconds() / day,
+                         (colours.get(tag) or ACCENT) if tag else mix(FG, BG, 0.5))
         for h in range(24):                                # an hour mark every hour, a number every 3 hours
-            ang = math.radians(90 - 15 * h)
+            ang = math.radians(-90 - 15 * h)
             major = h % 3 == 0
             ri, ro = r - s * (1.05 if major else 0.85), r - s * 0.6
             c.create_line(cx + ri * math.cos(ang), cy - ri * math.sin(ang), cx + ro * math.cos(ang),
@@ -1330,9 +1342,18 @@ class App(tk.Tk):
                 rl = r - s * 1.9
                 c.create_text(cx + rl * math.cos(ang), cy - rl * math.sin(ang), text=f"{h:02d}", fill=DIM,
                               font=self.f_small, tags="ring")
-        # now: a thin line across the ring, as on the Today timeline
-        ang = math.radians(90 - 360 * (now - d0).total_seconds() / day)
-        r0, r1 = r - s * 0.75, r + s * 0.75
+        # countdown: a lighter chunk from now to when you'll finish (a preview before you start; while paused
+        # it moves on with the clock, because the finish is getting later)
+        finish = None
+        if self.mode == "countdown" and self.planned and not self.overtime:
+            left = (self.planned - self.elapsed) if self.running else self.planned
+            if left > 0:
+                finish = now + timedelta(seconds=left)
+                col = (colours.get(self.cur_tag) or ACCENT) if self.cur_tag else ACCENT
+                self._sector(c, cx, cy, r, s, (now - d0).total_seconds() / day, min(0.999, left / day), mix(col, BG, 0.6))
+        # now: a thin line across the ring (exactly the track's width), as on the Today timeline
+        ang = math.radians(-90 - 360 * (now - d0).total_seconds() / day)
+        r0, r1 = r - s / 2, r + s / 2
         c.create_line(cx + r0 * math.cos(ang), cy - r0 * math.sin(ang), cx + r1 * math.cos(ang),
                       cy - r1 * math.sin(ang), fill=ACCENT2, width=max(2, 1.5 * self.k), tags="ring")
         if self.running:
@@ -1341,10 +1362,15 @@ class App(tk.Tk):
             f = ((self.elapsed - self.cycle_start) / span if countdown and span > 0
                  else self.elapsed / self.avg if self.avg and not countdown else 0)
             label = (f"{f * 100:.0f}% of your {dur(span)} countdown" if countdown else
-                     f"{f * 100:.0f}% of your " + (f"#{self.avg_for} " if self.avg_for else "recent ")
-                     + f"average  ·  today {dur(total)}")
+                     f"{f * 100:.0f}% of your " + (f"#{self.avg_for} " if self.avg_for else "recent ") + "average")
+        elif finish:
+            label = f"{dur(self.planned)} countdown"
         else:
-            label = f"today  {dur(total)}" if total else "today  ·  nothing yet"
+            goal = self.store.goals().get(("", "day"))
+            label = ((f"{dur(goal - total)} to your daily goal" if total < goal else "\u2713 daily goal reached")
+                     if goal else (f"today  {dur(total)}" if total else "today  \u00b7  nothing yet"))
+        if finish:
+            label += f"  ·  ends {finish:%H:%M}"
         c.create_text(cx, y1 + s / 2 + 16 * self.k, text=label, fill=DIM, font=self.f_small, tags="ring")
 
     def _show_progress(self):

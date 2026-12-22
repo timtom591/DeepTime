@@ -1,10 +1,11 @@
 """Mini mode: a small always-on-top timer. Click = start / pause / resume, drag = move,
 right-click = back to the full window."""
+import math
 import tkinter as tk
 
 from .winapi import style_window
-from .config import DIM, BORDER, GREEN, PANEL, FG
-from .util import bar_color, mix
+from .config import DIM, BORDER, GREEN, PANEL, FG, AMBER, RED
+from .util import bar_color, mix, fmt
 
 
 class Mini(tk.Toplevel):
@@ -67,9 +68,17 @@ class Mini(tk.Toplevel):
             text, colour = "Start", DIM
         f_time = (a.ui, 16, "bold")
         paused = a.running and a.paused
-        width = 32 * k + tkfont.Font(font=f_time).measure(text) + 14 * k
+        side, side_col = "", DIM                       # while paused: the pause or break timer, as on the main window
         if paused:
-            width += tkfont.Font(font=a.f_small).measure("paused") + 10 * k
+            if a.on_break and a.break_s:
+                left = a.break_s - a.cur_pause
+                side, side_col = ((f"break {fmt(math.ceil(left))}", AMBER) if left > 0
+                                  else (f"break +{fmt(int(-left))}", RED))
+            else:
+                side, side_col = (f"break {fmt(a.cur_pause)}" if a.on_break else f"paused {fmt(a.cur_pause)}"), AMBER
+        width = 32 * k + tkfont.Font(font=f_time).measure(text) + 14 * k
+        if side:
+            width += tkfont.Font(font=a.f_small).measure(side) + 12 * k
         w = int(max(92 * k, width))
         if w != self.w:
             self.w = w
@@ -78,8 +87,8 @@ class Mini(tk.Toplevel):
         mid = self.h / 2 - 3 * k
         c.create_oval(12 * k, mid - 5 * k, 22 * k, mid + 5 * k, fill=a.tag_colour or DIM, outline="")
         c.create_text(32 * k, mid, text=text, fill=colour, font=f_time, anchor="w")
-        if paused:
-            c.create_text(self.w - 12 * k, mid, text="paused", fill=DIM, font=a.f_small, anchor="e")
+        if side:
+            c.create_text(self.w - 12 * k, mid, text=side, fill=side_col, font=a.f_small, anchor="e")
         if a.running:
             countdown = a.mode == "countdown" and a.planned          # same measure as the ring
             span = a.planned - a.cycle_start if countdown else a.avg

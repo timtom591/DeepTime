@@ -1,6 +1,7 @@
 """Visual check: render every stats view and report text that overlaps other text or runs off the window."""
 import os
 os.environ.setdefault("DEEPWORK_OFFSCREEN", "1")   # windows open off-screen: nothing pops up
+os.environ.setdefault("DEEPWORK_STATS_ALL", "1")   # every stats page at once
 import sys, traceback, random
 sys.path.insert(0, r"C:\Users\gaksa\Deepwork")
 from pathlib import Path

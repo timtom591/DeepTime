@@ -4,11 +4,11 @@ import tkinter as tk
 from collections import defaultdict
 from datetime import date, datetime, timedelta
 
-from .config import BG, FG, DIM, PANEL, ACCENT, GREEN, RED
-from .insights import best_window
+from .config import BG, FG, DIM, PANEL, ACCENT, ACCENT2, AMBER, GREEN, RED
+from .insights import best_window, session_segments, segment_counts, usual_curve, pace_verdict
 from .util import dur, mix, week_start
 from .widgets import round_rect, PillButton
-from .winapi import style_window
+from .winapi import style_window, copy_widget_image
 
 
 def weekly_summary(store, ws):
@@ -70,10 +70,17 @@ class WeeklyReport(tk.Toplevel):
         foot = tk.Frame(self, bg=BG)
         foot.pack(fill="x", padx=int(24 * self.k), pady=(0, int(18 * self.k)))
         PillButton(foot, "Done", self.destroy, self.f_ui, "primary", self.k).pack(side="right")
+        self.copy_btn = PillButton(foot, "Copy as image", self._copy, self.f_ui, "plain", self.k)
+        self.copy_btn.pack(side="right", padx=(0, 10))
         self.bind("<Escape>", lambda e: self.destroy())
         self.bind("<Left>", lambda e: self.step(-1))
         self.bind("<Right>", lambda e: self.step(1))
         self.draw()
+
+    def _copy(self):
+        ok = copy_widget_image(self.c)
+        self.copy_btn.config(text="Copied \u2713" if ok else "Couldn\u2019t copy")
+        self.after(2000, lambda: self.copy_btn.winfo_exists() and self.copy_btn.config(text="Copy as image"))
 
     def step(self, d):
         nxt = self.ws + timedelta(days=7 * d)
@@ -232,5 +239,143 @@ class WeeklyReport(tk.Toplevel):
             self.text(W / 2, y + 35, "No focus tracked this week yet.", DIM, self.f_ui, "center")
             y += 82
 
+        c.config(height=int(y * self.k))
+        c.scale("all", 0, 0, self.k, self.k)
+
+
+
+class TodayReport(tk.Toplevel):
+    """Today on one page: the total and how it compares with your usual day, a few numbers, the 24-hour
+    timeline, subjects and every session with its own timeline. Copy as image to share it."""
+    W = 540
+    COLOURS = None
+
+    def __init__(self, app):
+        super().__init__(app)
+        style_window(self)
+        self.app, self.k = app, app.k
+        self.title("Today report")
+        self.configure(bg=BG)
+        self.resizable(False, False)
+        self.f_ui, self.f_small = app.f_ui, app.f_small
+        self.c = tk.Canvas(self, bg=BG, highlightthickness=0, width=int(self.W * self.k))
+        self.c.pack()
+        foot = tk.Frame(self, bg=BG)
+        foot.pack(fill="x", padx=int(24 * self.k), pady=(0, int(18 * self.k)))
+        PillButton(foot, "Done", self.destroy, self.f_ui, "primary", self.k).pack(side="right")
+        self.copy_btn = PillButton(foot, "Copy as image", self._copy, self.f_ui, "plain", self.k)
+        self.copy_btn.pack(side="right", padx=(0, 10))
+        self.bind("<Escape>", lambda e: self.destroy())
+        self.draw()
+
+    _copy = WeeklyReport._copy
+
+    def text(self, x, y, s, fill=FG, font=None, anchor="w"):
+        return self.c.create_text(x, y, text=s, fill=fill, font=font or self.f_ui, anchor=anchor)
+
+    def card(self, y0, y1):
+        r = round_rect(self.c, 20, y0, self.W - 20, y1, 16, fill=PANEL, outline="")
+        self.c.tag_lower(r)
+
+    def draw(self):
+        c, W, app, st = self.c, self.W, self.app, self.app.store
+        c.delete("all")
+        now = datetime.now()
+        today, d0 = now.date(), datetime(now.year, now.month, now.day)
+        colours = st.tag_colors()
+        col = lambda t: (colours.get(t) or ACCENT) if t else mix(FG, PANEL, 0.45)
+        iv = [(max(a, d0), b, t) for a, b, t in st.intervals() if b > d0]
+        live = []
+        if app.running and app.ev:
+            live = [(app.start_dt + timedelta(seconds=a), app.start_dt + timedelta(seconds=b), app.cur_tag)
+                    for kind, a, b in app.live_segments() if kind == "focus"]
+        spans = iv + live
+        total = sum((b - a).total_seconds() for a, b, _ in spans)
+        sess = [x for x in st.sessions() if x[0].date() == today]
+
+        self.text(24, 36, "Today report", FG, (app.ui, 22, "bold"))
+        self.text(24, 66, f"{now:%A %d %B %Y}  \u00b7  so far, at {now:%H:%M}", DIM, self.f_small)
+
+        # headline: total, and how it compares with your usual day at this time
+        y = 96
+        self.text(40, y + 26, "FOCUS TIME", DIM, self.f_small)
+        self.text(40, y + 62, dur(total) if total else "0m", FG, (app.ui, 30, "bold"))
+        days = [d for d in (today - timedelta(days=i) for i in range(1, 91))
+                if st.total_between(d, d) > 0][:7]
+        usual, n = usual_curve(st.intervals(), days, 5)
+        if usual:
+            idx = min(len(usual) - 1, (now.hour * 60 + now.minute) // 5)
+            kind, diff = pace_verdict(total, usual[idx])
+            msg, colour = {"above": (f"\u25b2 {dur(diff)} above your usual day", GREEN),
+                           "below": (f"\u25bc {dur(-diff)} below your usual day", RED),
+                           "on": ("right on your usual pace", ACCENT2)}[kind]
+            self.text(40, y + 96, msg, colour, self.f_small)
+        goal = st.goals().get(("", "day"))
+        if goal:
+            self.text(W - 40, y + 26, f"goal {dur(goal)}  \u00b7  {min(999, total / goal * 100):.0f}%",
+                      GREEN if total >= goal else DIM, self.f_small, "e")
+        # the day, 00:00 to 24:00
+        bx, bw, by = 40, W - 80, y + 128
+        round_rect(c, bx, by - 7, bx + bw, by + 7, 5, fill=mix(FG, PANEL, 0.9), outline="")
+        for a, b, t in spans:
+            x0 = bx + bw * (a - d0).total_seconds() / 86400
+            x1 = bx + bw * (b - d0).total_seconds() / 86400
+            c.create_rectangle(x0, by - 7, max(x1, x0 + 1.5), by + 7, fill=col(t), outline="")
+        nx = bx + bw * (now - d0).total_seconds() / 86400
+        c.create_line(nx, by - 11, nx, by + 11, fill=ACCENT2, width=2)
+        for h in range(0, 25, 3):
+            self.text(bx + bw * h / 24, by + 22, f"{h:02d}", DIM, self.f_small, "center")
+        y1 = by + 40
+        self.card(y, y1)
+
+        # four tiles
+        rows = st.pause_rows(today)
+        f_s, p_s = sum(r[1] for r in rows), sum(r[2] for r in rows)
+        if app.running:
+            f_s, p_s = f_s + app.elapsed, p_s + app.paused_total()
+        segs_all = [session_segments(st.session_events(x[4])) for x in sess]
+        if app.running:
+            segs_all.append(app.live_segments())
+        n_p = sum(segment_counts(sg)[0] for sg in segs_all)
+        n_b = sum(segment_counts(sg)[2] for sg in segs_all)
+        longest = max([(b - a).total_seconds() for a, b, _ in spans] or [0])
+        n_sess = len(sess) + (1 if app.running else 0)
+        tiles = [("SESSIONS", str(n_sess), f"average {dur(total / n_sess)}" if n_sess else "none yet"),
+                 ("FOCUS EFFICIENCY", f"{round(f_s / (f_s + p_s) * 100)}%" if f_s + p_s else "\u2013", "of session time focused"),
+                 ("LONGEST STRETCH", dur(longest) if longest else "\u2013", "without a pause"),
+                 ("PAUSES  \u00b7  BREAKS", f"{n_p}  \u00b7  {n_b}", "today")]
+        y = y1 + 16
+        tw, th = (W - 40 - 12) / 2, 92
+        for i, (label, value, sub) in enumerate(tiles):
+            rr, cc = divmod(i, 2)
+            x0, ty = 20 + cc * (tw + 12), y + rr * (th + 12)
+            round_rect(c, x0, ty, x0 + tw, ty + th, 16, fill=PANEL, outline="")
+            self.text(x0 + 20, ty + 24, label, DIM, self.f_small)
+            self.text(x0 + 20, ty + 52, value, FG, (app.ui, 18, "bold"))
+            self.text(x0 + 20, ty + 76, sub, DIM, self.f_small)
+        y += 2 * (th + 12) + 4
+
+        # sessions, each with its timeline
+        items = [(x[0], x[1], x[2], sg) for x, sg in zip(sess, segs_all)]
+        if app.running:
+            items.append((app.start_dt, app.elapsed, app.cur_tag, segs_all[-1]))
+        if items:
+            y0 = y
+            self.text(40, y + 26, "SESSIONS", DIM, self.f_small)
+            yy = y + 56
+            colours_k = {"focus": ACCENT, "pause": AMBER, "break": GREEN, "sleep": mix(FG, PANEL, 0.62)}
+            for start, secs, tag, sg in items[:8]:
+                self.text(40, yy, f"{start:%H:%M}", DIM, self.f_small)
+                self.text(96, yy, dur(secs), FG, self.f_ui)
+                self.text(170, yy, ("#" + tag) if tag else "untagged", col(tag), self.f_small)
+                tot = max([b for _, _, b in sg] or [secs or 1]) or 1
+                lx0, lw = 270, W - 270 - 40
+                round_rect(c, lx0, yy - 3, lx0 + lw, yy + 3, 3, fill=mix(FG, PANEL, 0.9), outline="")
+                for kind, a, b in (sg or [("focus", 0, secs)]):
+                    xa, xb = lx0 + lw * a / tot, lx0 + lw * b / tot
+                    c.create_rectangle(xa, yy - 3, max(xb, xa + 1.5), yy + 3, fill=colours_k.get(kind, DIM), outline="")
+                yy += 26
+            self.card(y0, yy - 4)
+            y = yy + 8
         c.config(height=int(y * self.k))
         c.scale("all", 0, 0, self.k, self.k)

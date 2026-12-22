@@ -5,6 +5,7 @@ Versions are `vX.Y`: **X** goes up for major changes (new data model, big redesi
 
 ## v4 — your day at a glance
 
+- **v4.2** Stats in six pages (Today, Progress, Trends, When, Patterns, History) with a simpler header; Settings with a sidebar of categories; Today report and copy-as-image for both reports; click a session timeline for its details; restore a backup; floating hover bubbles; periods start at your first session; goal line under the ring; motivating streak tile; longest stretch tile; the day dial only while idle, rotated (00 at the bottom), with the countdown finish chunk and exact-size pieces; mini mode shows the pause/break timer.
 - **v4.1** The day ring looks like the Today timeline (tick every hour, numbers every 3 hours, a thin line at now); fixed very short spans drawing as a full blue ring (Windows draws a near-zero arc as a whole circle).
 - **v4.0** The ring on the home screen is your day: 0:00 at the top, clockwise to 24:00, each stretch of focus in its tag's colour with the gaps left empty, the session running now growing live and a white marker at the current time (Settings: 24h day ring / session ring / bar). Sleep never counts as focus or pause; it's shown as sleep, also inside pauses.
 

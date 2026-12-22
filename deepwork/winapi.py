@@ -234,3 +234,53 @@ def already_running(title="Deep Work"):
         return True
     except Exception:
         return False
+
+
+
+def copy_widget_image(widget):
+    """Copy what a widget shows to the clipboard as a picture (paste it into LinkedIn, WhatsApp, Notion...).
+    Captures the window through Windows itself, so no image library is needed. True on success."""
+    if not IS_WIN:
+        return False
+    import ctypes.wintypes as W
+    u32, g32 = ctypes.windll.user32, ctypes.windll.gdi32
+    H = ctypes.c_void_p
+    for fn, args, res in ((u32.GetWindowDC, [H], H), (u32.ReleaseDC, [H, H], ctypes.c_int),
+                          (u32.PrintWindow, [H, H, ctypes.c_uint], ctypes.c_bool),
+                          (u32.GetWindowRect, [H, ctypes.POINTER(W.RECT)], ctypes.c_bool),
+                          (u32.OpenClipboard, [H], ctypes.c_bool), (u32.SetClipboardData, [ctypes.c_uint, H], H),
+                          (g32.CreateCompatibleDC, [H], H), (g32.CreateCompatibleBitmap, [H, ctypes.c_int, ctypes.c_int], H),
+                          (g32.SelectObject, [H, H], H), (g32.DeleteObject, [H], ctypes.c_bool), (g32.DeleteDC, [H], ctypes.c_bool),
+                          (g32.BitBlt, [H, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, H, ctypes.c_int,
+                                        ctypes.c_int, ctypes.c_uint], ctypes.c_bool)):
+        fn.argtypes, fn.restype = args, res
+    try:
+        widget.update_idletasks()
+        hwnd = int(widget.winfo_toplevel().wm_frame(), 16)
+        rect = W.RECT()
+        u32.GetWindowRect(hwnd, ctypes.byref(rect))
+        ww, wh = rect.right - rect.left, rect.bottom - rect.top
+        x, y = widget.winfo_rootx() - rect.left, widget.winfo_rooty() - rect.top
+        w, h = widget.winfo_width(), widget.winfo_height()
+        hdc = u32.GetWindowDC(hwnd)
+        mem, mem2 = g32.CreateCompatibleDC(hdc), g32.CreateCompatibleDC(hdc)
+        full, crop = g32.CreateCompatibleBitmap(hdc, ww, wh), g32.CreateCompatibleBitmap(hdc, w, h)
+        o1, o2 = g32.SelectObject(mem, full), g32.SelectObject(mem2, crop)
+        u32.PrintWindow(hwnd, mem, 2)                                   # PW_RENDERFULLCONTENT
+        g32.BitBlt(mem2, 0, 0, w, h, mem, x, y, 0x00CC0020)             # SRCCOPY: just the widget
+        g32.SelectObject(mem, o1)
+        g32.SelectObject(mem2, o2)
+        ok = False
+        if u32.OpenClipboard(hwnd):
+            u32.EmptyClipboard()
+            ok = bool(u32.SetClipboardData(2, crop))                     # CF_BITMAP: the clipboard owns it now
+            u32.CloseClipboard()
+        if not ok:
+            g32.DeleteObject(crop)
+        g32.DeleteObject(full)
+        g32.DeleteDC(mem)
+        g32.DeleteDC(mem2)
+        u32.ReleaseDC(hwnd, hdc)
+        return ok
+    except Exception:
+        return False

@@ -72,9 +72,12 @@ class TodayMixin:
                 fill = GREEN if met(dd) else ("#262626" if self.by_day.get(dd, 0) > 0 else "#1C1C1C")
                 c.create_rectangle(x0 + i * sw + 1, y0 - 4, x0 + (i + 1) * sw - 1, y0 + 4, fill=fill,
                                    outline=FG if dd == today else "")
-        cards.append(("Streak", f"{cur} day{'s' * (cur != 1)}",
+        need = day_target(today) - self.by_day.get(today, 0)
+        streak_sub = ([f"{dur(need)} more today", "keeps it going" if cur else "starts a streak",
+                       f"longest {best} day{'s' * (best != 1)}"] if need > 0 else
                       [f"longest {best} day{'s' * (best != 1)}", f"{dur(target)}+ a day",
-                       "your daily goal" if dgoal else "no daily goal set"], v_streak,
+                       "your daily goal" if dgoal else "no daily goal set"])
+        cards.append(("Streak", f"{cur} day{'s' * (cur != 1)}", streak_sub, v_streak,
                       f"Days in a row with at least {dur(target)} of focus" +
                       (" (your daily goal)" if dgoal else " (set a daily goal to use it instead)") +
                       "; squares = last 14 days"))
@@ -179,6 +182,8 @@ class TodayMixin:
         X, W, c, today = self.X, self.W, self.c, self.today
         tip = self.section(y, "Today", f"{today:%A %d %B}  ·  what you have done so far")
         self.tip_today = tip
+        rep = self.text(self.X + self.W, y, "Today report", ACCENT2, self.f_ui, anchor="e")
+        self.clickable(rep, self._today_report)
         sess = [x for x in self.ss if x[0].date() == today]
         t_sec = self.by_day.get(today, 0)
         rated = [x[3] for x in sess if x[3]]
@@ -196,8 +201,9 @@ class TodayMixin:
             return (f"▲ {dur(d)}", GREEN) if d > 0 else (f"▼ {dur(-d)}", RED)
 
         tiles = [("focused", dur(t_sec), FG, self.f_big), ("sessions", str(len(sess)), FG, self.f_big),
-                 ("average focus", stars(round(statistics.mean(rated) * 2) / 2) if rated else "–",
-                  GREEN if rated else DIM, self.f_big_stars if rated else self.f_big),
+                 ("average focus" if rated else "longest stretch",
+                  stars(round(statistics.mean(rated) * 2) / 2) if rated else (dur(self._longest_stretch(today)) or "–"),
+                  GREEN if rated else FG, self.f_big_stars if rated else self.f_big),
                  ("per day this week",
                   dur(week_avg), FG, self.f_big),
                  (f"vs last {today:%a} by now", *change(last_same), self.f_big)]
@@ -403,10 +409,19 @@ class TodayMixin:
             if note:
                 self.text(X + 16, y + 19, "“" + self.fit(note, W - 30, self.f_note) + "”", DIM, self.f_note)
                 y += 19
-            y = self._session_bar(y + 20, segs or [("focus", 0.0, float(secs))]) + 6
+            y = self._session_bar(y + 20, segs or [("focus", 0.0, float(secs))], None if manual else sid) + 6
         return y + 30
 
-    def _session_bar(self, y, segs):
+    def _today_report(self):
+        from ..report import TodayReport
+        TodayReport(self.app)
+
+    def _longest_stretch(self, day):
+        """The longest stretch of focus today without a pause (seconds)."""
+        spans = [(b - a).total_seconds() for a, b, _ in self.iv if a.date() == day]
+        return max(spans, default=0)
+
+    def _session_bar(self, y, segs, sid=None):
         """One session from 0 to its full length: focus, pauses, breaks and sleep, with hover details."""
         if not segs:
             return y
@@ -429,7 +444,11 @@ class TodayMixin:
                 if a <= at <= b:
                     return f"{kind}  {dur(b - a)}   ·   {clock(a)} to {clock(b)} into the session"
             return ""
-        self.raster(X, y - 7, w, 14, [], describe, self.tip_today)
+        item = self.raster(X, y - 7, w, 14, [], describe, self.tip_today)
+        if sid is not None:                              # click: this session in detail
+            from ..editor import SessionDetails
+            self.clickable(item, lambda: SessionDetails(self, self.app, sid))
+            self.c.tag_bind(item, "<Leave>", lambda e: (self._bubble(None), self.c.config(cursor="")), add="+")
         return y + 8
 
     def _pause_break_text(self, st, since, tag):

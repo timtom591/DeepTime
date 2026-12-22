@@ -8,8 +8,8 @@ from ..winapi import style_window
 from ..config import (ACCENT, ACCENT2, APP_VERSION, BG, DIM, EXPORT_DIR, FG, GREEN, HEAT_MIN, RED, UNTAGGED, PANEL)
 from ..editor import GoalsDialog, SessionDialog
 from ..util import bar_color, mix, split
-from ..widgets import TagMenu, link, round_rect
-from .common import SECTION_FN, SECTION_LABEL, SectionsDialog, format_layout, parse_layout
+from ..widgets import TagMenu, round_rect, Segmented
+from .common import SECTION_FN, SectionsDialog, format_layout, parse_layout
 from .charts import ChartsMixin
 from .today import TodayMixin
 from .review import ReviewMixin
@@ -118,12 +118,28 @@ class Stats(ChartsMixin, TodayMixin, ReviewMixin, CalendarMixin, AnalysisMixin, 
         self.tip_restore[item] = (text, DIM)
 
     def tipset(self, tip, msg):
-        """Hover read-out, shortened so it never runs over the section title."""
-        if tip in getattr(self, "tip_restore", {}):
-            text, colour = self.tip_restore[tip]
-            self.c.itemconfig(tip, text=msg or text, fill=ACCENT2 if msg else colour)
+        """Hover details: a small rounded bubble beside the mouse pointer."""
+        self._bubble(msg)
+
+    def _bubble(self, msg):
+        c = self.c
+        c.delete("bubble")
+        if not msg:
             return
-        self.c.itemconfig(tip, text=self.fit(msg or "", self.W - 190, self.f_small))
+        k = self.k
+        px, py = c.winfo_pointerx() - c.winfo_rootx(), c.winfo_pointery() - c.winfo_rooty()
+        x, y = c.canvasx(px) + 16 * k, c.canvasy(py) + 18 * k
+        t = c.create_text(x + 10 * k, y + 6 * k, text=msg, anchor="nw", fill=FG, font=self.f_small, tags="bubble")
+        x0, y0, x1, y1 = c.bbox(t)
+        right = c.canvasx(c.winfo_width()) - 8 * k                    # keep it inside the window
+        if x1 + 10 * k > right:
+            dx = x1 + 10 * k - right
+            c.move(t, -dx, 0)
+            x0, x1 = x0 - dx, x1 - dx
+        b = round_rect(c, x0 - 10 * k, y0 - 6 * k, x1 + 10 * k, y1 + 6 * k, 9 * k,
+                       fill=mix(FG, PANEL, 0.84), outline="", tags="bubble")
+        c.tag_lower(b, t)
+        c.tag_raise("bubble")
 
     def measure(self, s):
         return self.ui_font.measure(s) / self.k
@@ -137,7 +153,7 @@ class Stats(ChartsMixin, TodayMixin, ReviewMixin, CalendarMixin, AnalysisMixin, 
 
     def hover(self, item, tip, msg):
         self.c.tag_bind(item, "<Enter>", lambda e: self.tipset(tip, msg))
-        self.c.tag_bind(item, "<Leave>", lambda e: self.c.itemconfig(tip, text=""))
+        self.c.tag_bind(item, "<Leave>", lambda e: self._bubble(None))
 
     def clickable(self, item, fn):
         self.c.tag_bind(item, "<Button-1>", lambda e: fn())
@@ -162,7 +178,7 @@ class Stats(ChartsMixin, TodayMixin, ReviewMixin, CalendarMixin, AnalysisMixin, 
                 px, py = self.c.canvasx(e.x) / k - x, self.c.canvasy(e.y) / k - y
                 self.tipset(tip, describe(px, py))
             self.c.tag_bind(item, "<Motion>", motion)
-            self.c.tag_bind(item, "<Leave>", lambda e: self.c.itemconfig(tip, text=""))
+            self.c.tag_bind(item, "<Leave>", lambda e: self._bubble(None))
         return item
 
     def legend(self, sy, series):
@@ -303,11 +319,13 @@ class Stats(ChartsMixin, TodayMixin, ReviewMixin, CalendarMixin, AnalysisMixin, 
         self._drawn_w = cw
         self.today = today = date.today()
         self.days = self.period or max(1, (today - (min(self.by_day) if self.by_day else today)).days + 1)
+        if self.by_day and self.period:                  # a period never reaches back before your first session,
+            self.days = min(self.days, (today - min(self.by_day)).days + 1)   # so empty months don't dilute it
         self.cutoff = today - timedelta(days=self.days - 1)
         self.cut_dt = datetime.combine(self.cutoff, datetime.min.time())
         y = self._header(28)
         self.anchors, self.anchor_h = {}, {}
-        for key, shown in self.layout():               # order and visibility: "⋯ sections"
+        for key, shown in self._page_layout():         # this page's sections (hidden ones skipped)
             if shown:
                 y0 = y
                 first = len(c.find_all())
@@ -351,45 +369,67 @@ class Stats(ChartsMixin, TodayMixin, ReviewMixin, CalendarMixin, AnalysisMixin, 
         self._sec_dlg = SectionsDialog(self)
 
     def _jump_to(self, key):
+        if self.page != "*" and key not in dict(self.PAGES)[self.page]:
+            page = next((n for n, keys in self.PAGES if key in keys), None)
+            if page:
+                self._set_page(page)
+                self.update_idletasks()
         y = self.anchors.get(key)
         if y is None:
             return
         total = float(str(self.c.cget("scrollregion")).split()[3] or 1)
         self.c.yview_moveto(max(0.0, (y - 14) * self.k) / total)
 
+    PAGES = [("Today", ["today", "plan", "goals"]),
+             ("Progress", ["overview", "review", "deadlines", "tagweeks"]),
+             ("Trends", ["focus_time", "calendar", "tags"]),
+             ("When", ["when"]),
+             ("Patterns", ["patterns"]),
+             ("History", ["records", "recent", "badges", "alltime"])]
+
+    @property
+    def page(self):
+        if os.environ.get("DEEPWORK_STATS_ALL"):
+            return "*"
+        if not hasattr(self, "_page"):
+            saved = self.app.store.get("stats_page")
+            self._page = saved if saved in dict(self.PAGES) else "Today"
+        return self._page
+
+    def _page_layout(self):
+        """[(section, shown)] for the current page, in the page's order."""
+        order = self.layout()
+        if self.page == "*":
+            return order
+        shown = dict(order)
+        return [(k, shown.get(k, True)) for k in dict(self.PAGES)[self.page]]
+
+    def _set_page(self, name):
+        self._page = name
+        self.app.store.set("stats_page", name)
+        self._jump_key = None
+        self.draw()
+        self.c.yview_moveto(0)
+
+    def _more_menu(self):
+        m = tk.Menu(self, tearoff=0, bg=PANEL, fg=FG, activebackground=ACCENT, activeforeground=FG, bd=0)
+        m.add_command(label="Add a session by hand", command=self._add_session)
+        m.add_command(label="Export as CSV", command=self._export)
+        m.add_separator()
+        m.add_command(label="Show or hide sections", command=self._customise)
+        m.tk_popup(self.winfo_pointerx(), self.winfo_pointery())
+
     def _build_jump(self):
-        """Links along the top that jump to each section, wrapping onto a second row if narrow."""
-        keys = [k for k in self.anchors if self.anchor_h.get(k, 0) > 2]
-        avail = max(200, self.c.winfo_width() - 2 * self.X * self.k)
-        key = (tuple(keys), int(avail // 20))
+        """The page control: Today, Progress, Trends, Patterns, History."""
+        key = ("pages", self.page)
         if key == getattr(self, "_jump_key", None):
             return
         self._jump_key = key
         for w in self.jump.winfo_children():
             w.destroy()
-        gap = 16 * self.k
-        row = tk.Frame(self.jump, bg=BG)
-        row.pack(anchor="w", padx=(int(self.X * self.k), 0))
-        reserve = self.small_font.measure("More ▾") + self.small_font.measure("Edit") + 3 * gap
-        used, rest = 0, []
-        for k in keys:
-            w = self.small_font.measure(SECTION_LABEL[k]) + gap + 8 * self.k
-            if rest or used + w > avail - reserve:
-                rest.append(k)
-                continue
-            link(row, SECTION_LABEL[k], lambda k=k: self._jump_to(k), self.f_small).pack(side="left", padx=(0, int(gap)))
-            used += w
-        if rest:
-            more = link(row, "More ▾", lambda: None, self.f_small)
-            more.pack(side="left", padx=(0, int(gap)))
-
-            def menu(e, rest=rest, more=more):
-                m = tk.Menu(self, tearoff=0, bg=PANEL, fg=FG, activebackground=ACCENT, activeforeground=FG, bd=0)
-                for k in rest:
-                    m.add_command(label=SECTION_LABEL[k], command=lambda k=k: self._jump_to(k))
-                m.tk_popup(more.winfo_rootx(), more.winfo_rooty() + more.winfo_height())
-            more.bind("<Button-1>", menu)
-        link(row, "Edit", self._customise, self.f_small, ACCENT).pack(side="left")
+        seg = Segmented(self.jump, [(n, n) for n, _ in self.PAGES], self.page, None, self.f_ui, self.k, bg=BG)
+        seg.on_change = self._set_page
+        seg.pack(pady=(int(4 * self.k), int(2 * self.k)))
 
     def _smooth(self, dist):
         """Queue a scroll of dist (unscaled px) and glide there: each frame covers a third of
@@ -468,11 +508,11 @@ class Stats(ChartsMixin, TodayMixin, ReviewMixin, CalendarMixin, AnalysisMixin, 
         self.text(X, y, "Statistics", FG, self.f_title)
         ax = X + 150
         ax = X + self.measure_title("Statistics") + 24
-        for lab, fn in (("Weekly report", self._weekly_report), ("Add session", self._add_session),
-                        ("Goals", self._edit_goals), ("Export", self._export)):
+        for lab, fn in (("Weekly report", self._weekly_report), ("Goals", self._edit_goals), ("\u22ef", self._more_menu)):
             ax = self.pill_button(ax, y + 4, lab, fn) + 8
         short = {"1 month": "1M", "3 months": "3M", "6 months": "6M", "1 year": "1Y", "all": "All"}
-        self.seg(X + W, y + 4, [(d, short.get(name, name)) for name, d in self.PERIODS], self.period, self._set_period)
+        if self.page != "Today":                         # today is today: no period to choose
+            self.seg(X + W, y + 4, [(d, short.get(name, name)) for name, d in self.PERIODS], self.period, self._set_period)
         if self.status_msg:
             self.text(X + W, y + 28, self.status_msg, ACCENT2, anchor="e")
         if self.tag_list:
@@ -486,7 +526,8 @@ class Stats(ChartsMixin, TodayMixin, ReviewMixin, CalendarMixin, AnalysisMixin, 
                 tx = self.chip(tx, y, lab, colour, name == self.tag_filter, lambda n=name: self._set_tag(n)) + 8
         if not self.tag_list:
             y += 40
-        self.seg(X + W, y, [("bars", "Bars"), ("lines", "Lines")], self.mode, self._set_chart_mode)   # chart style
+        if self.page in ("Progress", "Trends", "When", "Patterns", "*"):
+            self.seg(X + W, y, [("bars", "Bars"), ("lines", "Lines")], self.mode, self._set_chart_mode)   # chart style
         return y + 60
 
     def col(self, tag):

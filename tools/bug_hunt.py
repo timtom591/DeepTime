@@ -2,6 +2,7 @@
 Uses temporary databases only."""
 import os
 os.environ.setdefault("DEEPWORK_OFFSCREEN", "1")   # windows open off-screen: nothing pops up
+os.environ.setdefault("DEEPWORK_STATS_ALL", "1")   # every stats page at once
 import random
 import shutil
 import sys

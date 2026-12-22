@@ -3,8 +3,8 @@ import tkinter as tk
 from datetime import datetime, date, timedelta
 
 from .winapi import style_window
-from .config import BG, FG, DIM, ACCENT2, RED, ACCENT, GREEN
-from .util import dur, parse_duration
+from .config import BG, FG, DIM, ACCENT2, RED, ACCENT, GREEN, AMBER
+from .util import dur, parse_duration, mix
 from .widgets import link, entry, TagMenu, StarRating, HintEntry, PillButton
 
 
@@ -310,3 +310,48 @@ class SearchDialog(_Dialog):
         if text:
             self.on_search(text)
             self.destroy()
+
+
+
+class SessionDetails(_Dialog):
+    """One session in detail: a large timeline and every piece of it with its clock times."""
+
+    def __init__(self, master, app, sid):
+        from datetime import timedelta
+        from .insights import session_segments, segment_counts
+        row = app.store.get_session(sid)
+        super().__init__(master, app, "Session")
+        start = datetime.fromisoformat(row["start_ts"])
+        segs = session_segments(app.store.session_events(sid))
+        tag = row.get("label")
+        self.caption(f"{start:%A %d %B}  \u00b7  {start:%H:%M}\u2013{datetime.fromisoformat(row['end_ts']):%H:%M}  \u00b7  "
+                     + (("#" + tag) if tag else "untagged"))
+        k = app.k
+        colours = {"focus": ACCENT, "pause": AMBER, "break": GREEN, "sleep": mix(FG, BG, 0.62)}
+        w, h = int(440 * k), int(16 * k)
+        cv = tk.Canvas(self, width=w, height=h, bg=BG, highlightthickness=0)
+        cv.pack(pady=(8, 10), anchor="w")
+        total = max([b for _, _, b in segs] or [1]) or 1
+        for kind, a, b in segs:
+            cv.create_rectangle(w * a / total, 0, max(w * b / total, w * a / total + 2), h, fill=colours[kind], outline="")
+        n_p, p_s, n_b, b_s, sl = segment_counts(segs)
+        f_s = sum(b - a for kind, a, b in segs if kind == "focus")
+        self.caption(f"focus {dur(f_s)}  \u00b7  {n_p} pause{'s' * (n_p != 1)} {dur(p_s)}"
+                     + (f"  \u00b7  {n_b} break{'s' * (n_b != 1)} {dur(b_s)}" if n_b else "")
+                     + (f"  \u00b7  sleep {dur(sl)}" if sl else ""))
+        lst = tk.Frame(self, bg=BG)
+        lst.pack(fill="x", pady=(8, 0))
+        for kind, a, b in segs[:24]:
+            r = tk.Frame(lst, bg=BG)
+            r.pack(fill="x")
+            tk.Label(r, text="\u25a0", bg=BG, fg=colours[kind], font=self.f_small).pack(side="left", padx=(0, 6))
+            tk.Label(r, text=f"{start + timedelta(seconds=a):%H:%M}\u2013{start + timedelta(seconds=b):%H:%M}",
+                     bg=BG, fg=DIM, font=self.f_small, width=12, anchor="w").pack(side="left")
+            tk.Label(r, text=kind, bg=BG, fg=FG, font=self.f_small, width=7, anchor="w").pack(side="left")
+            tk.Label(r, text=dur(b - a), bg=BG, fg=FG, font=self.f_small, anchor="w").pack(side="left")
+        if len(segs) > 24:
+            self.caption(f"\u2026 and {len(segs) - 24} more pieces")
+        if row.get("note"):
+            self.caption("\u201c" + row["note"] + "\u201d", pady=(10, 0))
+        self.footer([("Edit session", lambda: (self.destroy(), SessionDialog(master, app.store, app, sid)), ACCENT2, "left"),
+                     ("Done", self.destroy, DIM, "left")])

@@ -79,12 +79,12 @@ class Store:
                 out.append(p)
         return out
 
-    def restore(self, backup):
-        """Swap in a backup; the damaged file is kept beside it (never deleted)."""
+    def restore(self, backup, label="damaged"):
+        """Swap in a backup; the file it replaces is kept beside it (never deleted)."""
         import shutil
         self.c.close()
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-        self.path.replace(self.path.with_name(f"deepwork-damaged-{stamp}.db"))
+        self.path.replace(self.path.with_name(f"deepwork-{label}-{stamp}.db"))
         shutil.copy2(backup, self.path)
         self.__init__(self.path)
 
