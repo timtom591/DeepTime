@@ -1270,7 +1270,7 @@ class App(tk.Tk):
             col = bar_color(f)
             if f >= 1:                                       # past 12 o'clock: the whole ring takes the overtime colour
                 c.create_oval(x0, y0, x1, y1, outline=mix(col, FG, 0.45), width=s, tags="ring")
-            elif f > 0:
+            elif f > 0.005:                                  # a near-zero arc would draw as a full circle on Windows
                 c.create_arc(x0, y0, x1, y1, start=90, extent=-359.9 * f, style="arc", outline=col, width=s, tags="ring")
             # the white marker travels clockwise and keeps going past 12 o'clock in overtime
             ang = math.radians(90 - 360 * f)
@@ -1315,19 +1315,26 @@ class App(tk.Tk):
             if b <= a:
                 continue
             total += (b - a).total_seconds()
-            fa, ext = (a - d0).total_seconds() / day, max((b - a).total_seconds() / day, 0.4 / 360)
+            # at least 1.5 degrees: Windows draws an arc whose ends land on the same pixel as a FULL circle
+            fa, ext = (a - d0).total_seconds() / day, max((b - a).total_seconds() / day, 1.5 / 360)
             c.create_arc(x0, y0, x1, y1, start=90 - 360 * fa, extent=-360 * ext, style="arc",
                          outline=(colours.get(tag) or ACCENT) if tag else mix(FG, BG, 0.5), width=s, tags="ring")
-        for h in (0, 6, 12, 18):                           # hour marks inside the ring
+        for h in range(24):                                # an hour mark every hour, a number every 3 hours
             ang = math.radians(90 - 15 * h)
-            ri, ro, rl = r - s * 0.95, r - s * 0.6, r - s * 1.9
+            major = h % 3 == 0
+            ri, ro = r - s * (1.05 if major else 0.85), r - s * 0.6
             c.create_line(cx + ri * math.cos(ang), cy - ri * math.sin(ang), cx + ro * math.cos(ang),
-                          cy - ro * math.sin(ang), fill=mix(FG, BG, 0.55), width=max(1, s / 6), tags="ring")
-            c.create_text(cx + rl * math.cos(ang), cy - rl * math.sin(ang), text=str(h), fill=DIM,
-                          font=self.f_small, tags="ring")
-        ang = math.radians(90 - 360 * (now - d0).total_seconds() / day)   # the white marker: now
-        px, py, d = cx + r * math.cos(ang), cy - r * math.sin(ang), s * 0.62
-        c.create_oval(px - d, py - d, px + d, py + d, fill="#FFFFFF", outline=BG, width=2, tags="ring")
+                          cy - ro * math.sin(ang), fill=mix(FG, BG, 0.5 if major else 0.72),
+                          width=max(1, s / (6 if major else 9)), tags="ring")
+            if major:
+                rl = r - s * 1.9
+                c.create_text(cx + rl * math.cos(ang), cy - rl * math.sin(ang), text=f"{h:02d}", fill=DIM,
+                              font=self.f_small, tags="ring")
+        # now: a thin line across the ring, as on the Today timeline
+        ang = math.radians(90 - 360 * (now - d0).total_seconds() / day)
+        r0, r1 = r - s * 0.75, r + s * 0.75
+        c.create_line(cx + r0 * math.cos(ang), cy - r0 * math.sin(ang), cx + r1 * math.cos(ang),
+                      cy - r1 * math.sin(ang), fill=ACCENT2, width=max(2, 1.5 * self.k), tags="ring")
         if self.running:
             countdown = self.mode == "countdown" and self.planned
             span = (self.planned - self.cycle_start) if countdown else 0
