@@ -5,6 +5,7 @@ Versions are `vX.Y`: **X** goes up for major changes (new data model, big redesi
 
 ## v4 — your day at a glance
 
+- **v4.5** The weekly report carries the DeepTime logo and name (included when you copy it as an image).
 - **v4.4** The countdown chunk on the day dial uses the tag's own colour.
 - **v4.3** The now line on the day dial is white.
 - **v4.2** Stats in six pages (Today, Progress, Trends, When, Patterns, History) with a simpler header; Settings with a sidebar of categories; Today report and copy-as-image for both reports; click a session timeline for its details; restore a backup; floating hover bubbles; periods start at your first session; goal line under the ring; motivating streak tile; longest stretch tile; the day dial only while idle, rotated (00 at the bottom), with the countdown finish chunk and exact-size pieces; mini mode shows the pause/break timer.

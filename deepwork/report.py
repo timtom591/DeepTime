@@ -8,6 +8,7 @@ from .config import BG, FG, DIM, PANEL, ACCENT, ACCENT2, AMBER, GREEN, RED
 from .insights import best_window, session_segments, segment_counts, usual_curve, pace_verdict
 from .util import dur, mix, week_start
 from .widgets import round_rect, PillButton
+from .logo import logo_image
 from .winapi import style_window, copy_widget_image
 
 
@@ -239,8 +240,15 @@ class WeeklyReport(tk.Toplevel):
             self.text(W / 2, y + 35, "No focus tracked this week yet.", DIM, self.f_ui, "center")
             y += 82
 
-        c.config(height=int(y * self.k))
+        top = 34                                           # the DeepTime brand line above everything
+        c.move("all", 0, top)
+        c.config(height=int((y + top) * self.k))
         c.scale("all", 0, 0, self.k, self.k)
+        px = int(22 * self.k)
+        self._logo = logo_image(self, px)
+        c.create_image(int(24 * self.k), int(14 * self.k), image=self._logo, anchor="nw")
+        c.create_text(int(24 * self.k) + self._logo.width() + int(8 * self.k), int(14 * self.k) + self._logo.height() / 2,
+                      text="DeepTime", fill=FG, font=(self.app.ui, 12, "bold"), anchor="w")
 
 
 
