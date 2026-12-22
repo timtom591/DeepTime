@@ -1350,7 +1350,7 @@ class App(tk.Tk):
             if left > 0:
                 finish = now + timedelta(seconds=left)
                 col = (colours.get(self.cur_tag) or ACCENT) if self.cur_tag else ACCENT
-                self._sector(c, cx, cy, r, s, (now - d0).total_seconds() / day, min(0.999, left / day), mix(col, BG, 0.6))
+                self._sector(c, cx, cy, r, s, (now - d0).total_seconds() / day, min(0.999, left / day), col)        # the tag's own colour
         # now: a thin line across the ring (exactly the track's width), as on the Today timeline
         ang = math.radians(-90 - 360 * (now - d0).total_seconds() / day)
         r0, r1 = r - s / 2, r + s / 2
