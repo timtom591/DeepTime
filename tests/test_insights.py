@@ -131,6 +131,10 @@ class InsightsTests(unittest.TestCase):
         self.assertEqual(segs, [("focus", 0, 20), ("pause", 20, 30), ("focus", 30, 45), ("sleep", 45, 50),
                                 ("focus", 50, 60), ("break", 60, 70), ("focus", 70, 90)])
         self.assertEqual(segment_counts(session_segments(ev))[:4:2], (1, 1))
+        # sleep inside a pause is sleep, not pause
+        ev2 = [(t(0), "start", None), (t(10), "pause", None), (t(40), "gap", 1200), (t(41), "resume", None), (t(60), "stop", None)]
+        segs2 = [(k, round(a / 60), round(b / 60)) for k, a, b in session_segments(ev2)]
+        self.assertEqual(segs2, [("focus", 0, 10), ("pause", 10, 20), ("sleep", 20, 40), ("pause", 40, 41), ("focus", 41, 60)])
 
     def test_personal_records(self):
         ss = [sess(datetime(2026, 12, 1, 9), 120, pauses=2), sess(datetime(2026, 12, 1, 14), 60),

@@ -455,6 +455,37 @@ class Store:
         self.set("pause_sleep_repaired", "1")
         return len(moved), sum(moved.values())
 
+    def undo_pause_sleep_repair(self):
+        """v3.37 moved sleep during pauses into pause time; sleep shouldn't count, so move it back (once,
+        backup first). Returns (sessions, seconds)."""
+        if self.get("pause_sleep_repaired") != "1" or self.get("pause_sleep_unrepaired"):
+            return 0, 0.0
+        rows = self.c.execute("SELECT session_id, ts, kind, value FROM events ORDER BY session_id, ts, id").fetchall()
+        moved, cur, paused = {}, None, False
+        for sid, ts, kind, val in rows:
+            if sid != cur:
+                cur, paused = sid, False
+            if kind == "pause":
+                paused = True
+            elif kind in ("resume", "stop", "start"):
+                paused = False
+            elif kind == "gap" and paused and val:
+                moved[sid] = moved.get(sid, 0.0) + float(val)
+        if moved:
+            bdir = self.path.parent / "backups"
+            bdir.mkdir(exist_ok=True)
+            b = sqlite3.connect(bdir / "before-undo-pause-sleep-repair.db")
+            try:
+                self.c.backup(b)
+            finally:
+                b.close()
+            with self.c:
+                for sid, secs in moved.items():
+                    self.c.execute("UPDATE sessions SET paused_s = MAX(0, COALESCE(paused_s, 0) - ?), "
+                                   "gap_s = COALESCE(gap_s, 0) + ? WHERE id = ?", (int(secs), int(secs), sid))
+        self.set("pause_sleep_unrepaired", "1")
+        return len(moved), sum(moved.values())
+
     def pause_points(self):
         """{session id: [focus seconds into the session at each pause or break, in order]} for counted
         sessions. Sessions with no pauses don't appear."""

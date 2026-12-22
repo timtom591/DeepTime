@@ -12,7 +12,7 @@ import tkinter as tk
 from datetime import datetime, date, timedelta
 from pathlib import Path
 
-from .config import (APP_VERSION, GAP_THRESHOLD_S, MIN_SESSION_S, DEFAULT_AVG_S,
+from .config import (ACCENT, APP_VERSION, GAP_THRESHOLD_S, MIN_SESSION_S, DEFAULT_AVG_S,
                      SETTINGS, ICON_PATH, BG, FG, DIM, GREEN, ACCENT2, AMBER, RED, FROZEN, THEME)
 try:
     import winsound
@@ -102,10 +102,7 @@ class App(tk.Tk):
         self._block_job = self._minute_job = None
         self._first_job = self.after(700, self._first_run_and_monday)
         self._recover()
-        fixed, secs = self.store.repair_pause_sleep()     # once: sleep during past pauses back into pause time
-        if fixed:
-            self.after(2500, lambda: self.notice(f"Fixed {fixed} past sessions: {dur(secs)} of pause time "
-                                                 "had been missed while the laptop slept", 15))
+        self.store.undo_pause_sleep_repair()              # sleep isn't pause: put back what v3.37 moved
         self.after(1500, self._check_hotkey)                 # tell the user if another app owns the key
         # the maximise button (and double-clicking the title bar) goes full screen
         self.bind("<Configure>", self._on_configure, add="+")
@@ -420,9 +417,7 @@ class App(tk.Tk):
             if not self.paused and self._break_alerted and self._notice_job:   # resumed: the break notice has done its job
                 self.after_cancel(self._notice_job)
                 self._hide_notice()
-            if self.paused:
-                self.pause_started = datetime.now()
-            else:                                      # resumed: the whole pause (sleep included) counts
+            if not self.paused:                        # resumed: the pause's awake time counts (never sleep)
                 self.paused_s += self.cur_pause
             self.cur_pause = 0.0
             self.on_break = self.paused and self._pending_break is not None
@@ -443,11 +438,11 @@ class App(tk.Tk):
         self.last, self.last_mono = now, mono
         if dt < 0:
             dt = 0.0
-        if self.paused:
-            # a pause runs by the real clock from the moment you paused, so sleep during it still counts as
-            # pause; the monotonic clock is a floor, so moving the PC clock back can't shrink it
-            started = getattr(self, "pause_started", None) or now
-            self.cur_pause = max(self.cur_pause + min(dt, GAP_THRESHOLD_S), (now - started).total_seconds())
+        if dt > GAP_THRESHOLD_S:                       # the PC slept: never counts as focus or as pause
+            self.gap_s += dt
+            self.ev.append((now_iso(now), "gap", round(self.elapsed, 3), round(dt, 1)))
+        elif self.paused:
+            self.cur_pause += dt
             if self.break_s and not self._break_alerted and self.cur_pause >= self.break_s:
                 self._break_over()
             if self.setting("top_when_paused") and int(self.cur_pause) % 2 == 0:   # every 2 s: stay on top
@@ -457,9 +452,6 @@ class App(tk.Tk):
                 else:
                     target.attributes("-topmost", True)
                     pin_topmost(target)
-        elif dt > GAP_THRESHOLD_S:                     # slept while focusing: not focus
-            self.gap_s += dt
-            self.ev.append((now_iso(now), "gap", round(self.elapsed, 3), round(dt, 1)))
         else:
             self.elapsed += dt
             self.stretch += dt
@@ -1235,7 +1227,7 @@ class App(tk.Tk):
     # ------------------------------------------------------------ breaks and full screen
     # ------------------------------------------------------------ the dial: clock inside a progress ring
     def ring_style(self):
-        return self.setting("progress_style") == "ring"
+        return self.setting("progress_style") in ("ring", "day")
 
     def _layout_dial(self):
         """Size the dial: a ring around the clock (Apple Fitness style) or just the clock (bar style)."""
@@ -1264,6 +1256,10 @@ class App(tk.Tk):
         s = max(6, int((x1 - x0) * 0.05))
         x0, y0, x1, y1 = x0 + s / 2, y0 + s / 2, x1 - s / 2, y1 - s / 2
         c.create_oval(x0, y0, x1, y1, outline=mix(FG, BG, 0.86), width=s, tags="ring")
+        if self.setting("progress_style") == "day":          # v4: the ring is your day, 0:00 at the top
+            self._draw_day_ring(c, x0, y0, x1, y1, s)
+            c.tag_raise("clock")
+            return
         if self.running:
             countdown = self.mode == "countdown" and self.planned
             # countdown: the ring fills clockwise and reaches 12 o'clock exactly at zero (each cycle starts afresh);
@@ -1288,6 +1284,61 @@ class App(tk.Tk):
                      + f"average  ·  {dur(self.avg)}")
             c.create_text((x0 + x1) / 2, y1 + s / 2 + 16 * self.k, text=label, fill=DIM, font=self.f_small, tags="ring")
         c.tag_raise("clock")                                 # the time always sits on top
+
+    def _day_spans(self):
+        """Today's focus as [(start, end, tag)]: saved sessions (cached, refreshed when a session is saved
+        or once a minute) plus the session running now (live, focus only, so pauses stay as gaps)."""
+        now = datetime.now()
+        key = (now.date(), self.last_sid, now.minute)
+        if getattr(self, "_day_key", None) != key:
+            d0 = datetime(now.year, now.month, now.day)
+            self._day_saved = [(max(a, d0), b, t) for a, b, t in self.store.intervals() if b > d0]
+            self._day_key = key
+        spans = list(self._day_saved)
+        if self.running and self.ev:
+            for kind, a, b in self.live_segments():
+                if kind == "focus":
+                    spans.append((self.start_dt + timedelta(seconds=a), self.start_dt + timedelta(seconds=b), self.cur_tag))
+        return spans
+
+    def _draw_day_ring(self, c, x0, y0, x1, y1, s):
+        """Today from 0:00 (top) clockwise to 24:00: focus in each tag's colour, gaps left as track,
+        a white marker at the current time."""
+        now = datetime.now()
+        d0 = datetime(now.year, now.month, now.day)
+        day = 86400.0
+        colours = self.store.tag_colors()
+        cx, cy, r = (x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 2
+        total = 0.0
+        for a, b, tag in self._day_spans():
+            a, b = max(a, d0), min(b, d0 + timedelta(days=1))
+            if b <= a:
+                continue
+            total += (b - a).total_seconds()
+            fa, ext = (a - d0).total_seconds() / day, max((b - a).total_seconds() / day, 0.4 / 360)
+            c.create_arc(x0, y0, x1, y1, start=90 - 360 * fa, extent=-360 * ext, style="arc",
+                         outline=(colours.get(tag) or ACCENT) if tag else mix(FG, BG, 0.5), width=s, tags="ring")
+        for h in (0, 6, 12, 18):                           # hour marks inside the ring
+            ang = math.radians(90 - 15 * h)
+            ri, ro, rl = r - s * 0.95, r - s * 0.6, r - s * 1.9
+            c.create_line(cx + ri * math.cos(ang), cy - ri * math.sin(ang), cx + ro * math.cos(ang),
+                          cy - ro * math.sin(ang), fill=mix(FG, BG, 0.55), width=max(1, s / 6), tags="ring")
+            c.create_text(cx + rl * math.cos(ang), cy - rl * math.sin(ang), text=str(h), fill=DIM,
+                          font=self.f_small, tags="ring")
+        ang = math.radians(90 - 360 * (now - d0).total_seconds() / day)   # the white marker: now
+        px, py, d = cx + r * math.cos(ang), cy - r * math.sin(ang), s * 0.62
+        c.create_oval(px - d, py - d, px + d, py + d, fill="#FFFFFF", outline=BG, width=2, tags="ring")
+        if self.running:
+            countdown = self.mode == "countdown" and self.planned
+            span = (self.planned - self.cycle_start) if countdown else 0
+            f = ((self.elapsed - self.cycle_start) / span if countdown and span > 0
+                 else self.elapsed / self.avg if self.avg and not countdown else 0)
+            label = (f"{f * 100:.0f}% of your {dur(span)} countdown" if countdown else
+                     f"{f * 100:.0f}% of your " + (f"#{self.avg_for} " if self.avg_for else "recent ")
+                     + f"average  ·  today {dur(total)}")
+        else:
+            label = f"today  {dur(total)}" if total else "today  ·  nothing yet"
+        c.create_text(cx, y1 + s / 2 + 16 * self.k, text=label, fill=DIM, font=self.f_small, tags="ring")
 
     def _show_progress(self):
         if self.ring_style():

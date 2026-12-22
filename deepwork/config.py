@@ -2,7 +2,7 @@
 import sys
 from pathlib import Path
 
-APP_VERSION = "3.37"     # vX.Y: X = major, Y = minor (see CHANGELOG.md)
+APP_VERSION = "4.0"     # vX.Y: X = major, Y = minor (see CHANGELOG.md)
 GAP_THRESHOLD_S = 10         # a tick gap longer than this means the PC slept; not counted as focus
 MIN_SESSION_S = 60           # shorter sessions are kept but marked 'short' and left out of stats
 DEFAULT_AVG_S = 25 * 60      # progress-bar baseline until you have finished sessions
@@ -98,5 +98,5 @@ SETTINGS = {
     "ics_url": "",                # calendar link (.ics / webcal), refreshed twice a day
     "schedule": "[]",             # scheduled sessions and reminders (JSON, see focus.parse_schedule)
     "theme": "apple",             # apple | dark | midnight | forest | retro (applies after a restart)
-    "progress_style": "ring",     # ring around the clock, or a bar under it
+    "progress_style": "day",      # day: 24-hour ring of today | ring: session progress | bar
 }

@@ -244,7 +244,7 @@ def session_segments(events, until=None):
         at = t(ts)
         if kind == "start":
             state, since = "focus", at
-        elif kind == "gap" and state == "focus":           # slept while focusing
+        elif kind == "gap" and state:                      # slept (while focusing, or in a pause or break)
             g0 = max(since, at - timedelta(seconds=value or 0))
             close(g0)
             close(at, "sleep")

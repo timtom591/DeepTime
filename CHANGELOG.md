@@ -3,6 +3,10 @@
 Versions are `vX.Y`: **X** goes up for major changes (new data model, big redesigns) and Y restarts at 1;
 **Y** goes up for minor changes (features, improvements, fixes). Each version is a git tag.
 
+## v4 — your day at a glance
+
+- **v4.0** The ring on the home screen is your day: 0:00 at the top, clockwise to 24:00, each stretch of focus in its tag's colour with the gaps left empty, the session running now growing live and a white marker at the current time (Settings: 24h day ring / session ring / bar). Sleep never counts as focus or pause; it's shown as sleep, also inside pauses.
+
 ## v3 — focus tools
 
 - **v3.37** Pauses run by the real clock from the moment you paused, so sleep during a pause counts as pause (it used to be filed as a sleep gap); one-time repair moves that time back for past sessions (backup first). Every session in Today shows pauses and breaks separately and a timeline from 0 to its full length (focus, pause, break, sleep) with hover details and a legend.

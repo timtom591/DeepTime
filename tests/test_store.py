@@ -264,6 +264,10 @@ class StoreTests(unittest.TestCase):
         row = self.s.c.execute("SELECT paused_s, gap_s FROM sessions WHERE id = ?", (sid,)).fetchone()
         self.assertEqual(row, (2460, 0))
         self.assertEqual(self.s.repair_pause_sleep(), (0, 0.0))        # only ever once
+        self.assertEqual(self.s.undo_pause_sleep_repair(), (1, 2400.0))  # and undone: sleep isn't pause
+        row = self.s.c.execute("SELECT paused_s, gap_s FROM sessions WHERE id = ?", (sid,)).fetchone()
+        self.assertEqual(row, (60, 2400))
+        self.assertEqual(self.s.undo_pause_sleep_repair(), (0, 0.0))
 
     def test_goal_history(self):
         self.s.set_goal("", "day", 4 * 3600, since=date(2026, 12, 1))
