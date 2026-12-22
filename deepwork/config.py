@@ -2,11 +2,10 @@
 import sys
 from pathlib import Path
 
-APP_VERSION = "4.7"     # vX.Y: X = major, Y = minor (see CHANGELOG.md)
+APP_VERSION = "4.8"     # vX.Y: X = major, Y = minor (see CHANGELOG.md)
 GAP_THRESHOLD_S = 10         # a tick gap longer than this means the PC slept; not counted as focus
 MIN_SESSION_S = 60           # shorter sessions are kept but marked 'short' and left out of stats
 DEFAULT_AVG_S = 25 * 60      # progress-bar baseline until you have finished sessions
-POST_SESSION_S = 45          # how long the rating / note prompt stays after a session
 
 PROJECT_DIR = Path.home() / "Deepwork"
 # Data lives outside the app folder so rebuilds never touch it, and outside AppData because
@@ -66,7 +65,7 @@ TAG_COLORS = ["#4FA3FF", "#F5A524", "#46C46E", "#A78BFA", "#F472B6",
 UNTAGGED = "#6B6B6B"
 
 # progress-bar baseline: weighted average of your most recent sessions
-AVG_LAST_N, AVG_RECENT_N, AVG_RECENT_WEIGHT = 10, 5, 2.0   # last 10 sessions, newest 5 count double
+AVG_LAST_N = 10                                        # last 10 sessions
 
 # user settings (Settings window) and their defaults; stored in the settings table as "opt_<key>"
 SETTINGS = {

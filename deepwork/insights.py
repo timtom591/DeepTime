@@ -172,18 +172,30 @@ def interruption_summary(rows):
 
 def cumulative_curve(intervals, day, step_min=5, until=None):
     """Running total of focus (seconds) every step_min minutes through `day`, 00:00 to 24:00
-    (24*60/step_min + 1 values). Points after `until` are None (the future)."""
+    (24*60/step_min + 1 values). Points after `until` are None (the future).
+    One pass: spans are sorted once; each is added to the finished total once it has ended."""
     d0 = datetime.combine(day, time.min)
     d1 = d0 + timedelta(days=1)
-    spans = [(max(a, d0), min(b, d1)) for a, b, _ in intervals if b > d0 and a < d1]
-    out = []
-    for i in range(24 * 60 // step_min + 1):
-        edge = d0 + timedelta(minutes=step_min * i)
-        if until is not None and edge > until + timedelta(minutes=step_min):
+    spans = sorted((max(a, d0), min(b, d1)) for a, b, _ in intervals if b > d0 and a < d1)
+    out, done, active, nxt = [], 0.0, [], 0
+    horizon = until + timedelta(minutes=step_min) if until is not None else None
+    for k in range(24 * 60 // step_min + 1):
+        edge = d0 + timedelta(minutes=step_min * k)
+        if horizon is not None and edge > horizon:
             out.append(None)
             continue
         cut = min(edge, until) if until is not None else edge
-        out.append(sum(max(0.0, (min(b, cut) - a).total_seconds()) for a, b in spans if a < cut))
+        while nxt < len(spans) and spans[nxt][0] < cut:          # spans that have started by now
+            active.append(spans[nxt])
+            nxt += 1
+        still = []
+        for a, b in active:
+            if b <= cut:
+                done += (b - a).total_seconds()                   # finished: counted once, for good
+            else:
+                still.append((a, b))
+        active = still
+        out.append(done + sum((cut - a).total_seconds() for a, _ in active))
     return out
 
 

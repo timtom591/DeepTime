@@ -408,7 +408,11 @@ class Stats(ChartsMixin, TodayMixin, ReviewMixin, CalendarMixin, AnalysisMixin, 
         self._page = name
         self.app.store.set("stats_page", name)
         self._jump_key = None
-        self.draw()
+        if getattr(self, "_stale", False):                    # skipped live refreshes: catch up now
+            self._stale = False
+            self.reload()
+        else:
+            self.draw()
         self.c.yview_moveto(0)
 
     def _more_menu(self):
@@ -463,7 +467,9 @@ class Stats(ChartsMixin, TodayMixin, ReviewMixin, CalendarMixin, AnalysisMixin, 
         """While a session runs, refresh once a minute (keeping the scroll position). While the window
         is minimised nothing is redrawn; it catches up the moment it's shown again."""
         if self.app.running:
-            if self.state() == "iconic" or not self.winfo_viewable():
+            # only Today and Progress change minute by minute during a session; the other pages show settled
+            # history, so they just catch up when you next open them
+            if self.state() == "iconic" or not self.winfo_viewable() or self.page not in ("Today", "Progress", "*"):
                 self._stale = True
             else:
                 self._live_refresh()
@@ -585,10 +591,6 @@ class Stats(ChartsMixin, TodayMixin, ReviewMixin, CalendarMixin, AnalysisMixin, 
     def _set_chart_mode(self, mode):
         self.mode = mode
         self.app.store.set("chart_mode", mode)
-        self.draw()
-
-    def _set_year(self, y):
-        self.year = y
         self.draw()
 
     def _set_period(self, d):

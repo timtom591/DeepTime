@@ -143,6 +143,8 @@ class Store:
                 since TEXT NOT NULL);             -- YYYY-MM-DD, sessions counted from here
         """)
         c.execute("CREATE TABLE IF NOT EXISTS calendar_events (start_ts TEXT NOT NULL, end_ts TEXT NOT NULL, summary TEXT)")
+        c.execute("CREATE INDEX IF NOT EXISTS idx_cal_start ON calendar_events(start_ts)")   # timelines look up by time
+        c.execute("CREATE INDEX IF NOT EXISTS idx_e_sess_ts ON events(session_id, ts)")      # one session's events, in order
         # goal history: each change with the day it took effect, so past days are judged by the goal they had
         c.execute("CREATE TABLE IF NOT EXISTS goal_history (tag TEXT NOT NULL, period TEXT NOT NULL, since TEXT NOT NULL, "
                   "target_s INTEGER NOT NULL, PRIMARY KEY (tag, period, since))")
@@ -403,6 +405,15 @@ class Store:
         return decreasing_weighted_avg(rows)
 
     def sessions(self):
+        """Cached until the data changes (SQLite's change counter), so the timer, the plan line, the ring and
+        Stats share one read. Callers get their own copy."""
+        key = ("sessions", self.c.total_changes)
+        cache = self.__dict__.setdefault("_cache", {})
+        if cache.get("sessions", (None,))[0] != key:
+            cache["sessions"] = (key, self._sessions_uncached())
+        return list(cache["sessions"][1])
+
+    def _sessions_uncached(self):
         """(start dt, focus s, tag, rating, id, pauses, note) for every counted session, oldest first."""
         rows = self.c.execute(
             "SELECT start_ts, duration_s, label, focus_rating, id, COALESCE(pause_count, 0), note "
@@ -423,37 +434,6 @@ class Store:
     def session_events(self, sid):
         """[(timestamp, kind, value)] of one session, in order."""
         return self.c.execute("SELECT ts, kind, value FROM events WHERE session_id = ? ORDER BY ts, id", (sid,)).fetchall()
-
-    def repair_pause_sleep(self):
-        """Once: sleep that happened during a pause was filed as a sleep gap instead of pause time.
-        Move it back into the pause (a backup is taken first). Returns (sessions fixed, seconds moved)."""
-        if self.get("pause_sleep_repaired"):
-            return 0, 0.0
-        rows = self.c.execute("SELECT session_id, ts, kind, value FROM events ORDER BY session_id, ts, id").fetchall()
-        moved, cur, paused = {}, None, False
-        for sid, ts, kind, val in rows:
-            if sid != cur:
-                cur, paused = sid, False
-            if kind == "pause":
-                paused = True
-            elif kind in ("resume", "stop", "start"):
-                paused = False
-            elif kind == "gap" and paused and val:
-                moved[sid] = moved.get(sid, 0.0) + float(val)
-        if moved:
-            bdir = self.path.parent / "backups"
-            bdir.mkdir(exist_ok=True)
-            b = sqlite3.connect(bdir / "before-pause-sleep-repair.db")
-            try:
-                self.c.backup(b)
-            finally:
-                b.close()
-            with self.c:
-                for sid, secs in moved.items():
-                    self.c.execute("UPDATE sessions SET paused_s = COALESCE(paused_s, 0) + ?, "
-                                   "gap_s = MAX(0, COALESCE(gap_s, 0) - ?) WHERE id = ?", (int(secs), int(secs), sid))
-        self.set("pause_sleep_repaired", "1")
-        return len(moved), sum(moved.values())
 
     def undo_pause_sleep_repair(self):
         """v3.37 moved sleep during pauses into pause time; sleep shouldn't count, so move it back (once,
@@ -497,6 +477,15 @@ class Store:
         return out
 
     def intervals(self):
+        """Cached until the data changes (SQLite's change counter), so the timer, the plan line, the ring and
+        Stats share one read. Callers get their own copy."""
+        key = ("intervals", self.c.total_changes)
+        cache = self.__dict__.setdefault("_cache", {})
+        if cache.get("intervals", (None,))[0] != key:
+            cache["intervals"] = (key, self._intervals_uncached())
+        return list(cache["intervals"][1])
+
+    def _intervals_uncached(self):
         """Focused (start, end, tag) spans, rebuilt from start/pause/resume/stop/gap events."""
         rows = self.c.execute(
             "SELECT e.session_id, e.ts, e.kind, e.value, s.label FROM events e "

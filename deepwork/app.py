@@ -123,7 +123,6 @@ class App(tk.Tk):
         self.top_pad.pack()
         row = tk.Frame(self, bg=BG)
         row.pack()
-        self.mode_btns = {}
         self.seg = Segmented(row, [("timer", "Timer"), ("countdown", "Countdown")], "timer", self._set_mode,
                              self.f_small, self.k)
         self.seg.pack(side="left", padx=(0, 14))
@@ -987,7 +986,6 @@ class App(tk.Tk):
             self.pauses += 1
         self.paused_s += (now - u["stopped"]).total_seconds()
         self.paused, self.running, self.last = u["paused"], True, now
-        self.pause_started = now
         self.last_mono = time.monotonic()
         self.last_sid = None
         self.plan.set_value(u["note"] or "")

@@ -50,16 +50,16 @@ def weekly_summary(store, ws):
                 tags=sorted(tags.items(), key=lambda kv: -kv[1]), goal=store.goals().get(("", "week")))
 
 
-class WeeklyReport(tk.Toplevel):
-    """The report window. ‹ › steps through earlier weeks."""
+class _Report(tk.Toplevel):
+    """What the weekly and today reports share: the window, Done and Copy as image, drawing helpers in logical
+    units (scaled once at the end), the 2 x 2 tiles and the DeepTime brand line."""
     W = 540
 
-    def __init__(self, app, ws=None):
+    def __init__(self, app, title):
         super().__init__(app)
         style_window(self)
         self.app, self.k = app, app.k
-        self.ws = ws or week_start(date.today())
-        self.title("Weekly report")
+        self.title(title)
         self.configure(bg=BG)
         self.resizable(False, False)
         self.f_title = (app.ui, 22, "bold")
@@ -74,28 +74,58 @@ class WeeklyReport(tk.Toplevel):
         self.copy_btn = PillButton(foot, "Copy as image", self._copy, self.f_ui, "plain", self.k)
         self.copy_btn.pack(side="right", padx=(0, 10))
         self.bind("<Escape>", lambda e: self.destroy())
-        self.bind("<Left>", lambda e: self.step(-1))
-        self.bind("<Right>", lambda e: self.step(1))
-        self.draw()
 
     def _copy(self):
         ok = copy_widget_image(self.c)
         self.copy_btn.config(text="Copied \u2713" if ok else "Couldn\u2019t copy")
         self.after(2000, lambda: self.copy_btn.winfo_exists() and self.copy_btn.config(text="Copy as image"))
 
-    def step(self, d):
-        nxt = self.ws + timedelta(days=7 * d)
-        if nxt <= week_start(date.today()):
-            self.ws = nxt
-            self.draw()
-
-    # drawing helpers (logical units, scaled once at the end)
     def text(self, x, y, s, fill=FG, font=None, anchor="w"):
         return self.c.create_text(x, y, text=s, fill=fill, font=font or self.f_ui, anchor=anchor)
 
     def card(self, y0, y1):
         r = round_rect(self.c, 20, y0, self.W - 20, y1, 16, fill=PANEL, outline="")
         self.c.tag_lower(r)
+
+    def tiles(self, y, tiles):
+        """Four (label, value, sub) tiles in a 2 x 2 grid from y; returns the y below them."""
+        tw, th = (self.W - 40 - 12) / 2, 92
+        for i, (label, value, sub) in enumerate(tiles):
+            r, col = divmod(i, 2)
+            x0, ty = 20 + col * (tw + 12), y + r * (th + 12)
+            round_rect(self.c, x0, ty, x0 + tw, ty + th, 16, fill=PANEL, outline="")
+            self.text(x0 + 20, ty + 24, label, DIM, self.f_small)
+            self.text(x0 + 20, ty + 52, value, FG, (self.app.ui, 18, "bold"))
+            self.text(x0 + 20, ty + 76, sub, DIM, self.f_small)
+        return y + 2 * (th + 12) + 4
+
+    def finish(self, y):
+        """Size the canvas, scale to the screen, and put the DeepTime brand line above everything."""
+        c, top = self.c, 34
+        c.move("all", 0, top)
+        c.config(height=int((y + top) * self.k))
+        c.scale("all", 0, 0, self.k, self.k)
+        self._logo = logo_image(self, int(22 * self.k))
+        c.create_image(int(24 * self.k), int(14 * self.k), image=self._logo, anchor="nw")
+        c.create_text(int(24 * self.k) + self._logo.width() + int(8 * self.k), int(14 * self.k) + self._logo.height() / 2,
+                      text="DeepTime", fill=FG, font=(self.app.ui, 12, "bold"), anchor="w")
+
+
+class WeeklyReport(_Report):
+    """The report window. ‹ › steps through earlier weeks."""
+
+    def __init__(self, app, ws=None):
+        super().__init__(app, "Weekly report")
+        self.ws = ws or week_start(date.today())
+        self.bind("<Left>", lambda e: self.step(-1))
+        self.bind("<Right>", lambda e: self.step(1))
+        self.draw()
+
+    def step(self, d):
+        nxt = self.ws + timedelta(days=7 * d)
+        if nxt <= week_start(date.today()):
+            self.ws = nxt
+            self.draw()
 
     def draw(self):
         c, W = self.c, self.W
@@ -208,15 +238,7 @@ class WeeklyReport(tk.Toplevel):
                   dur(s["best_day"][1]) if s["best_day"] and s["best_day"][1] else ""),
                  ("BEST HOURS", f"{s['best_hours'][0]:02d}–{s['best_hours'][0] + 2:02d}" if s["best_hours"] else "–",
                   f"{s['best_hours'][1] * 100:.0f}% of the week's focus" if s["best_hours"] else "")]
-        tw, th = (W - 40 - 12) / 2, 92
-        for i, (label, value, sub) in enumerate(tiles):
-            r, col = divmod(i, 2)
-            x0, ty = 20 + col * (tw + 12), y + r * (th + 12)
-            round_rect(c, x0, ty, x0 + tw, ty + th, 16, fill=PANEL, outline="")
-            self.text(x0 + 20, ty + 24, label, DIM, self.f_small)
-            self.text(x0 + 20, ty + 52, value, FG, (self.app.ui, 18, "bold"))
-            self.text(x0 + 20, ty + 76, sub, DIM, self.f_small)
-        y = y + 2 * (th + 12) + 4
+        y = self.tiles(y, tiles)
 
         # subjects
         if s["tags"]:
@@ -240,50 +262,17 @@ class WeeklyReport(tk.Toplevel):
             self.text(W / 2, y + 35, "No focus tracked this week yet.", DIM, self.f_ui, "center")
             y += 82
 
-        top = 34                                           # the DeepTime brand line above everything
-        c.move("all", 0, top)
-        c.config(height=int((y + top) * self.k))
-        c.scale("all", 0, 0, self.k, self.k)
-        px = int(22 * self.k)
-        self._logo = logo_image(self, px)
-        c.create_image(int(24 * self.k), int(14 * self.k), image=self._logo, anchor="nw")
-        c.create_text(int(24 * self.k) + self._logo.width() + int(8 * self.k), int(14 * self.k) + self._logo.height() / 2,
-                      text="DeepTime", fill=FG, font=(self.app.ui, 12, "bold"), anchor="w")
+        self.finish(y)
 
 
 
-class TodayReport(tk.Toplevel):
+class TodayReport(_Report):
     """Today on one page: the total and how it compares with your usual day, a few numbers, the 24-hour
     timeline, subjects and every session with its own timeline. Copy as image to share it."""
-    W = 540
-    COLOURS = None
 
     def __init__(self, app):
-        super().__init__(app)
-        style_window(self)
-        self.app, self.k = app, app.k
-        self.title("Today report")
-        self.configure(bg=BG)
-        self.resizable(False, False)
-        self.f_ui, self.f_small = app.f_ui, app.f_small
-        self.c = tk.Canvas(self, bg=BG, highlightthickness=0, width=int(self.W * self.k))
-        self.c.pack()
-        foot = tk.Frame(self, bg=BG)
-        foot.pack(fill="x", padx=int(24 * self.k), pady=(0, int(18 * self.k)))
-        PillButton(foot, "Done", self.destroy, self.f_ui, "primary", self.k).pack(side="right")
-        self.copy_btn = PillButton(foot, "Copy as image", self._copy, self.f_ui, "plain", self.k)
-        self.copy_btn.pack(side="right", padx=(0, 10))
-        self.bind("<Escape>", lambda e: self.destroy())
+        super().__init__(app, "Today report")
         self.draw()
-
-    _copy = WeeklyReport._copy
-
-    def text(self, x, y, s, fill=FG, font=None, anchor="w"):
-        return self.c.create_text(x, y, text=s, fill=fill, font=font or self.f_ui, anchor=anchor)
-
-    def card(self, y0, y1):
-        r = round_rect(self.c, 20, y0, self.W - 20, y1, 16, fill=PANEL, outline="")
-        self.c.tag_lower(r)
 
     def draw(self):
         c, W, app, st = self.c, self.W, self.app, self.app.store
@@ -353,15 +342,7 @@ class TodayReport(tk.Toplevel):
                  ("LONGEST STRETCH", dur(longest) if longest else "\u2013", "without a pause"),
                  ("PAUSES  \u00b7  BREAKS", f"{n_p}  \u00b7  {n_b}", "today")]
         y = y1 + 16
-        tw, th = (W - 40 - 12) / 2, 92
-        for i, (label, value, sub) in enumerate(tiles):
-            rr, cc = divmod(i, 2)
-            x0, ty = 20 + cc * (tw + 12), y + rr * (th + 12)
-            round_rect(c, x0, ty, x0 + tw, ty + th, 16, fill=PANEL, outline="")
-            self.text(x0 + 20, ty + 24, label, DIM, self.f_small)
-            self.text(x0 + 20, ty + 52, value, FG, (app.ui, 18, "bold"))
-            self.text(x0 + 20, ty + 76, sub, DIM, self.f_small)
-        y += 2 * (th + 12) + 4
+        y = self.tiles(y, tiles)
 
         # sessions, each with its timeline
         items = [(x[0], x[1], x[2], sg) for x, sg in zip(sess, segs_all)]
@@ -385,5 +366,4 @@ class TodayReport(tk.Toplevel):
                 yy += 26
             self.card(y0, yy - 4)
             y = yy + 8
-        c.config(height=int(y * self.k))
-        c.scale("all", 0, 0, self.k, self.k)
+        self.finish(y)                                    # with the brand line, like the weekly report

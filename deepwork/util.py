@@ -16,12 +16,6 @@ def fmt(sec):
     return f"{h}:{m:02d}:{s:02d}" if h else f"{m:02d}:{s:02d}"
 
 
-def hm(sec):
-    """Compact: '2h05'."""
-    h, m = divmod(int(sec) // 60, 60)
-    return f"{h}h{m:02d}"
-
-
 def dur(sec):
     """Human duration: '1h 20m', '45m', '0m'."""
     m = int(round(sec / 60))
@@ -171,15 +165,6 @@ def clip_left(pts, xc):
             t = (xc - x1) / (x2 - x1)
             out.append((xc, y1 + t * (y2 - y1)))
     return out
-
-
-def weighted_recent_avg(values, recent=5, w_recent=2.0, w_old=1.0):
-    """Weighted mean of values given newest first: the first `recent` count w_recent, the rest w_old.
-    None if there are no values."""
-    if not values:
-        return None
-    ws = [w_recent if i < recent else w_old for i in range(len(values))]
-    return sum(v * w for v, w in zip(values, ws)) / sum(ws)
 
 
 def decreasing_weighted_avg(values):

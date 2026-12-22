@@ -8,7 +8,7 @@ import sqlite3
 from deepwork.store import Store
 from deepwork.plan import todays_plan
 from deepwork.util import (parse_duration, bar_color, clean_tag, now_iso, split, deadline_status, week_pace,
-                           mix, stars, weighted_recent_avg, decreasing_weighted_avg)
+                           mix, stars, decreasing_weighted_avg)
 
 
 class StoreTests(unittest.TestCase):
@@ -253,17 +253,16 @@ class StoreTests(unittest.TestCase):
                                        duration_s=4800, paused_s=600, status="done", label="X"), ev, [])
         self.assertEqual(self.s.pause_points()[sid], [1500.0, 3900.0])     # a plain pause and a break
 
-    def test_repair_pause_sleep(self):
+    def test_undo_pause_sleep_repair(self):
         now = datetime(2026, 12, 1, 9)
         iso = lambda m: (now + timedelta(minutes=m)).isoformat()
         ev = [(iso(0), "start", 0.0, None), (iso(20), "pause", 1200.0, None), (iso(60), "gap", 1200.0, 2400.0),
               (iso(61), "resume", 1200.0, None), (iso(90), "stop", 2940.0, None)]
         sid = self.s.save_session(dict(start_ts=iso(0), end_ts=iso(90), duration_s=2940, paused_s=60, gap_s=2400,
                                        status="done", label="X"), ev, [])
-        self.assertEqual(self.s.repair_pause_sleep(), (1, 2400.0))
-        row = self.s.c.execute("SELECT paused_s, gap_s FROM sessions WHERE id = ?", (sid,)).fetchone()
-        self.assertEqual(row, (2460, 0))
-        self.assertEqual(self.s.repair_pause_sleep(), (0, 0.0))        # only ever once
+        # as v3.37 left it: the sleep moved into pause time, and marked as repaired
+        self.s.c.execute("UPDATE sessions SET paused_s = 2460, gap_s = 0 WHERE id = ?", (sid,))
+        self.s.set("pause_sleep_repaired", "1")
         self.assertEqual(self.s.undo_pause_sleep_repair(), (1, 2400.0))  # and undone: sleep isn't pause
         row = self.s.c.execute("SELECT paused_s, gap_s FROM sessions WHERE id = ?", (sid,)).fetchone()
         self.assertEqual(row, (60, 2400))
@@ -342,12 +341,6 @@ class UtilTests(unittest.TestCase):
         self.assertEqual(week_pace(6 * 3600, 20 * 3600, 2), (21 * 3600, 14 * 3600 / 5, 5))
         # today already beats the usual day: it counts as it is, plus 4 more usual days
         self.assertEqual(week_pace(10 * 3600, 20 * 3600, 2, today_s=4 * 3600)[0], (10 + 4 * 3) * 3600)
-
-    def test_weighted_recent_avg(self):
-        self.assertIsNone(weighted_recent_avg([]))
-        self.assertEqual(weighted_recent_avg([40]), 40)
-        self.assertAlmostEqual(weighted_recent_avg([60] * 5 + [30] * 5), 50)
-        self.assertAlmostEqual(weighted_recent_avg([60, 30]), 45)   # fewer than 5: all equal weight
 
     def test_decreasing_weighted_avg(self):
         self.assertIsNone(decreasing_weighted_avg([]))

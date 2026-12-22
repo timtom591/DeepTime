@@ -5,6 +5,7 @@ Versions are `vX.Y`: **X** goes up for major changes (new data model, big redesi
 
 ## v4 — your day at a glance
 
+- **v4.8** Faster: the pace chart works out its curves in one pass (12x faster), sessions and focus spans are read once and shared, Stats only refreshes live on the pages that change; the two reports share one base (the Today report gains the DeepTime brand line); dead code and the archived legacy folder removed; calendar and per-session event indexes. IDEAS.md keeps the suggestions for later.
 - **v4.7** Smaller app (unused parts of Pillow left out: 42 MB -> 31 MB); smooth switches; Settings no longer flicks through every category when it opens; the countdown chunk is a lighter shade of the tag colour; the Full screen link only appears in full screen (use the window's maximise button).
 - **v4.6** The ring around the clock is drawn smooth (anti-aliased; Pillow now bundled); All time by subject card on the Progress page (click a subject to filter Stats).
 - **v4.5** The weekly report carries the DeepTime logo and name (included when you copy it as an image).
