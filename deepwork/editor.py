@@ -230,16 +230,32 @@ class GoalsDialog(_Dialog):
         self.shares = {t: (now[t] / tot * 100 if tot else 100 / len(tags)) for t in tags}
         tk.Label(self.share_box, text="drag a slider: the others make room, so it always adds up to 100%",
                  bg=BG, fg=DIM, font=self.f_small, anchor="w").pack(fill="x", pady=(6, 4))
-        self.sliders, self.share_labels = {}, {}
+        self.sliders, self.share_labels, self.share_boxes = {}, {}, {}
         for t in tags:
             row = tk.Frame(self.share_box, bg=BG)
             row.pack(fill="x", pady=2)
             tk.Label(row, text="#" + t, bg=BG, fg=colours.get(t) or FG, font=self.f_ui, width=12, anchor="w").pack(side="left")
             sl = ShareSlider(row, self.shares[t], colours.get(t) or ACCENT, lambda v, t=t: self._move(t, v), self.app.k)
-            sl.pack(side="left", padx=(0, 12))
+            sl.pack(side="left", padx=(0, 10))
+            box = entry(row, self.f_small, "", 4)                 # type an exact share
+            box.pack(side="left", ipady=2)
+            box.bind("<Return>", lambda e, t=t: self._typed(t))
+            box.bind("<FocusOut>", lambda e, t=t: self._typed(t))
+            tk.Label(row, text="%", bg=BG, fg=DIM, font=self.f_small).pack(side="left", padx=(2, 10))
             lab = tk.Label(row, text="", bg=BG, fg=FG, font=self.f_small, anchor="w")
             lab.pack(side="left")
-            self.sliders[t], self.share_labels[t] = sl, lab
+            self.sliders[t], self.share_labels[t], self.share_boxes[t] = sl, lab, box
+
+    def _typed(self, tag):
+        """A percentage typed in a box: move that slider there (the others make room)."""
+        text = self.share_boxes[tag].get().strip().rstrip("%")
+        try:
+            value = float(text)
+        except ValueError:
+            self._apply_shares()                                   # not a number: put the real value back
+            return
+        if abs(value - self.shares.get(tag, 0)) > 0.04:
+            self._move(tag, value)
 
     def _move(self, tag, value):
         """One slider moved: the others scale to fill what is left, keeping their proportions."""
@@ -268,8 +284,11 @@ class GoalsDialog(_Dialog):
             e.delete(0, "end")
             e.insert(0, self._hours(secs) if weekly else "")
             e.config(state="readonly")
-            self.share_labels[t].config(text=f"{round(self.shares.get(t, 0))}%" + (f"  \u00b7  {dur(secs)}" if weekly
-                                                                                     else "  \u00b7  set a weekly goal"))
+            box = self.share_boxes[t]
+            if self.focus_get() is not box:                       # don't overwrite what you're typing
+                box.delete(0, "end")
+                box.insert(0, f"{self.shares.get(t, 0):.1f}".rstrip("0").rstrip("."))
+            self.share_labels[t].config(text=dur(secs) if weekly else "set a weekly goal")
 
     def _set_mode(self, mode):
         self.mode.set(mode)

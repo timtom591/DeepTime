@@ -5,6 +5,7 @@ Versions are `vX.Y`: **X** goes up for major changes (new data model, big redesi
 
 ## v4 — your day at a glance
 
+- **v4.12** Goals share mode: type an exact percentage next to each slider (the others rebalance to 100%).
 - **v4.11** Goals: set per-tag weekly goals in hours or as shares of your weekly goal, with sliders that always add up to 100%.
 - **v4.10** Step back through earlier days on the home dial with small ‹ › arrows (or the arrow keys); starting a session returns to today.
 - **v4.9** Session timelines: focus in the tag's colour, pauses as grey stripes, breaks as green stripes, sleep left out; finished subjects on the plan line keep a dimmed shade of their colour; rest days that don't break a streak; double-click mini mode for the full window.
