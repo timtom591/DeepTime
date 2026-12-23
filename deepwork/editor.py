@@ -5,7 +5,7 @@ from datetime import datetime, date, timedelta
 from .winapi import style_window
 from .config import BG, FG, DIM, ACCENT2, RED, ACCENT, GREEN
 from .util import dur, parse_duration, mix
-from .widgets import hatch, link, entry, TagMenu, StarRating, HintEntry, PillButton
+from .widgets import hatch, link, entry, TagMenu, StarRating, HintEntry, PillButton, Segmented, round_rect
 
 
 class _Dialog(tk.Toplevel):
@@ -179,9 +179,17 @@ class GoalsDialog(_Dialog):
             e = entry(top, self.f_ui, self._hours(g.get(key)), 8)
             e.grid(row=r, column=1, sticky="w", ipady=3)
             self.fields[key] = e
-        self.rows = {}
+        self.rows, self._tag_order = {}, []
         tags = store.tags()
-        if tags:
+        if tags:                                              # how per-tag weekly goals are set
+            mode_row = tk.Frame(self, bg=BG)
+            mode_row.pack(fill="x", pady=(14, 0))
+            tk.Label(mode_row, text="Per-tag weekly goals", bg=BG, fg=FG, font=self.f_ui).pack(side="left")
+            self.mode = Segmented(mode_row, [("hours", "Hours"), ("share", "Share of weekly goal")],
+                                  app.setting("goal_mode"), None, self.f_small, app.k)
+            self.mode.on_change = self._set_mode
+            self.mode.pack(side="left", padx=(16, 0))
+            self.share_box = tk.Frame(self, bg=BG)
             self.caption("per tag  ·  a deadline target counts focus from the 'from' date (default today) "
                          "up to and including the due date", pady=(16, 4))
             grid = tk.Frame(self, bg=BG)
@@ -192,6 +200,7 @@ class GoalsDialog(_Dialog):
             for r, t in enumerate(tags, start=1):
                 tk.Label(grid, text="#" + t, bg=BG, fg=colours.get(t) or FG, font=self.f_ui, anchor="w").grid(
                     row=r, column=0, sticky="w", padx=(0, 12), pady=3)
+                self._tag_order.append(t)
                 dl = dls.get(t)
                 cells = []
                 for col, (val, width) in enumerate(((self._hours(g.get((t, "week"))), 8),
@@ -202,6 +211,9 @@ class GoalsDialog(_Dialog):
                     e.grid(row=r, column=col, sticky="w", padx=(0, 12), ipady=3)
                     cells.append(e)
                 self.rows[t] = cells
+            self._build_shares(g, colours)
+            self.fields[("", "week")].bind("<KeyRelease>", lambda e: self._apply_shares(), add="+")
+            self._set_mode(app.setting("goal_mode"))
         self.footer([("save", self.save, ACCENT2, "left"), ("cancel", self.destroy, DIM, "left")])
         self.bind("<Return>", lambda e: self.save())
         self.grab_set()
@@ -209,6 +221,66 @@ class GoalsDialog(_Dialog):
     @staticmethod
     def _hours(s):
         return dur(s).replace(" ", "") if s else ""
+
+    # ---- share mode: sliders that always add up to 100%
+    def _build_shares(self, g, colours):
+        tags = self._tag_order
+        now = {t: g.get((t, "week")) or 0 for t in tags}
+        tot = sum(now.values())
+        self.shares = {t: (now[t] / tot * 100 if tot else 100 / len(tags)) for t in tags}
+        tk.Label(self.share_box, text="drag a slider: the others make room, so it always adds up to 100%",
+                 bg=BG, fg=DIM, font=self.f_small, anchor="w").pack(fill="x", pady=(6, 4))
+        self.sliders, self.share_labels = {}, {}
+        for t in tags:
+            row = tk.Frame(self.share_box, bg=BG)
+            row.pack(fill="x", pady=2)
+            tk.Label(row, text="#" + t, bg=BG, fg=colours.get(t) or FG, font=self.f_ui, width=12, anchor="w").pack(side="left")
+            sl = ShareSlider(row, self.shares[t], colours.get(t) or ACCENT, lambda v, t=t: self._move(t, v), self.app.k)
+            sl.pack(side="left", padx=(0, 12))
+            lab = tk.Label(row, text="", bg=BG, fg=FG, font=self.f_small, anchor="w")
+            lab.pack(side="left")
+            self.sliders[t], self.share_labels[t] = sl, lab
+
+    def _move(self, tag, value):
+        """One slider moved: the others scale to fill what is left, keeping their proportions."""
+        value = max(0.0, min(100.0, value))
+        others = [t for t in self.shares if t != tag]
+        rest = sum(self.shares[t] for t in others)
+        left = 100.0 - value
+        for t in others:
+            self.shares[t] = (self.shares[t] / rest * left) if rest > 0 else left / len(others)
+        self.shares[tag] = value if others else 100.0
+        for t, sl in self.sliders.items():
+            sl.set(self.shares[t])
+        self._apply_shares()
+
+    def _apply_shares(self):
+        if getattr(self, "mode", None) is None or self.mode.value != "share":
+            return
+        try:
+            weekly = parse_duration(self.fields[("", "week")].get(), "h") or 0
+        except ValueError:
+            weekly = 0
+        for t, cells in self.rows.items():
+            secs = weekly * self.shares.get(t, 0) / 100
+            e = cells[0]
+            e.config(state="normal")
+            e.delete(0, "end")
+            e.insert(0, self._hours(secs) if weekly else "")
+            e.config(state="readonly")
+            self.share_labels[t].config(text=f"{round(self.shares.get(t, 0))}%" + (f"  \u00b7  {dur(secs)}" if weekly
+                                                                                     else "  \u00b7  set a weekly goal"))
+
+    def _set_mode(self, mode):
+        self.mode.set(mode)
+        self.app.set_setting("goal_mode", mode)
+        if mode == "share":
+            self.share_box.pack(fill="x", after=self.mode.master)
+            self._apply_shares()
+        else:
+            self.share_box.pack_forget()
+            for cells in self.rows.values():
+                cells[0].config(state="normal")
 
     def save(self):
         today = date.today()
@@ -361,3 +433,33 @@ class SessionDetails(_Dialog):
             self.caption("\u201c" + row["note"] + "\u201d", pady=(10, 0))
         self.footer([("Edit session", lambda: (self.destroy(), SessionDialog(master, app.store, app, sid)), ACCENT2, "left"),
                      ("Done", self.destroy, DIM, "left")])
+
+
+
+class ShareSlider(tk.Canvas):
+    """A slider from 0 to 100 in a tag's colour (Goals, share mode)."""
+
+    def __init__(self, master, value, colour, on_change, k):
+        self.k, self.value, self.colour, self.on_change = k, value, colour, on_change
+        self.w, self.h = int(220 * k), int(22 * k)
+        super().__init__(master, width=self.w, height=self.h, bg=BG, highlightthickness=0, cursor="hand2")
+        for ev in ("<Button-1>", "<B1-Motion>"):
+            self.bind(ev, self._drag)
+        self.draw()
+
+    def _drag(self, e):
+        pad = self.h / 2
+        self.on_change((min(max(e.x, pad), self.w - pad) - pad) / (self.w - 2 * pad) * 100)
+
+    def set(self, value):
+        self.value = value
+        self.draw()
+
+    def draw(self):
+        self.delete("all")
+        pad, mid = self.h / 2, self.h / 2
+        x = pad + (self.w - 2 * pad) * self.value / 100
+        round_rect(self, pad - 3, mid - 3, self.w - pad + 3, mid + 3, 3, fill=mix(FG, BG, 0.85), outline="")
+        round_rect(self, pad - 3, mid - 3, max(x, pad + 3), mid + 3, 3, fill=self.colour, outline="")
+        r = self.h / 2 - 2
+        self.create_oval(x - r, mid - r, x + r, mid + r, fill="#FFFFFF", outline="")
