@@ -110,6 +110,8 @@ class App(tk.Tk):
         self.after(1500, self._check_hotkey)                 # tell the user if another app owns the key
         # the maximise button (and double-clicking the title bar) goes full screen
         self.bind("<Configure>", self._on_configure, add="+")
+        self.bind("<Left>", lambda e: self._dial_key(e, -1), add="+")    # ‹ › through earlier days on the dial
+        self.bind("<Right>", lambda e: self._dial_key(e, 1), add="+")
         for ms in (400, 1600):
             self.after(ms, lambda: enable_maximize(self))
         if self.setting("theme") != THEME:                   # e.g. after the theme file was changed directly
@@ -382,6 +384,7 @@ class App(tk.Tk):
             now = datetime.now()
             self.running, self.paused = True, False
             self.start_dt = self.last = now
+            self.dial_day = None                          # a new session: the dial comes back to today
             self.last_mono = time.monotonic()
             self.elapsed = self.paused_s = self.gap_s = 0.0
             self.stretch = self.longest = 0.0
@@ -1285,17 +1288,19 @@ class App(tk.Tk):
         ring.show()
         c.tag_raise("clock")                                 # the time always sits on top
 
-    def _day_spans(self):
-        """Today's focus as [(start, end, tag)]: saved sessions (cached, refreshed when a session is saved
-        or once a minute) plus the session running now (live, focus only, so pauses stay as gaps)."""
+    def _day_spans(self, day=None):
+        """A day's focus as [(start, end, tag)]: saved sessions (cached, refreshed when a session is saved
+        or once a minute); today also gets the session running now (focus only, so pauses stay as gaps)."""
         now = datetime.now()
-        key = (now.date(), self.last_sid, now.minute)
+        day = day or now.date()
+        key = (day, self.last_sid, now.minute)
         if getattr(self, "_day_key", None) != key:
-            d0 = datetime(now.year, now.month, now.day)
-            self._day_saved = [(max(a, d0), b, t) for a, b, t in self.store.intervals() if b > d0]
+            d0 = datetime(day.year, day.month, day.day)
+            d1 = d0 + timedelta(days=1)
+            self._day_saved = [(max(a, d0), min(b, d1), t) for a, b, t in self.store.intervals() if b > d0 and a < d1]
             self._day_key = key
         spans = list(self._day_saved)
-        if self.running and self.ev:
+        if self.running and self.ev and day == now.date():
             for kind, a, b in self.live_segments():
                 if kind == "focus":
                     spans.append((self.start_dt + timedelta(seconds=a), self.start_dt + timedelta(seconds=b), self.cur_tag))
@@ -1303,9 +1308,11 @@ class App(tk.Tk):
 
     def _draw_day_ring(self, c, ring, x0, y0, x1, y1, s):
         """Today from 0:00 (bottom) clockwise through 12:00 (top) to 24:00: focus in each tag's colour, gaps left
-        as track, a white line at the current time."""
+        as track, a white line at the current time. ‹ › step back through earlier days."""
         now = datetime.now()
-        d0 = datetime(now.year, now.month, now.day)
+        shown = getattr(self, "dial_day", None) or now.date()
+        is_today = shown >= now.date()
+        d0 = datetime(shown.year, shown.month, shown.day)
         day = 86400.0
         colours = self.store.tag_colors()
         cx, cy, r = (x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 2
@@ -1313,7 +1320,7 @@ class App(tk.Tk):
         def piece(start, length, colour):                  # fractions of the day; 00:00 at the bottom
             ring.arc(90 + 360 * start, 90 + 360 * (start + length), colour)
         total = 0.0
-        for a, b, tag in self._day_spans():
+        for a, b, tag in self._day_spans(shown):
             a, b = max(a, d0), min(b, d0 + timedelta(days=1))
             if b <= a:
                 continue
@@ -1331,14 +1338,15 @@ class App(tk.Tk):
         # countdown: a chunk from now to when you'll finish (a preview before you start; while paused it moves on
         # with the clock, because the finish is getting later)
         finish = None
-        if self.mode == "countdown" and self.planned and not self.overtime:
+        if is_today and self.mode == "countdown" and self.planned and not self.overtime:
             left = (self.planned - self.elapsed) if self.running else self.planned
             if left > 0:
                 finish = now + timedelta(seconds=left)
                 col = (colours.get(self.cur_tag) or ACCENT) if self.cur_tag else ACCENT
                 piece((now - d0).total_seconds() / day, min(0.999, left / day), mix(col, "#FFFFFF", 0.4))   # the tag's colour, lighter
         # now: a thin white line across the ring (exactly the track's width), as on the Today timeline
-        ring.radial(90 + 360 * (now - d0).total_seconds() / day, r - s / 2, r + s / 2, max(2, 1.5 * self.k), "#FFFFFF")
+        if is_today:
+            ring.radial(90 + 360 * (now - d0).total_seconds() / day, r - s / 2, r + s / 2, max(2, 1.5 * self.k), "#FFFFFF")
         if self.running:
             countdown = self.mode == "countdown" and self.planned
             span = (self.planned - self.cycle_start) if countdown else 0
@@ -1354,7 +1362,31 @@ class App(tk.Tk):
                      if goal else (f"today  {dur(total)}" if total else "today  \u00b7  nothing yet"))
         if finish:
             label += f"  \u00b7  ends {finish:%H:%M}"
-        c.create_text(cx, y1 + s / 2 + 16 * self.k, text=label, fill=DIM, font=self.f_small, tags="ring")
+        if not is_today:                                   # an earlier day: its date and total
+            label = f"{shown:%a %d %b}  \u00b7  " + (dur(total) if total else "nothing logged")
+        ly = y1 + s / 2 + 16 * self.k
+        lab = c.create_text(cx, ly, text=label, fill=DIM, font=self.f_small, tags="ring")
+        bx0, _, bx1, _ = c.bbox(lab)                          # small ‹ › either side of the line
+        for x, step, on in ((bx0 - 16 * self.k, -1, True), (bx1 + 16 * self.k, 1, not is_today)):
+            arrow = c.create_text(x, ly, text="\u2039" if step < 0 else "\u203a", font=self.f_ui, tags="ring",
+                                  fill=DIM if on else mix(DIM, BG, 0.65))
+            if on:
+                c.tag_bind(arrow, "<Button-1>", lambda e, st=step: self._dial_step(st))
+                c.tag_bind(arrow, "<Enter>", lambda e: c.config(cursor="hand2"))
+                c.tag_bind(arrow, "<Leave>", lambda e: c.config(cursor=""))
+
+    def _dial_step(self, step):
+        """Show the day before or after on the home dial (never past today)."""
+        today = date.today()
+        shown = (getattr(self, "dial_day", None) or today) + timedelta(days=step)
+        self.dial_day = min(shown, today)
+        self._draw_ring()
+
+    def _dial_key(self, e, step):
+        if self.running or isinstance(self.focus_get(), tk.Entry):    # typing in a field: leave the keys alone
+            return
+        if self.setting("progress_style") == "day":
+            self._dial_step(step)
 
     def _show_progress(self):
         if self.ring_style():
