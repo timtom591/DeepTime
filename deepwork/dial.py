@@ -126,7 +126,7 @@ def switch_image(widget, w, h, track, knob_x, knob_d):
     left edge is at knob_x. Cached, so the slide animation costs almost nothing. None without Pillow."""
     if Image is None:
         return None
-    key = (w, h, track, round(knob_x * 2) / 2, knob_d)
+    key = (id(widget.tk), w, h, track, round(knob_x * 2) / 2, knob_d)   # images belong to one Tk
     img = _switch_cache.get(key)
     if img is None:
         ss = 3
@@ -141,4 +141,27 @@ def switch_image(widget, w, h, track, knob_x, knob_d):
         if len(_switch_cache) > 400:
             _switch_cache.clear()
         _switch_cache[key] = img
+    return img
+
+
+_button_cache = {}
+
+
+def round_button_image(widget, size, fill, ring):
+    """A round button (tinted disc and a thin ring inside it) drawn smooth. Cached. None without Pillow."""
+    if Image is None:
+        return None
+    key = (id(widget.tk), size, fill, ring)                             # images belong to one Tk
+    img = _button_cache.get(key)
+    if img is None:
+        ss = 3
+        rgb = lambda col: tuple(v // 256 for v in widget.winfo_rgb(col)) + (255,)
+        im = Image.new("RGBA", (size * ss, size * ss), (0, 0, 0, 0))
+        d = ImageDraw.Draw(im)
+        d.ellipse((2 * ss, 2 * ss, (size - 2) * ss, (size - 2) * ss), fill=rgb(fill))
+        d.ellipse((5 * ss, 5 * ss, (size - 5) * ss, (size - 5) * ss), outline=rgb(ring), width=ss)
+        img = ImageTk.PhotoImage(im.resize((size, size), Image.BOX), master=widget)
+        if len(_button_cache) > 100:
+            _button_cache.clear()
+        _button_cache[key] = img
     return img

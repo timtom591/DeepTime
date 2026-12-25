@@ -148,7 +148,7 @@ class ChartsMixin:
         for i in sorted(set(marks)):
             if 0 <= i < len(vals) and vals[i] > 0:
                 mx = min(max(x + (i + 0.5) * bw, x + 18), x + w - 18)
-                self.text(mx, y + h - h * min(vals[i], top) / top - 3, fmt_axis(vals[i]), FG, anchor="s")
+                self.patch(self.text(mx, y + h - h * min(vals[i], top) / top - 3, fmt_axis(vals[i]), FG, anchor="s"))
         if cum and vals and sum(vals) > 0:
             total, run, pts = sum(vals), 0, []
             for i, v in enumerate(vals):

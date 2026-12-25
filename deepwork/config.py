@@ -2,7 +2,7 @@
 import sys
 from pathlib import Path
 
-APP_VERSION = "4.12"     # vX.Y: X = major, Y = minor (see CHANGELOG.md)
+APP_VERSION = "4.13"     # vX.Y: X = major, Y = minor (see CHANGELOG.md)
 GAP_THRESHOLD_S = 10         # a tick gap longer than this means the PC slept; not counted as focus
 MIN_SESSION_S = 60           # shorter sessions are kept but marked 'short' and left out of stats
 DEFAULT_AVG_S = 25 * 60      # progress-bar baseline until you have finished sessions
@@ -75,7 +75,9 @@ SETTINGS = {
     "break_min": 5,               # pausing starts a break of this many minutes (0 = no limit)
     "break_sound": False,         # also play a short sound when a break is over
     "strict": False,              # strict countdowns: no pausing, stopping early takes two clicks
-    "goal_mode": "hours",         # Goals: per-tag weekly goals typed in hours, or as shares of the weekly goal
+    "goal_mode": "hours",
+    "keep_awake": False,
+    "idle_min": 0,                # away detection: off for now (set minutes to switch it on)          # keep the screen awake while you focus (released when paused or stopped)         # Goals: per-tag weekly goals typed in hours, or as shares of the weekly goal
     "rest_days": "",              # weekdays you take off (digits, 0 = Monday): they don't break a streak
     "cycles": False,              # focus cycles: countdown -> automatic break -> next countdown
     "cycle_every": 4,             # ... a long break every Nth cycle (0 = never)

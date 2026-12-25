@@ -280,6 +280,12 @@ class Store:
             args.append(tag)
         return tuple(self.c.execute(q, args).fetchone())
 
+    def tag_quality(self):
+        """{tag: (focused s, paused s, pauses, sessions)} for timed sessions, all time."""
+        q = ("SELECT label, SUM(COALESCE(duration_s, 0)), SUM(COALESCE(paused_s, 0)), SUM(COALESCE(pause_count, 0)), "
+             f"COUNT(*) FROM sessions WHERE {DONE} AND COALESCE(manual, 0) = 0 GROUP BY label")
+        return {t: (f, p, n, c) for t, f, p, n, c in self.c.execute(q)}
+
     def pause_rows(self, since, tag=None):
         """[(start dt, focused s, paused s, pauses)] for timed sessions started on or after `since`."""
         q = (f"SELECT start_ts, duration_s, COALESCE(paused_s, 0), COALESCE(pause_count, 0) FROM sessions "

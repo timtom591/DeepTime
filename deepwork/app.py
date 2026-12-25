@@ -25,7 +25,7 @@ from .dial import Ring
 from .insights import session_segments
 from .util import fmt, dur, now_iso, bar_color, pick_font, week_start, deadline_status, mix
 from .widgets import link, select, TagMenu, StarRating, HintEntry, Segmented, RoundButton, PillLabel
-from .winapi import style_window, enable_maximize, already_running, enable_dpi_awareness, flash_taskbar, GlobalHotkey, HOTKEYS, pin_topmost, own_window_active
+from .winapi import style_window, enable_maximize, already_running, enable_dpi_awareness, flash_taskbar, GlobalHotkey, HOTKEYS, pin_topmost, own_window_active, keep_awake, idle_seconds
 from .stats import Stats
 from .plan import todays_plan
 from .mini import Mini
@@ -205,7 +205,7 @@ class App(tk.Tk):
         self.post_sum.pack(pady=(0, 8))
         rr = tk.Frame(self.post, bg=BG)
         rr.pack()
-        tk.Label(rr, text="focus", bg=BG, fg=DIM, font=self.f_small).pack(side="left", padx=(0, 10))
+        tk.Label(rr, text="Focus", bg=BG, fg=DIM, font=self.f_small).pack(side="left", padx=(0, 10))
         self.stars = StarRating(rr, self.k, on_change=self._rate, size=17)
         self.stars.pack(side="left")
         self.note = HintEntry(self.post, self.f_small, "What did you get done?", width=36)
@@ -228,6 +228,7 @@ class App(tk.Tk):
         self.bind("<Control-z>", lambda e: self._key(self._undo_stop))
         self.bind("<Escape>", lambda e: self._key(self._escape))      # leaves full screen first
         self.bind("<F11>", lambda e: self.toggle_fullscreen())
+        self.bind("<question>", lambda e: self._key(self._shortcuts))      # ? : every shortcut on one sheet
         self.bind("b", lambda e: self._key(self._start_break))
         for d in "12345":
             self.bind(d, lambda e, d=d: self._key(lambda: self._rate(int(d))))
@@ -283,19 +284,30 @@ class App(tk.Tk):
 
     def _show_deadline(self):
         """Under the tag: what is left of its deadline target, if it has one."""
-        dl = self.store.deadlines().get(self.cur_tag) if self.cur_tag else None
+        all_dl = self.store.deadlines()
+        tag, dl = self.cur_tag, all_dl.get(self.cur_tag) if self.cur_tag else None
+        if not dl:                                          # no deadline for this tag: show the nearest one coming up
+            upcoming = [(d[1], t, d) for t, d in all_dl.items() if d[1] >= date.today()
+                        and self.store.total(d[2].isoformat(), t) < d[0]]
+            if upcoming:
+                _, tag, dl = min(upcoming)
         if not dl:
             self.dl_lbl.pack_forget()
             return
         target, due, since = dl
-        done = self.store.total(since.isoformat(), self.cur_tag)
+        done = self.store.total(since.isoformat(), tag)
         st = deadline_status(done, target, date.today(), due)
+        who = "" if tag == self.cur_tag else f"{tag} "
         if st["state"] == "done":
-            text = f"deadline target met  ·  {dur(done)} of {dur(target)}"
+            text = f"{who}Deadline target met  \u00b7  {dur(done)} of {dur(target)}"
         elif st["state"] == "overdue":
-            text = f"due date passed  ·  {dur(done)} of {dur(target)}"
+            text = f"{who}Due date passed  \u00b7  {dur(done)} of {dur(target)}"
         else:
-            text = f"{dur(st['left'])} to go  ·  {st['days_left']} days left  ·  {dur(st['per_day'])} a day"
+            days = st["days_left"]
+            text = ((f"{who}due in {days} day{'s' * (days != 1)}  \u00b7  " if who else "")
+                    + f"{dur(st['left'])} to go  \u00b7  " + ("" if who else f"{days} days left  \u00b7  ")
+                    + f"{dur(st['per_day'])} a day")
+            text = text[:1].upper() + text[1:]
         self.dl_lbl.config(text=text)
         self.dl_lbl.pack(after=self.tag_lbl, pady=(4, 0))
 
@@ -384,7 +396,8 @@ class App(tk.Tk):
             now = datetime.now()
             self.running, self.paused = True, False
             self.start_dt = self.last = now
-            self.dial_day = None                          # a new session: the dial comes back to today
+            self.dial_day = None
+            self._idle = None                             # idle detection starts fresh with each session                          # a new session: the dial comes back to today
             self.last_mono = time.monotonic()
             self.elapsed = self.paused_s = self.gap_s = 0.0
             self.stretch = self.longest = 0.0
@@ -434,7 +447,77 @@ class App(tk.Tk):
             self._show_pause()
             self._focus_changed()
 
+    def _check_idle(self, now):
+        """While you focus: notice when you have been away (no keyboard or mouse) for a while, and when you
+        come back ask whether that time was really focus."""
+        lim = (self.setting("idle_min") or 0) * 60
+        if not lim or not self.running or self.paused or self.on_break:
+            self._idle = None
+            return
+        idle = idle_seconds()
+        st = getattr(self, "_idle", None)
+        if st is None and idle >= lim:                       # away since (now - idle), but never before the start
+            t0 = max(now - timedelta(seconds=idle), self.start_dt)
+            self._idle = {"t0": t0, "e0": max(0.0, self.elapsed - (now - t0).total_seconds())}
+        elif st is not None and idle < 5:                    # back: how long, and was it focus?
+            self._idle = None
+            st["t1"], st["e1"] = now - timedelta(seconds=idle), self.elapsed - idle
+            away = st["e1"] - st["e0"]
+            if away >= lim * 0.9:
+                from .settings import IdlePrompt
+                IdlePrompt(self, self, away, lambda: self._remove_idle(st))
+
+    def _remove_idle(self, st):
+        """Turn the time you were away into a pause: focus goes down, pause goes up, the timeline shows it."""
+        if not self.running or not self.ev:
+            return
+        away = max(0.0, st["e1"] - st["e0"])
+        if away <= 0:
+            return
+        self.elapsed = max(0.0, self.elapsed - away)
+        self.paused_s += away
+        self.pauses += 1
+        t1 = now_iso(st["t1"])
+        moved = []
+        for ts, kind, el, val in self.ev:                    # anything after you came back shifts back too
+            moved.append((ts, kind, round(el - away, 3) if ts > t1 and el is not None else el, val))
+        moved += [(now_iso(st["t0"]), "pause", round(st["e0"], 3), None), (t1, "resume", round(st["e0"], 3), None)]
+        self.ev = sorted(moved, key=lambda e: e[0])
+        if self.mode == "countdown" and self.planned and self.elapsed < self.planned:
+            self.overtime = False
+        self.notice(f"{dur(away)} away moved from focus to pause", 6)
+        self._draw_ring()
+
+    def _milestones(self):
+        """A quiet celebration the first time you pass a total or have a long day (each shows once)."""
+        seen = self.store.get("milestones")
+        total = self.store.total("1970-01-01")
+        best_day = max((secs for _, secs in self.store.c.execute(
+            "SELECT substr(start_ts, 1, 10), SUM(duration_s) FROM sessions WHERE status = 'done' "
+            "GROUP BY substr(start_ts, 1, 10)")), default=0) or 0
+        reached = [f"h{h}" for h in (10, 25, 50, 100, 250, 500, 1000) if total >= h * 3600]
+        reached += [f"d{h}" for h in (4, 6, 8) if best_day >= h * 3600]
+        if seen is None:                                     # first run: what you had already reached isn't news
+            self.store.set("milestones", ",".join(reached))
+            return
+        new = [m for m in reached if m not in set(seen.split(","))]
+        if not new:
+            return
+        self.store.set("milestones", ",".join(sorted(set(seen.split(",")) | set(new) - {""})))
+        m = max(new, key=lambda k: (k[0] == "h", int(k[1:])))
+        text = (f"\U0001F389  {m[1:]} hours of focus in total" if m[0] == "h"
+                else f"\U0001F389  Your first {m[1:]}-hour day")
+        self.after(1500, lambda: self.notice(text, 8))
+
+    def _sync_awake(self):
+        """Keep the screen awake only while you focus, if Settings says so."""
+        want = bool(self.running and not self.paused and self.setting("keep_awake"))
+        if want != getattr(self, "_awake", False):
+            keep_awake(want)
+            self._awake = want
+
     def _tick(self):
+        self._sync_awake()
         if not self.running:
             return
         now = datetime.now()
@@ -445,6 +528,7 @@ class App(tk.Tk):
         self.last, self.last_mono = now, mono
         if dt < 0:
             dt = 0.0
+        self._check_idle(now)
         if dt > GAP_THRESHOLD_S:                       # the PC slept: never counts as focus or as pause
             self.gap_s += dt
             self.ev.append((now_iso(now), "gap", round(self.elapsed, 3), round(dt, 1)))
@@ -556,6 +640,7 @@ class App(tk.Tk):
         rec = self._record(now, reason, note)
         self.last_sid = self.store.save_session(rec, self.ev, [])
         self.ev = None
+        self._idle = None
         self.store.set("checkpoint", "")                 # saved properly: nothing to recover
         return rec["status"]
 
@@ -611,6 +696,7 @@ class App(tk.Tk):
             pass
 
     def _stop(self, reason):
+        self.after(10, self._milestones)                      # celebrate a new total or a long day
         if reason == "manual" and self._locked():
             if time.time() - self._stop_armed > 4:
                 self._stop_armed = time.time()
@@ -646,7 +732,12 @@ class App(tk.Tk):
         except Exception:
             pass
 
+    def _shortcuts(self):
+        from .settings import ShortcutsDialog
+        ShortcutsDialog(self, self)
+
     def _close(self):
+        keep_awake(False)                               # never leave Windows held awake
         if self.post_visible:                              # a note typed just before closing is kept
             self._autosave_note()
         if self.tag_pop is not None and self.tag_pop.winfo_exists():
@@ -1021,12 +1112,12 @@ class App(tk.Tk):
         if self.running and self.paused:
             if self.on_break and self.break_s:
                 left = self.break_s - self.cur_pause
-                text, colour = ((f"break  {fmt(math.ceil(left))} left", AMBER) if left > 0
+                text, colour = ((f"Break  {fmt(math.ceil(left))} left", AMBER) if left > 0
                                 else (f"break over  +{fmt(int(-left))}", RED))
             elif self.on_break:
-                text, colour = f"break  {fmt(self.cur_pause)}", AMBER
+                text, colour = f"Break  {fmt(self.cur_pause)}", AMBER
             else:
-                text, colour = f"paused  {fmt(self.cur_pause)}", AMBER
+                text, colour = f"Paused  {fmt(self.cur_pause)}", AMBER
             self.pause_lbl.config(text=text, fg=colour)
             if not self.pause_lbl.winfo_manager():
                 self.pause_lbl.pack(after=self.bar if self.bar.winfo_manager() else self.dial, pady=(0, 2))

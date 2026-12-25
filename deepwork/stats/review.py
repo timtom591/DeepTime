@@ -3,7 +3,7 @@ import statistics
 from datetime import date, datetime, timedelta
 from ..config import DIM, FG, GREEN, PANEL
 from ..editor import SearchDialog, TrashDialog
-from ..insights import goal_on, personal_records, streaks, finished_days, studied_denominator
+from ..insights import goal_on, personal_records, streaks, finished_days, studied_denominator, session_segments, segment_counts
 from ..widgets import round_rect
 from ..util import dur, stars, week_start, mix
 
@@ -31,8 +31,8 @@ class ReviewMixin:
 
         def col_name(s0, k):
             if kind == "week":
-                return {0: "this week", -1: "last week"}.get(k) or f"w/c {s0:%d %b}"
-            return {0: "this month", -1: "last month"}.get(k) or f"{s0:%B}"
+                return {0: "This week", -1: "Last week"}.get(k) or f"w/c {s0:%d %b}"
+            return {0: "This month", -1: "Last month"}.get(k) or f"{s0:%B}"
 
         (a0, a1), (b0, b1) = bounds(off), bounds(off - 1)
         a_end = min(a1, today)
@@ -59,7 +59,7 @@ class ReviewMixin:
         a, b = window(a0, na), window(b0, nb)
         ry = y + 50
         c1, c2, c3 = max(200, W * 0.42), max(330, W * 0.62), max(460, W * 0.82)   # across the whole card
-        for cx, lab in ((c1, col_name(a0, off)), (c2, col_name(b0, off - 1)), (c3, "change")):
+        for cx, lab in ((c1, col_name(a0, off)), (c2, col_name(b0, off - 1)), (c3, "Change")):
             self.text(X + cx, ry, lab, DIM)
         ry += 24
         for name, key, f, kd in (("Focus time", "time", dur, "rate"), ("Sessions", "n", str, "rate"),
@@ -146,7 +146,13 @@ class ReviewMixin:
             it = self.text(X + 262, ry, self.fit("#" + label, 120) if label else "+ add tag",
                            self.col(label) if label else DIM, self.f_ui)
             self.clickable(it, lambda i=sid, l=label: self._retag_menu(i, l))
-            extra = "added by hand" if manual else (f"{pauses} pause{'s' * (pauses != 1)}" if pauses else "no pauses")
+            if manual:
+                extra = "added by hand"
+            else:                                         # pauses and breaks, as on Today's sessions
+                n_p, _, n_b, _, _ = segment_counts(session_segments(self.app.store.session_events(sid)))
+                n_p = n_p or pauses                       # edited sessions keep only the stored count
+                extra = "  \u00b7  ".join(x for x in (f"{n_p} pause{'s' * (n_p != 1)}" if n_p else "",
+                                                      f"{n_b} break{'s' * (n_b != 1)}" if n_b else "") if x) or "no pauses"
             self.text(X + 392, ry, extra, DIM, self.f_ui)
             self.text(X + W, ry, stars(rating) if rating else "unrated", GREEN if rating else DIM,
                       self.f_ui, anchor="e")
@@ -202,6 +208,60 @@ class ReviewMixin:
             yy += 30
         return yy + 18
 
+    def _tag_quality(self, y):
+        """Focus quality by subject: how focused each tag's sessions are, how often you pause, how long they run."""
+        X, W, c = self.X, self.W, self.c
+        q = {t: v for t, v in self.app.store.tag_quality().items() if v[0] > 0}
+        if self.tag_filter:
+            q = {t: v for t, v in q.items() if t == self.tag_filter}
+        if not q:
+            return y
+        tip = self.section(y, "Focus quality by subject", "all time  \u00b7  timed sessions only")
+        cols = [(X + W - 400, "Focus efficiency"), (X + W - 200, "Pauses per hour"), (X + W, "Average session")]
+        hy = y + 52
+        for x, name in cols:                                  # right-aligned to the card, like the card above
+            self.text(x, hy, name, DIM, anchor="e")
+        yy = hy + 30
+        rows = sorted(q.items(), key=lambda kv: (kv[0] is None, -(kv[1][0] / max(1, kv[1][0] + kv[1][1]))))
+        for t, (f, p, n, cnt) in rows:
+            eff = f / (f + p) * 100 if f + p else 0
+            pph = n / (f / 3600) if f else 0
+            c.create_oval(X, yy - 5, X + 10, yy + 5, fill=self.col(t), outline="")
+            self.text(X + 18, yy, self.fit(("#" + t) if t else "untagged", 170), FG if t else DIM, self.f_ui)
+            self.text(cols[0][0], yy, f"{eff:.0f}%", GREEN if eff >= 75 else FG, self.f_ui, anchor="e")
+            self.text(cols[1][0], yy, f"{pph:.1f}", FG, self.f_ui, anchor="e")
+            self.text(cols[2][0], yy, dur(f / cnt) if cnt else "\u2013", FG, self.f_ui, anchor="e")
+            hit = c.create_rectangle(X - 4, yy - 13, X + W + 4, yy + 13, fill="", outline="")
+            self.hover(hit, tip, f"{('#' + t) if t else 'untagged'}:  {dur(f)} focused, {dur(p)} paused, "
+                                 f"{n} pauses in {cnt} sessions")
+            yy += 30
+        return yy + 14
+
+    def _notes(self, y):
+        """Notes: what you wrote after each session, newest first, grouped by day. Click one to open it."""
+        X, W, c = self.X, self.W, self.c
+        rows = [x for x in reversed(self.app.store.sessions()) if x[6] and str(x[6]).strip()
+                and (not self.tag_filter or x[2] == self.tag_filter)][:40]
+        if not rows:
+            return y
+        self.section(y, "Notes", "what you wrote after each session  \u00b7  click one to open it")
+        yy, last_day = y + 52, None
+        from ..editor import SessionDetails
+        for start, secs, tag, _rating, sid, _p, note in rows:
+            if start.date() != last_day:
+                last_day = start.date()
+                when = ("Today" if last_day == self.today else
+                        "Yesterday" if last_day == self.today - timedelta(days=1) else f"{last_day:%A %d %B}")
+                self.text(X, yy, when, DIM, self.f_small)
+                yy += 24
+            self.text(X, yy, f"{start:%H:%M}", DIM, self.f_ui)
+            c.create_oval(X + 62, yy - 5, X + 72, yy + 5, fill=self.col(tag), outline="")
+            it = self.text(X + 82, yy, self.fit("\u201c" + str(note).strip() + "\u201d", W - 200), FG, self.f_ui)
+            self.text(X + W, yy, dur(secs), DIM, anchor="e")
+            self.clickable(it, lambda s=sid: SessionDetails(self, self.app, s))
+            yy += 26
+        return yy + 14
+
     def _records(self, y):
         """Personal bests, all time (follow the tag filter)."""
         X, W = self.X, self.W
@@ -214,15 +274,14 @@ class ReviewMixin:
         L, C = r["longest"], r["longest_clean"]
         recs = [("Longest session", dur(L[1]), f"{L[0]:%d %b %Y}")]
         if C:
-            recs.append(("Longest without a pause", dur(C[1]), f"{C[0]:%d %b %Y}"))
+            recs.append(("No-pause stretch", dur(C[1]), f"{C[0]:%d %b %Y}"))
         (d, v), (w, wv), (m, mv), (dc, n) = r["best_day"], r["best_week"], r["best_month"], r["most_sessions"]
         recs += [("Best day", dur(v), f"{d:%a %d %b %Y}"), ("Best week", dur(wv), f"w/c {w:%d %b %Y}"),
                  ("Best month", dur(mv), f"{m:%B %Y}"), ("Most sessions in a day", str(n), f"{dc:%a %d %b %Y}")]
         target = self.goals.get((self.tag_filter or "", "day")) or 3600
         hist = self.app.store.goal_history(self.tag_filter or "", "day")
-        changed = len({t for _, t in hist}) > 1
         _, best, end = self._streak_runs((lambda d: goal_on(hist, d) or 3600) if hist else target)
-        recs.append(("Longest streak (daily goal)" if changed else f"Longest streak ({dur(target)}+)", f"{best} day{'s' * (best != 1)}",
+        recs.append(("Longest streak", f"{best} day{'s' * (best != 1)}",
                      f"to {end:%d %b %Y}" if end else "–"))
         E = r["earliest"]
         recs.append(("Earliest start", f"{E[0]:%H:%M}", f"{E[0]:%d %b %Y}"))

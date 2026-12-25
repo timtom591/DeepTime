@@ -373,8 +373,14 @@ class RoundButton(tk.Canvas):
     def _draw(self, hover=False):
         self.delete("all")
         s, col = self._size, self._tint()
-        self.create_oval(2, 2, s - 2, s - 2, fill=mix(col, BG, 0.62 if hover else 0.74), outline="")
-        self.create_oval(5, 5, s - 5, s - 5, outline=mix(col, BG, 0.45), width=1)
+        from .dial import round_button_image
+        img = round_button_image(self, int(s), mix(col, BG, 0.62 if hover else 0.74), mix(col, BG, 0.45))
+        if img is not None:                               # smooth, like the dial and the switches
+            self._img = img
+            self.create_image(0, 0, image=img, anchor="nw")
+        else:
+            self.create_oval(2, 2, s - 2, s - 2, fill=mix(col, BG, 0.62 if hover else 0.74), outline="")
+            self.create_oval(5, 5, s - 5, s - 5, outline=mix(col, BG, 0.45), width=1)
         self.create_text(s / 2, s / 2, text=self._text[:1].upper() + self._text[1:], fill=col, font=self._font,
                          width=s - 12, justify="center")
 

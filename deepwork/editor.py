@@ -61,9 +61,9 @@ class SessionDialog(_Dialog):
 
         r = tk.Frame(self, bg=BG)
         r.pack(fill="x")
-        for text, attr, val, width in (("date  (YYYY-MM-DD)", "e_date", self.orig["date"], 12),
-                                       ("start  (HH:MM)", "e_time", self.orig["time"], 7),
-                                       ("focus time  (e.g. 90m, 1h30)", "e_focus", self.orig["focus"], 10)):
+        for text, attr, val, width in (("Date  (YYYY-MM-DD)", "e_date", self.orig["date"], 12),
+                                       ("Start  (HH:MM)", "e_time", self.orig["time"], 7),
+                                       ("Focus time  (e.g. 90m, 1h30)", "e_focus", self.orig["focus"], 10)):
             col = tk.Frame(r, bg=BG)
             col.pack(side="left", padx=(0, 14))
             self.caption(text, col)
@@ -71,16 +71,16 @@ class SessionDialog(_Dialog):
             e.pack(anchor="w", ipady=3)
             setattr(self, attr, e)
 
-        self.caption("tag")
+        self.caption("Tag")
         self.tag_lbl = link(self, "", self._tag_menu, self.f_ui, FG, anchor="w")
         self.tag_lbl.pack(anchor="w")
         self._show_tag()
 
-        self.caption("focus rating  ·  left half of a star for a half star, click again to clear")
+        self.caption("Focus rating  ·  left half of a star for a half star, click again to clear")
         self.stars = StarRating(self, app.k, self.rating, self._set_rating, size=20)
         self.stars.pack(anchor="w", pady=(2, 0))
 
-        self.caption("note")
+        self.caption("Note")
         self.e_note = entry(self, self.f_ui, (s or {}).get("note") or "", 44)
         self.e_note.pack(fill="x", ipady=3)
 
@@ -95,7 +95,7 @@ class SessionDialog(_Dialog):
         self.grab_set()
 
     def _show_tag(self):
-        self.tag_lbl.config(text=("#  " + self.tag) if self.tag else "+  add tag")
+        self.tag_lbl.config(text=("\u25cf  " + self.tag) if self.tag else "+  Add tag")
         self.tag_lbl.base = FG if self.tag else DIM
         self.tag_lbl.config(fg=self.tag_lbl.base)
 
@@ -179,6 +179,17 @@ class GoalsDialog(_Dialog):
             e = entry(top, self.f_ui, self._hours(g.get(key)), 8)
             e.grid(row=r, column=1, sticky="w", ipady=3)
             self.fields[key] = e
+            if key == ("", "week"):                              # what you have actually been doing lately
+                avg, weeks = self._recent_weeks(store)
+                if weeks:
+                    sug = max(3600, round(avg * 1.1 / 3600) * 3600)
+                    hint = tk.Frame(top, bg=BG)
+                    hint.grid(row=r, column=2, sticky="w", padx=(14, 0))
+                    tk.Label(hint, text=f"your last {weeks} weeks averaged {dur(avg)}  \u00b7  suggested {dur(sug)}",
+                             bg=BG, fg=DIM, font=self.f_small).pack(side="left")
+                    link(hint, "Use", lambda e=e, s=sug: (e.delete(0, "end"), e.insert(0, self._hours(s)),
+                                                         e.event_generate("<KeyRelease>")),
+                         self.f_small, ACCENT2).pack(side="left", padx=(8, 0))
         self.rows, self._tag_order = {}, []
         tags = store.tags()
         if tags:                                              # how per-tag weekly goals are set
@@ -190,11 +201,11 @@ class GoalsDialog(_Dialog):
             self.mode.on_change = self._set_mode
             self.mode.pack(side="left", padx=(16, 0))
             self.share_box = tk.Frame(self, bg=BG)
-            self.caption("per tag  ·  a deadline target counts focus from the 'from' date (default today) "
+            self.caption("Per tag  ·  a deadline target counts focus from the 'from' date (default today) "
                          "up to and including the due date", pady=(16, 4))
             grid = tk.Frame(self, bg=BG)
             grid.pack(fill="x")
-            for col, text in enumerate(("", "weekly goal", "deadline target", "due", "from")):
+            for col, text in enumerate(("", "Weekly goal", "Deadline target", "Due", "From")):
                 tk.Label(grid, text=text, bg=BG, fg=DIM, font=self.f_small, anchor="w").grid(
                     row=0, column=col, sticky="w", padx=(0, 12))
             for r, t in enumerate(tags, start=1):
@@ -212,11 +223,26 @@ class GoalsDialog(_Dialog):
                     cells.append(e)
                 self.rows[t] = cells
             self._build_shares(g, colours)
-            self.fields[("", "week")].bind("<KeyRelease>", lambda e: self._apply_shares(), add="+")
+            for ev in ("<KeyRelease>", "<FocusOut>"):              # the weekly goal changed: re-share it
+                self.fields[("", "week")].bind(ev, lambda e: self._apply_shares(), add="+")
             self._set_mode(app.setting("goal_mode"))
         self.footer([("save", self.save, ACCENT2, "left"), ("cancel", self.destroy, DIM, "left")])
         self.bind("<Return>", lambda e: self.save())
         self.grab_set()
+
+    @staticmethod
+    def _recent_weeks(store):
+        """(average focus per week, weeks counted) over the last 4 full weeks you studied in."""
+        from datetime import timedelta
+        from .util import week_start
+        this = week_start(date.today())
+        totals = {}
+        for start, secs, *_ in store.sessions():
+            w = week_start(start.date())
+            if this - timedelta(weeks=4) <= w < this:
+                totals[w] = totals.get(w, 0) + secs
+        vals = [v for v in totals.values() if v > 0]
+        return (sum(vals) / len(vals), len(vals)) if vals else (0, 0)
 
     @staticmethod
     def _hours(s):
@@ -228,8 +254,12 @@ class GoalsDialog(_Dialog):
         now = {t: g.get((t, "week")) or 0 for t in tags}
         tot = sum(now.values())
         self.shares = {t: (now[t] / tot * 100 if tot else 100 / len(tags)) for t in tags}
-        tk.Label(self.share_box, text="drag a slider: the others make room, so it always adds up to 100%",
-                 bg=BG, fg=DIM, font=self.f_small, anchor="w").pack(fill="x", pady=(6, 4))
+        hint = tk.Frame(self.share_box, bg=BG)
+        hint.pack(fill="x", pady=(6, 4))
+        tk.Label(hint, text="set the ones you care about (they stay put); the ones marked auto share what's left",
+                 bg=BG, fg=DIM, font=self.f_small, anchor="w").pack(side="left")
+        link(hint, "Split evenly", self._split_evenly, self.f_small, ACCENT2).pack(side="left", padx=(12, 0))
+        self.touched = []                                    # sliders you set, oldest first
         self.sliders, self.share_labels, self.share_boxes = {}, {}, {}
         for t in tags:
             row = tk.Frame(self.share_box, bg=BG)
@@ -239,7 +269,7 @@ class GoalsDialog(_Dialog):
             sl.pack(side="left", padx=(0, 10))
             box = entry(row, self.f_small, "", 4)                 # type an exact share
             box.pack(side="left", ipady=2)
-            box.bind("<Return>", lambda e, t=t: self._typed(t))
+            box.bind("<Return>", lambda e, t=t: (self._typed(t), "break")[1])   # Enter applies the %, it doesn't save
             box.bind("<FocusOut>", lambda e, t=t: self._typed(t))
             tk.Label(row, text="%", bg=BG, fg=DIM, font=self.f_small).pack(side="left", padx=(2, 10))
             lab = tk.Label(row, text="", bg=BG, fg=FG, font=self.f_small, anchor="w")
@@ -257,15 +287,32 @@ class GoalsDialog(_Dialog):
         if abs(value - self.shares.get(tag, 0)) > 0.04:
             self._move(tag, value)
 
+    def _split_evenly(self):
+        self.touched = []
+        for t in self.shares:
+            self.shares[t] = 100.0 / len(self.shares)
+        for t, sl in self.sliders.items():
+            sl.set(self.shares[t])
+        self._apply_shares()
+
     def _move(self, tag, value):
-        """One slider moved: the others scale to fill what is left, keeping their proportions."""
-        value = max(0.0, min(100.0, value))
+        """One slider moved. Sliders you have already set stay where you put them; only the untouched (auto)
+        ones share what is left. If every other one has been set, the one set longest ago gives way."""
         others = [t for t in self.shares if t != tag]
-        rest = sum(self.shares[t] for t in others)
-        left = 100.0 - value
-        for t in others:
-            self.shares[t] = (self.shares[t] / rest * left) if rest > 0 else left / len(others)
-        self.shares[tag] = value if others else 100.0
+        if not others:
+            self.shares[tag] = 100.0
+        else:
+            if tag in self.touched:
+                self.touched.remove(tag)
+            self.touched.append(tag)
+            free = [t for t in others if t not in self.touched] or [next(t for t in self.touched if t != tag)]
+            locked = sum(self.shares[t] for t in others if t not in free)
+            value = max(0.0, min(100.0 - locked, value))     # can't take what the set ones already hold
+            left = 100.0 - locked - value
+            pool = sum(self.shares[t] for t in free)
+            for t in free:
+                self.shares[t] = (self.shares[t] / pool * left) if pool > 0 else left / len(free)
+            self.shares[tag] = value
         for t, sl in self.sliders.items():
             sl.set(self.shares[t])
         self._apply_shares()
@@ -283,12 +330,14 @@ class GoalsDialog(_Dialog):
             e.config(state="normal")
             e.delete(0, "end")
             e.insert(0, self._hours(secs) if weekly else "")
-            e.config(state="readonly")
+            e.config(state="readonly", readonlybackground=e.cget("bg"), fg=DIM)   # locked, but still dark
             box = self.share_boxes[t]
             if self.focus_get() is not box:                       # don't overwrite what you're typing
                 box.delete(0, "end")
                 box.insert(0, f"{self.shares.get(t, 0):.1f}".rstrip("0").rstrip("."))
-            self.share_labels[t].config(text=dur(secs) if weekly else "set a weekly goal")
+            self.share_labels[t].config(text=(dur(secs) if weekly else "set a weekly goal")
+                                        + ("" if t in getattr(self, "touched", []) else "  \u00b7  auto"),
+                                        fg=FG if t in getattr(self, "touched", []) else DIM)
 
     def _set_mode(self, mode):
         self.mode.set(mode)
@@ -299,10 +348,18 @@ class GoalsDialog(_Dialog):
         else:
             self.share_box.pack_forget()
             for cells in self.rows.values():
-                cells[0].config(state="normal")
+                cells[0].config(state="normal", fg=FG)
 
     def save(self):
         today = date.today()
+        if getattr(self, "mode", None) is not None and self.mode.value == "share":
+            try:
+                weekly = parse_duration(self.fields[("", "week")].get(), "h")
+            except ValueError:
+                weekly = None
+            if not weekly:                                   # shares of nothing would wipe every tag's goal
+                return self.error("Share mode splits your weekly goal between tags: set a weekly goal first.")
+            self._apply_shares()                             # hours from the weekly goal as it is right now
         try:
             overall = {k: parse_duration(e.get(), "h") for k, e in self.fields.items()}
         except ValueError:
@@ -345,7 +402,7 @@ class TrashDialog(_Dialog):
         self.caption("Deleted sessions stay here for 30 days, then go for good.")
         self.rows = tk.Frame(self, bg=BG)
         self.rows.pack(fill="x", pady=(6, 0))
-        self.footer([("empty trash", self._empty, RED, "left"), ("done", self.destroy, ACCENT2, "right")])
+        self._foot = self.footer([("empty trash", self._empty, RED, "left"), ("done", self.destroy, ACCENT2, "right")])
         self.render()
 
     def render(self):
@@ -353,7 +410,9 @@ class TrashDialog(_Dialog):
             w.destroy()
         items = self.app.store.trashed()
         if not items:
-            tk.Label(self.rows, text="the trash is empty", bg=BG, fg=DIM, font=self.f_small, anchor="w").pack(fill="x")
+            tk.Label(self.rows, text="The trash is empty", bg=BG, fg=DIM, font=self.f_small, anchor="w").pack(fill="x")
+            if getattr(self, "_foot", None) and "empty trash" in self._foot:   # nothing to empty
+                self._foot["empty trash"].pack_forget()
         for sid, st, secs, label, note, _deleted in items[:40]:
             r = tk.Frame(self.rows, bg=BG)
             r.pack(fill="x", pady=2)
@@ -390,7 +449,7 @@ class SearchDialog(_Dialog):
         super().__init__(master, app, "Search sessions")
         self.on_search = on_search
         self.caption("Searches your notes and tags, e.g. problem set, week 7, essay")
-        self.entry = HintEntry(self, self.f_ui, "search", width=30)
+        self.entry = HintEntry(self, self.f_ui, "Search notes and tags", width=30)
         self.entry.pack(fill="x", ipady=3, pady=(6, 0))
         self.entry.bind("<Return>", lambda e: self._go())
         self.footer([("search", self._go, ACCENT2, "left"), ("cancel", self.destroy, DIM, "right")])
@@ -434,7 +493,7 @@ class SessionDetails(_Dialog):
                 hatch(cv, x0, 0, x1, h, stripe[kind], gap=5 * k, width=max(1, 1.5 * k))
         n_p, p_s, n_b, b_s, sl = segment_counts(segs)
         f_s = sum(b - a for kind, a, b in segs if kind == "focus")
-        self.caption(f"focus {dur(f_s)}  \u00b7  {n_p} pause{'s' * (n_p != 1)} {dur(p_s)}"
+        self.caption(f"Focus {dur(f_s)}  \u00b7  {n_p} pause{'s' * (n_p != 1)} {dur(p_s)}"
                      + (f"  \u00b7  {n_b} break{'s' * (n_b != 1)} {dur(b_s)}" if n_b else ""))
         lst = tk.Frame(self, bg=BG)
         lst.pack(fill="x", pady=(8, 0))
@@ -444,7 +503,7 @@ class SessionDetails(_Dialog):
             tk.Label(r, text="\u25a0" if kind == "focus" else "\u25a8", bg=BG, fg=focus_col if kind == "focus" else stripe[kind], font=self.f_small).pack(side="left", padx=(0, 6))
             tk.Label(r, text=f"{start + timedelta(seconds=a):%H:%M}\u2013{start + timedelta(seconds=b):%H:%M}",
                      bg=BG, fg=DIM, font=self.f_small, width=12, anchor="w").pack(side="left")
-            tk.Label(r, text=kind, bg=BG, fg=FG, font=self.f_small, width=7, anchor="w").pack(side="left")
+            tk.Label(r, text=kind.capitalize(), bg=BG, fg=FG, font=self.f_small, width=7, anchor="w").pack(side="left")
             tk.Label(r, text=dur(b - a), bg=BG, fg=FG, font=self.f_small, anchor="w").pack(side="left")
         if len(segs) > 24:
             self.caption(f"\u2026 and {len(segs) - 24} more pieces")

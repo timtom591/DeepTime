@@ -381,11 +381,11 @@ class Stats(ChartsMixin, TodayMixin, ReviewMixin, CalendarMixin, AnalysisMixin, 
         self.c.yview_moveto(max(0.0, (y - 14) * self.k) / total)
 
     PAGES = [("Today", ["today", "plan", "goals"]),
-             ("Progress", ["overview", "subjects", "review", "deadlines", "tagweeks"]),
+             ("Progress", ["overview", "subjects", "tagquality", "review", "deadlines", "tagweeks"]),
              ("Trends", ["focus_time", "calendar", "tags"]),
              ("When", ["when"]),
              ("Patterns", ["patterns"]),
-             ("History", ["records", "recent", "badges", "alltime"])]
+             ("History", ["records", "recent", "notes", "badges", "alltime"])]
 
     @property
     def page(self):
@@ -395,6 +395,14 @@ class Stats(ChartsMixin, TodayMixin, ReviewMixin, CalendarMixin, AnalysisMixin, 
             saved = self.app.store.get("stats_page")
             self._page = saved if saved in dict(self.PAGES) else "Today"
         return self._page
+
+    def patch(self, item, pad=3):
+        """Put a small card-coloured patch behind a label, so bars and lines pass behind it rather than through it."""
+        bb = self.c.bbox(item)
+        if bb:
+            r = self.c.create_rectangle(bb[0] - pad, bb[1] - 1, bb[2] + pad, bb[3] + 1, fill=PANEL, outline="")
+            self.c.tag_raise(item, r)
+        return item
 
     def _rest_days(self):
         """Weekdays you take off (Settings > Progress > Rest days)."""
@@ -423,6 +431,8 @@ class Stats(ChartsMixin, TodayMixin, ReviewMixin, CalendarMixin, AnalysisMixin, 
         m = tk.Menu(self, tearoff=0, bg=PANEL, fg=FG, activebackground=ACCENT, activeforeground=FG, bd=0)
         m.add_command(label="Add a session by hand", command=self._add_session)
         m.add_command(label="Export as CSV", command=self._export)
+        m.add_command(label=f"{date.today().year} in review", command=lambda: __import__(
+            "deepwork.report", fromlist=["YearReview"]).YearReview(self.app))
         m.add_separator()
         m.add_command(label="Show or hide sections", command=self._customise)
         m.tk_popup(self.winfo_pointerx(), self.winfo_pointery())

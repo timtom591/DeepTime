@@ -284,3 +284,35 @@ def copy_widget_image(widget):
         return ok
     except Exception:
         return False
+
+
+
+def keep_awake(on):
+    """Ask Windows to keep the screen on and the PC awake (on), or go back to normal (off)."""
+    if not IS_WIN:
+        return
+    ES_CONTINUOUS, ES_SYSTEM_REQUIRED, ES_DISPLAY_REQUIRED = 0x80000000, 0x00000001, 0x00000002
+    try:
+        ctypes.windll.kernel32.SetThreadExecutionState(
+            ES_CONTINUOUS | (ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED if on else 0))
+    except Exception:
+        pass
+
+
+
+def idle_seconds():
+    """Seconds since the last keyboard or mouse input anywhere in Windows (what is typed is never read)."""
+    if not IS_WIN:
+        return 0.0
+    import ctypes.wintypes as W
+
+    class LASTINPUTINFO(ctypes.Structure):
+        _fields_ = [("cbSize", W.UINT), ("dwTime", W.DWORD)]
+    info = LASTINPUTINFO()
+    info.cbSize = ctypes.sizeof(info)
+    try:
+        if not ctypes.windll.user32.GetLastInputInfo(ctypes.byref(info)):
+            return 0.0
+        return max(0.0, ((ctypes.windll.kernel32.GetTickCount() - info.dwTime) & 0xFFFFFFFF) / 1000.0)
+    except Exception:
+        return 0.0

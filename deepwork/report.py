@@ -102,6 +102,8 @@ class _Report(tk.Toplevel):
     def finish(self, y):
         """Size the canvas, scale to the screen, and put the DeepTime brand line above everything."""
         c, top = self.c, 34
+        c.tag_raise("vpatch")                              # chart values above every line drawn after them
+        c.tag_raise("vlabel")
         c.move("all", 0, top)
         c.config(height=int((y + top) * self.k))
         c.scale("all", 0, 0, self.k, self.k)
@@ -199,7 +201,11 @@ class WeeklyReport(_Report):
                     c.create_rectangle(x0, base - h, x1, base, fill=colours[t], outline="")
                 base -= h
             if v >= 60:                                   # the day's total above its bar
-                self.text((x0 + x1) / 2, py(v) - 9, dur(v), FG if d == date.today() else DIM, self.f_small, "center")
+                lab = self.text((x0 + x1) / 2, py(v) - 9, dur(v), FG if d == date.today() else DIM, self.f_small, "center")
+            bb = self.c.bbox(lab)                        # a card-coloured patch: lines pass behind the number
+            if bb:
+                self.c.create_rectangle(bb[0] - 3, bb[1] - 1, bb[2] + 3, bb[3] + 1, fill=PANEL, outline="", tags="vpatch")
+                self.c.addtag_withtag("vlabel", lab)
             self.text((x0 + x1) / 2, cy + ch + 16, "MTWTFSS"[i], FG if d == date.today() else DIM, self.f_small, "center")
             if v:
                 it = c.create_rectangle(x0, cy, x1, cy + ch, fill="", outline="")
@@ -369,3 +375,94 @@ class TodayReport(_Report):
             self.card(y0, yy - 4)
             y = yy + 8
         self.finish(y)                                    # with the brand line, like the weekly report
+
+
+
+class YearReview(_Report):
+    """The year on one page: totals, the best of it, hours per month and your subjects. Copy as image."""
+
+    def __init__(self, app, year=None):
+        self.year = year or date.today().year
+        super().__init__(app, f"{self.year} in review")
+        self.draw()
+
+    def draw(self):
+        from statistics import median
+        c, W, app, st = self.c, self.W, self.app, self.app.store
+        c.delete("all")
+        rows = [x for x in st.sessions() if x[0].year == self.year]
+        colours = st.tag_colors()
+        col = lambda t: (colours.get(t) or ACCENT) if t else mix(FG, PANEL, 0.45)
+        self.text(24, 36, f"{self.year} in review", FG, (app.ui, 22, "bold"))
+        self.text(24, 66, "your year of focus, so far" if self.year == date.today().year else "your year of focus", DIM, self.f_small)
+        y = 96
+        if not rows:
+            self.text(40, y + 30, "No sessions this year yet.", DIM)
+            return self.finish(y + 60)
+        total = sum(x[1] for x in rows)
+        by_day, by_month, by_tag = {}, {}, {}
+        for start, secs, tag, *_ in rows:
+            by_day[start.date()] = by_day.get(start.date(), 0) + secs
+            by_month[start.month] = by_month.get(start.month, 0) + secs
+            by_tag[tag] = by_tag.get(tag, 0) + secs
+        days = sorted(by_day)
+        run = best_run = 0
+        prev = None
+        for d in days:                                     # longest run of days in a row with focus
+            run = run + 1 if prev and (d - prev).days == 1 else 1
+            best_run, prev = max(best_run, run), d
+        firsts = {}
+        for start, *_ in rows:
+            firsts[start.date()] = min(firsts.get(start.date(), start), start)
+        mid = median(f.hour * 60 + f.minute for f in firsts.values())
+        hours = {}
+        for a, b, _ in st.intervals():
+            if a.year == self.year:
+                hours[a.hour] = hours.get(a.hour, 0) + (b - a).total_seconds()
+        best_hour = max(hours, key=hours.get) if hours else None
+        best_d = max(by_day, key=by_day.get)
+        best_m = max(by_month, key=by_month.get)
+        longest = max(rows, key=lambda x: x[1])
+        # headline
+        self.text(40, y + 26, "FOCUS TIME", DIM, self.f_small)
+        self.text(40, y + 62, dur(total), FG, (app.ui, 30, "bold"))
+        self.text(40, y + 96, f"{len(rows)} sessions  \u00b7  {len(by_day)} days studied  \u00b7  "
+                              f"{dur(total / len(by_day))} a studied day", DIM, self.f_small)
+        # hours per month
+        bx, bw, by, bh = 40, W - 80, y + 128, 80
+        top = max(by_month.values())
+        slot = bw / 12
+        for m in range(1, 13):
+            v = by_month.get(m, 0)
+            x0 = bx + (m - 1) * slot + 4
+            if v:
+                h = max(3, bh * v / top)
+                round_rect(c, x0, by + bh - h, x0 + slot - 8, by + bh, 4,
+                           fill=ACCENT if m == best_m else mix(ACCENT, PANEL, 0.45), outline="")
+            self.text(x0 + (slot - 8) / 2, by + bh + 14, "JFMAMJJASOND"[m - 1], DIM, self.f_small, "center")
+        y1 = by + bh + 34
+        self.card(y, y1)
+        y = self.tiles(y1 + 16, [
+            ("BEST DAY", dur(by_day[best_d]), f"{best_d:%a %d %b}"),
+            ("BEST MONTH", dur(by_month[best_m]), date(self.year, best_m, 1).strftime("%B")),
+            ("LONGEST SESSION", dur(longest[1]), f"{longest[0]:%d %b}" + (f"  \u00b7  #{longest[2]}" if longest[2] else "")),
+            ("LONGEST RUN", f"{best_run} day{'s' * (best_run != 1)}", "studying every day")])
+        # subjects + habits
+        y0 = y
+        self.text(40, y + 26, "SUBJECTS", DIM, self.f_small)
+        yy = y + 56
+        tops = sorted(by_tag.items(), key=lambda kv: -kv[1])[:6]
+        for t, v in tops:
+            self.text(40, yy, ("#" + t) if t else "untagged", col(t), self.f_small)
+            lx0, lx1 = 170, W - 150
+            round_rect(c, lx0, yy - 4, lx1, yy + 4, 4, fill=mix(FG, PANEL, 0.9), outline="")
+            round_rect(c, lx0, yy - 4, lx0 + max(8, (lx1 - lx0) * v / tops[0][1]), yy + 4, 4, fill=col(t), outline="")
+            self.text(W - 40, yy, f"{dur(v)}  \u00b7  {v / total * 100:.0f}%", FG, self.f_small, "e")
+            yy += 26
+        yy += 8
+        habits = f"usually starting around {int(mid // 60):02d}:{int(mid % 60):02d}"
+        if best_hour is not None:
+            habits += f"  \u00b7  most focused {best_hour:02d}:00\u2013{(best_hour + 1) % 24:02d}:00"
+        self.text(40, yy, habits, DIM, self.f_small)
+        self.card(y0, yy + 22)
+        self.finish(yy + 34)

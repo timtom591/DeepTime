@@ -5,6 +5,7 @@ Versions are `vX.Y`: **X** goes up for major changes (new data model, big redesi
 
 ## v4 — your day at a glance
 
+- **v4.13** Year in review (Stats > ⋯); milestones; weekly goal suggestion in Goals; nearest-deadline countdown under the tag; keep the screen awake while you focus; keyboard shortcuts sheet (?); notes journal (History); focus quality by subject (Progress); Goals sliders you set stay put and Enter applies a share; chart values no longer have lines running through them (new readability check); sentence case and consistent wording throughout; smooth round buttons. Away detection is built but switched off.
 - **v4.12** Goals share mode: type an exact percentage next to each slider (the others rebalance to 100%).
 - **v4.11** Goals: set per-tag weekly goals in hours or as shares of your weekly goal, with sliders that always add up to 100%.
 - **v4.10** Step back through earlier days on the home dial with small ‹ › arrows (or the arrow keys); starting a session returns to today.

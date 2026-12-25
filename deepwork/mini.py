@@ -88,10 +88,10 @@ class Mini(tk.Toplevel):
         if paused:
             if a.on_break and a.break_s:
                 left = a.break_s - a.cur_pause
-                side, side_col = ((f"break {fmt(math.ceil(left))}", AMBER) if left > 0
-                                  else (f"break +{fmt(int(-left))}", RED))
+                side, side_col = ((f"Break {fmt(math.ceil(left))}", AMBER) if left > 0
+                                  else (f"Break +{fmt(int(-left))}", RED))
             else:
-                side, side_col = (f"break {fmt(a.cur_pause)}" if a.on_break else f"paused {fmt(a.cur_pause)}"), AMBER
+                side, side_col = (f"Break {fmt(a.cur_pause)}" if a.on_break else f"Paused {fmt(a.cur_pause)}"), AMBER
         width = 32 * k + tkfont.Font(font=f_time).measure(text) + 14 * k
         if side:
             width += tkfont.Font(font=a.f_small).measure(side) + 12 * k

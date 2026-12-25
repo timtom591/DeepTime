@@ -7,7 +7,7 @@ from tkinter import filedialog
 
 from .config import (BG, PANEL, FG, DIM, GRID, GREEN, RED, ACCENT, ACCENT2, DATA_DIR, APP_VERSION, THEME_CHOICES, THEME_FILE,
                      THEME)
-from .util import mix
+from .util import mix, dur
 from .focus import SOUNDS, parse_app_list, visible_apps, parse_schedule, next_due
 from .editor import _Dialog
 from .widgets import Choice, link, HintEntry, Card, Switch, Segmented
@@ -122,6 +122,7 @@ class SettingsDialog(_Dialog):
         if {v for v, _ in options} == {True, False} and all(isinstance(v, bool) for v, _ in options):
             Switch(f, app.setting(key), lambda v, key=key: self._set(key, v), k).pack(side="right")
         else:
+            options = [(v, lab[:1].upper() + lab[1:] if isinstance(lab, str) else lab) for v, lab in options]   # sentence case
             seg = Segmented(f, options, app.setting(key), None, self.f_small, k, bg=PANEL)
             seg.on_change = lambda v, key=key, seg=seg: (seg.set(v), self._set(key, v))
             seg.pack(side="right", padx=(int(16 * k), 0))
@@ -233,6 +234,9 @@ class SettingsDialog(_Dialog):
         self.row("Opacity", "mini_alpha", [(1.0, "100%"), (0.92, "92%"), (0.8, "80%"), (0.65, "65%")])
         self.section("Timer window")
         self.row("Today's plan on the timer", "show_plan", [(True, "on"), (False, "off")])
+        self.row("Keep the screen awake while you focus", "keep_awake", [(True, "on"), (False, "off")])
+        link(self.line(), "Show all keyboard shortcuts", lambda: ShortcutsDialog(self, self.app), self.f_ui,
+             ACCENT2).pack(side="left")
 
     def _page_appearance(self):
         self.section("Look")
@@ -381,10 +385,10 @@ class BlockDialog(_Dialog):
         self.caption("Or type its program name, e.g. discord.exe", pady=(14, 2))
         row = tk.Frame(self, bg=BG)
         row.pack(fill="x")
-        self.entry = HintEntry(row, self.f_small, "program name", width=24)
+        self.entry = HintEntry(row, self.f_small, "Program name", width=24)
         self.entry.pack(side="left", ipady=2)
         self.entry.bind("<Return>", lambda e: self._add(self.entry.value()))
-        link(row, "add", lambda: self._add(self.entry.value()), self.f_ui, ACCENT2).pack(side="left", padx=10)
+        link(row, "Add", lambda: self._add(self.entry.value()), self.f_ui, ACCENT2).pack(side="left", padx=10)
         self.footer([("done", self.destroy, ACCENT2, "left")])
         self.render()
 
@@ -392,7 +396,7 @@ class BlockDialog(_Dialog):
         for w in self.list.winfo_children() + self.picks.winfo_children():
             w.destroy()
         if not self.names:
-            tk.Label(self.list, text="nothing blocked yet", bg=BG, fg=DIM, font=self.f_small, anchor="w").pack(fill="x")
+            tk.Label(self.list, text="Nothing blocked yet", bg=BG, fg=DIM, font=self.f_small, anchor="w").pack(fill="x")
         for n in self.names:
             r = tk.Frame(self.list, bg=BG)
             r.pack(fill="x", pady=1)
@@ -438,7 +442,7 @@ class ScheduleDialog(_Dialog):
         self.caption("At the time, the timer comes forward with the tag and countdown ready. It never starts on its own.")
         self.rows = tk.Frame(self, bg=BG)
         self.rows.pack(fill="x", pady=(4, 0))
-        link(self, "+ add a time", self._add, self.f_ui, ACCENT2).pack(anchor="w", pady=(10, 0))
+        link(self, "+ Add a time", self._add, self.f_ui, ACCENT2).pack(anchor="w", pady=(10, 0))
         self.footer([("done", self.destroy, ACCENT2, "left")])
         self.render()
 
@@ -446,7 +450,7 @@ class ScheduleDialog(_Dialog):
         for w in self.rows.winfo_children():
             w.destroy()
         if not self.items:
-            tk.Label(self.rows, text="nothing scheduled yet", bg=BG, fg=DIM, font=self.f_small, anchor="w").pack(fill="x")
+            tk.Label(self.rows, text="Nothing scheduled yet", bg=BG, fg=DIM, font=self.f_small, anchor="w").pack(fill="x")
         tags = self.app.store.tags()
         for i, it in enumerate(self.items):
             r = tk.Frame(self.rows, bg=BG)
@@ -459,7 +463,7 @@ class ScheduleDialog(_Dialog):
             e.pack(side="left", padx=(12, 8), ipady=1)
             e.bind("<Return>", lambda ev, i=i, e=e: self._set_time(i, e))
             e.bind("<FocusOut>", lambda ev, i=i, e=e: self._set_time(i, e))
-            Choice(r, self.f_small, [(None, "no tag")] + [(t, "#" + t) for t in tags[:6]], it["tag"],
+            Choice(r, self.f_small, [(None, "No tag")] + [(t, "#" + t) for t in tags[:6]], it["tag"],
                    lambda v, i=i: self._set(i, "tag", v)).pack(side="left", padx=(0, 8))
             Choice(r, self.f_small, [(0, "reminder"), (25, "25m"), (50, "50m"), (90, "90m")], it["minutes"],
                    lambda v, i=i: self._set(i, "minutes", v)).pack(side="left")
@@ -532,3 +536,45 @@ class RestoreDialog(_Dialog):
                                "Your current data is kept as a copy, and the app restarts.", parent=self):
             self.app.store.restore(backup, label="replaced")
             self.app.restart()
+
+
+
+class ShortcutsDialog(_Dialog):
+    """Every keyboard shortcut and mini-mode gesture on one sheet (press ? on the timer)."""
+    KEYS = [("Space", "Start, pause or resume"), ("B", "Take a break"), ("M", "Mini mode"),
+            ("\u2190  \u2192", "Earlier days on the dial"), ("1 \u2013 5", "Rate the session you just finished"),
+            ("Ctrl+Z", "Undo stopping a session"), ("F11", "Full screen (or the window\u2019s maximise button)"),
+            ("Esc", "Leave full screen"), ("?", "This sheet")]
+    MINI = [("Click", "Start, pause or resume"), ("Double-click", "Back to the full window"),
+            ("Right-click", "Back to the full window"), ("Drag", "Move it")]
+
+    def __init__(self, master, app):
+        super().__init__(master, app, "Keyboard shortcuts")
+        hk = app.setting("hotkey")
+        keys = list(self.KEYS)
+        if hk and hk != "off":
+            keys.insert(1, ({"insert": "Insert", "pause": "Pause", "scroll": "Scroll Lock", "f8": "F8"}.get(hk, hk),
+                            "Pause or resume from any app"))
+        for title, rows in (("On the timer", keys), ("Mini mode", self.MINI)):
+            tk.Label(self, text=title.upper(), bg=BG, fg=DIM, font=self.f_small, anchor="w").pack(fill="x", pady=(10, 3))
+            for k, what in rows:
+                r = tk.Frame(self, bg=BG)
+                r.pack(fill="x", pady=1)
+                tk.Label(r, text=k, bg=mix(FG, BG, 0.86), fg=FG, font=self.f_small, padx=8, pady=1).pack(side="left")
+                tk.Label(r, text=what, bg=BG, fg=FG, font=self.f_small, anchor="w").pack(side="left", padx=(10, 0))
+        self.footer([("done", self.destroy, ACCENT2, "left")])
+        self.bind("<Escape>", lambda e: self.destroy())
+
+
+
+class IdlePrompt(_Dialog):
+    """You came back after a while with no keyboard or mouse: was that time focus?"""
+
+    def __init__(self, master, app, away, on_remove):
+        super().__init__(master, app, "Still focusing?")
+        self.caption(f"There was no keyboard or mouse for {dur(away)} during this session. If you were reading or "
+                     "working on paper, keep it. If you were away, make it a pause so your focus stays honest.")
+        self.footer([("Make it a pause", lambda: (self.destroy(), on_remove()), ACCENT2, "left"),
+                     ("Keep it as focus", self.destroy, DIM, "left")])
+        self.bind("<Escape>", lambda e: self.destroy())
+        self.after(120000, lambda: self.winfo_exists() and self.destroy())   # unanswered: keep it, quietly
