@@ -318,9 +318,11 @@ class Stats(ChartsMixin, TodayMixin, ReviewMixin, CalendarMixin, AnalysisMixin, 
             self.W = max(self.MIN_W, cw / self.k - 2 * self.X)
         self._drawn_w = cw
         self.today = today = date.today()
-        self.days = self.period or max(1, (today - (min(self.by_day) if self.by_day else today)).days + 1)
-        if self.by_day and self.period:                  # a period never reaches back before your first session,
-            self.days = min(self.days, (today - min(self.by_day)).days + 1)   # so empty months don't dilute it
+        # the first session of ALL your data (not the selected tag): filtering a tag must never change the period
+        first = min((x[0].date() for x in self.all_ss), default=today)
+        self.days = self.period or max(1, (today - first).days + 1)
+        if self.all_ss and self.period:                  # a period never reaches back before your first session,
+            self.days = min(self.days, (today - first).days + 1)   # so empty months don't dilute it
         self.cutoff = today - timedelta(days=self.days - 1)
         self.cut_dt = datetime.combine(self.cutoff, datetime.min.time())
         y = self._header(28)
