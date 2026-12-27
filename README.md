@@ -1,72 +1,157 @@
-# Deep Work
+<p align="center"><img src="docs/images/timer-day-dial.png" width="380" alt="DeepTime: your day around a 24-hour dial"></p>
 
-**[Documentation with screenshots](docs/README.md)**: how the app works, page by page.
+<h1 align="center">DeepTime</h1>
 
+<p align="center"><b>A focus timer for Windows that shows honestly how much deep work you do, and when.</b><br>
+A mirror, not a blocker: it times your sessions, draws your day around the clock, and turns it into stats you can learn from.</p>
 
-A minimal Windows deep-work timer with rich logging and Anki-style stats.
+<p align="center">
+<a href="#your-day-around-the-clock">Tour</a> ·
+<a href="#getting-started">Getting started</a> ·
+<a href="docs/README.md">Full guide</a> ·
+<a href="#for-developers">Developers</a>
+</p>
 
-## Run
+*Screenshots use made-up demo data (Maths, Economics, Reading).*
 
-    python run.py                                        # from source
-    powershell -ExecutionPolicy Bypass -File build.ps1   # test, build app\DeepWork\DeepWork.exe, launch
+---
+
+## Your day around the clock
+
+When nothing is running, the ring is a **24-hour dial**: 00:00 at the bottom, 12:00 at the top. Every stretch of focus
+is an arc in its subject's colour, the white line is *now*, and the small **‹ ›** arrows step back through earlier days.
+In countdown mode the dial previews **when you'll finish**.
+
+<p>
+<img src="docs/images/timer-yesterday.png" width="330" alt="An earlier day on the dial">
+<img src="docs/images/countdown-preview.png" width="330" alt="A countdown showing when it ends">
+</p>
+
+## Focus sessions
+
+**Start** a timer or a countdown for a subject, **pause** for interruptions or take a timed **break**. Pauses, breaks and
+sleep never count as focus. While you work, the ring fills against your usual session length; afterwards you can rate
+your focus and leave a note. Focus cycles, strict countdowns, focus sounds and app blocking are there if you want them.
+
+<p>
+<img src="docs/images/timer-running.png" width="300" alt="A session running">
+<img src="docs/images/timer-paused.png" width="300" alt="Paused">
+<img src="docs/images/after-session.png" width="300" alt="After a session">
+</p>
+
+**Mini mode** keeps a small pill on top while you work: click to pause, double-click for the full window.
+
+<img src="docs/images/mini-mode.png" width="260" alt="Mini mode">
+
+## Stats in six pages
+
+**Today** (every session as a timeline: focus in the subject's colour, pauses and breaks striped), **Progress**
+(this week, streak, focus efficiency, subjects, focus quality), **Trends**, **When** you focus best, **Patterns** in
+your sessions and pauses, and **History** (records, recent sessions, your notes journal).
+
+<p>
+<img src="docs/images/stats-today.png" width="440" alt="Stats: Today">
+<img src="docs/images/stats-progress.png" width="440" alt="Stats: Progress">
+</p>
+<p>
+<img src="docs/images/stats-when.png" width="440" alt="Stats: When you focus best">
+<img src="docs/images/stats-patterns.png" width="440" alt="Stats: Patterns">
+</p>
+
+## Reports you can share
+
+The **Today report**, **Weekly report** and **Year in review** each have *Copy as image*, ready to paste anywhere.
+
+<p>
+<img src="docs/images/report-today.png" width="290" alt="Today report">
+<img src="docs/images/report-weekly.png" width="290" alt="Weekly report">
+<img src="docs/images/report-year.png" width="290" alt="Year in review">
+</p>
+
+## Goals that fit how you study
+
+Daily and weekly goals (with a suggestion based on your last four weeks), per-subject goals as hours or as **shares
+that always add up to 100%**, deadlines that tell you how much a day is left, and rest days that don't break a streak.
+
+<img src="docs/images/goals.png" width="560" alt="Goals in share mode">
+
+## Private by design
+
+Everything stays on your PC. Only session times, pauses, breaks, tags, ratings and notes are recorded: **no window
+titles, keystrokes, mouse activity or screenshots**. Daily backups, one-click restore, and crash recovery that saves a
+running session every minute. Press **?** on the timer for every keyboard shortcut.
+
+---
+
+## Getting started
+
+1. Download the zip, **right-click > Extract All**, and run **DeepWork.exe**.
+2. If Windows says *"Windows protected your PC"*, click **More info > Run anyway** (once).
+3. A short welcome asks for your daily goal and your subjects. Pick a subject, press **Start**.
+
+**Updating:** close the old version, extract the new zip and run it. Your data lives in
+`C:\Users\<you>\Deepwork\data`, so it carries over (a backup is taken first).
+
+**Full guide with every screen:** [docs/README.md](docs/README.md): [the timer](docs/timer.md) ·
+[stats](docs/stats.md) · [reports](docs/reports.md) · [goals](docs/goals.md) · [settings](docs/settings.md) ·
+[your data](docs/data.md) · [FAQ](docs/faq.md)
+
+---
+
+## For developers
+
+<details>
+<summary><b>Run, build, code layout, data and release checks</b></summary>
+
+### Run and build
+
+    python run.py                                      # from source
+    powershell -ExecutionPolicy Bypass -File build.ps1 # test, build app\DeepWork\DeepWork.exe, launch
 
 `build.ps1` closes the running app gracefully first, so a session in progress is saved.
 
-## Layout
-
-    run.py                 entry point (also what PyInstaller builds)
-    deepwork/config.py     paths, constants, colours
-    deepwork/util.py       formatting, time maths, parsing (pure functions)
-    deepwork/winapi.py     DPI awareness
-    deepwork/store.py      all SQLite access and schema migrations
-    deepwork/widgets.py    shared dark widgets, tag menu
-    deepwork/editor.py     add/edit/delete session dialog, goals dialog
-    deepwork/stats.py      statistics window
-    deepwork/app.py        main timer window
-    tests/                 python -m unittest discover -s tests -t .
-    analysis/              Jupyter notebook (regenerate with tools/make_notebook.py)
-
-## Data
-
-`data/deepwork.db` (SQLite) with daily backups in `data/backups/` (last 14 days). Kept out of git.
-Stats → export writes every table as CSV to `exports/<timestamp>/`.
-
-Tables: `sessions`, `events` (start/pause/resume/stop/sleep gap), `tags` (with colours), `goals`,
-`deadlines`, `settings`. Views: `v_sessions`, `v_focus_intervals`.
-Nothing about your keyboard, mouse or other windows is recorded.
-
-
-A session lives in memory and is written once when it stops, when the window closes, or when
-Windows logs off, restarts or shuts down.
-
-## Versions
-
-`vX.Y`: X for major changes, Y for minor ones. Every version is a git tag; see CHANGELOG.md.
-
-
-## Where things live
+### Where things live
 
 | File | What it does |
 |---|---|
-| `deepwork/app.py` | Main timer window and everything it runs (sounds, blocking, schedule, calendar line, undo stop) |
-| `deepwork/stats/base.py` | Stats window: setup, drawing helpers, scrolling, filters, jump bar |
-| `deepwork/stats/today.py` | All time, Overview, Today, Plan, Goals, Deadlines |
-| `deepwork/stats/review.py` | Review, Personal records, Recent sessions, search |
-| `deepwork/stats/calendar.py` | Calendar year / month / week |
+| `run.py` | Entry point (also what PyInstaller builds) |
+| `deepwork/app.py` | Main timer window and everything it runs (sounds, blocking, schedule, undo, keep-awake) |
+| `deepwork/dial.py` | The smooth (anti-aliased) ring, switches and round buttons |
+| `deepwork/mini.py` | Mini mode |
+| `deepwork/report.py` | Today report, Weekly report, Year in review, Copy as image |
+| `deepwork/settings.py` | Settings (sidebar of categories), schedule, blocked apps, restore, shortcuts dialogs |
+| `deepwork/editor.py` | Session, session details, goals, trash and search dialogs |
+| `deepwork/stats/base.py` | Stats window: pages, drawing helpers, scrolling, filters |
+| `deepwork/stats/today.py` | Overview, Today, Plan, Goals, Deadlines |
+| `deepwork/stats/review.py` | Review, subjects, focus quality, records, recent sessions, notes |
 | `deepwork/stats/analysis.py` | Focus time, When you focus best, Session patterns, Tags, By tag, Badges |
-| `deepwork/stats/charts.py` | Bars, lines and goal lines shared by the sections |
-| `deepwork/stats/common.py` | The list of sections, layout helpers, the sections dialog |
-| `deepwork/insights.py` | The maths behind the stats (pure functions, no window code; tested in tests/test_insights.py) |
+| `deepwork/stats/calendar.py`, `charts.py`, `common.py` | Calendar, shared charts, the list of sections |
+| `deepwork/insights.py` | The maths behind the stats (pure functions, tested in `tests/test_insights.py`) |
 | `deepwork/store.py` | All database access (the UI never touches SQL) |
-| `deepwork/plan.py` | Today's plan |
-| `deepwork/focus.py` | Focus sounds, app blocker, calendar parser, schedule, badges |
-| `deepwork/settings.py`, `editor.py` | Settings, session, goals, trash and search dialogs |
-| `deepwork/widgets.py`, `util.py`, `config.py`, `winapi.py`, `mini.py` | Shared widgets, helpers, constants and themes, Windows-only code, mini mode |
+| `deepwork/plan.py`, `focus.py`, `onboarding.py` | Today's plan; sounds, blocker, calendar, schedule, badges; welcome |
+| `deepwork/widgets.py`, `util.py`, `config.py`, `winapi.py`, `logo.py` | Shared widgets, helpers, settings and themes, Windows calls, logo |
+| `tests/` | `python -m unittest discover -s tests -t .` |
+| `tools/` | Checks (snapshot, visual, readability, bug hunt), demo data and docs screenshots |
 
-## Safety checks before every release
+### Data
+
+`data/deepwork.db` (SQLite), with daily backups in `data/backups/` (last 14). Kept out of git.
+Tables: `sessions`, `events` (start/pause/resume/stop/sleep gap), `tags`, `goals`, `goal_history`, `deadlines`,
+`calendar_events`, `settings`. Stats > ⋯ > Export writes every table as CSV.
+
+### Versions
+
+`vX.Y`: X for major changes, Y for minor ones. Every version is a git tag; see `CHANGELOG.md`. Ideas for later are in
+`IDEAS.md`.
+
+### Checks before every release
 
 1. `python -m pyflakes deepwork tests tools`
-2. `python -m unittest discover -s tests -t .` (includes the snapshot test: every number and label on the timer and 7 stats views)
+2. `python -m unittest discover -s tests -t .` (includes the snapshot of every number and label on the timer and stats)
 3. `python tools/visual_check.py few` and `... many` (no overlapping or cut-off text)
-4. `python tools/bug_hunt.py` (empty, odd and real-data cases plus random actions: must report 0 problems)
-5. If a change is meant to alter the screens: `python tools/snapshot.py record`
+4. `python tools/readability.py` (no text drawn over bars, lines or shapes)
+5. `python tools/bug_hunt.py` (must report 0 problems)
+6. If a change is meant to alter the screens: `python tools/snapshot.py record`
+7. If it changes how the app looks: `python tools/docs_shots.py` (refreshes the screenshots here)
+
+</details>
