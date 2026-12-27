@@ -284,6 +284,15 @@ def round_rect(c, x0, y0, x1, y1, r, **kw):
     return c.create_polygon(pts, smooth=True, **kw)
 
 
+def smooth_rr(c, x0, y0, x1, y1, r, fill, tags=()):
+    """round_rect, but anti-aliased (an image drawn 3x and scaled down), like the dial and the switches."""
+    from .dial import round_rect_image
+    img = round_rect_image(c, x1 - x0, y1 - y0, r, fill)
+    if img is None:
+        return round_rect(c, x0, y0, x1, y1, r, fill=fill, outline="", tags=tags)
+    return c.create_image(x0, y0, image=img, anchor="nw", tags=tags)
+
+
 class Segmented(tk.Canvas):
     """Apple-style segmented control: a rounded track with the chosen option on a lighter pill."""
 
@@ -341,10 +350,10 @@ class Segmented(tk.Canvas):
     def draw(self, highlight=None):
         self.delete("all")
         h = self.h
-        round_rect(self, 1, 1, sum(self.widths) + 3, h + 3, h / 2, fill=mix(FG, BG, 0.86), outline="")
+        smooth_rr(self, 1, 1, sum(self.widths) + 3, h + 3, h / 2, mix(FG, BG, 0.86))
         hl = highlight or self._span(self.value)
         if hl:
-            round_rect(self, hl[0] + 1, 3, hl[0] + hl[1] - 1, h + 1, (h - 2) / 2, fill=mix(FG, BG, 0.70), outline="")
+            smooth_rr(self, hl[0] + 1, 3, hl[0] + hl[1] - 1, h + 1, (h - 2) / 2, mix(FG, BG, 0.70))
         x = 2
         for (val, lab), w in zip(self.options, self.widths):
             self.create_text(x + w / 2, h / 2 + 2, text=lab, fill=FG if val == self.value else DIM, font=self.font)
@@ -420,7 +429,7 @@ class Card(tk.Canvas):
         w = max(self.winfo_width(), iw)
         self.itemconfig(self.win, width=w - 2 * self.pad)
         self.delete("bg")
-        round_rect(self, 0, 0, w, ih, self.r, fill=PANEL, outline="", tags="bg")
+        smooth_rr(self, 0, 0, w, ih, self.r, PANEL, tags="bg")
         self.tag_lower("bg")
 
 
@@ -484,7 +493,7 @@ class PillLabel(tk.Canvas):
         h = int(self.cget("height"))
         w = self._f.measure(self._text) + int(36 * self.k)
         super().config(width=w)
-        round_rect(self, 1, 1, w - 1, h - 1, (h - 2) / 2, fill=self._fill, outline="")
+        smooth_rr(self, 1, 1, w - 1, h - 1, (h - 2) / 2, self._fill)
         self.create_text(w / 2, h / 2, text=self._text, fill=self._fg, font=self._font)
 
     def config(self, cnf=None, **kw):
@@ -563,7 +572,7 @@ class PillButton(tk.Canvas):
         else:
             fill = mix(FG, BG, 0.80 if hover else 0.86)
             fg = config.RED if self.kind == "destructive" else FG
-        round_rect(self, 1, 1, w - 1, h - 1, (h - 2) / 2, fill=fill, outline="")
+        smooth_rr(self, 1, 1, w - 1, h - 1, (h - 2) / 2, fill)
         self.create_text(w / 2, h / 2, text=self._text, fill=fg, font=self._font)
 
     def config(self, cnf=None, **kw):

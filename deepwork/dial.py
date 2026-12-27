@@ -165,3 +165,25 @@ def round_button_image(widget, size, fill, ring):
             _button_cache.clear()
         _button_cache[key] = img
     return img
+
+
+_rr_cache = {}
+
+
+def round_rect_image(widget, w, h, r, fill):
+    """A filled rounded rectangle (pills, segmented controls, cards) drawn smooth. Cached. None without Pillow."""
+    w, h = int(round(w)), int(round(h))
+    if Image is None or w < 2 or h < 2 or not fill:
+        return None
+    key = (id(widget.tk), w, h, round(r, 1), fill)
+    img = _rr_cache.get(key)
+    if img is None:
+        ss = 3
+        rgb = tuple(v // 256 for v in widget.winfo_rgb(fill)) + (255,)
+        im = Image.new("RGBA", (w * ss, h * ss), (0, 0, 0, 0))
+        ImageDraw.Draw(im).rounded_rectangle((0, 0, w * ss - 1, h * ss - 1), radius=max(0, min(r, h / 2, w / 2)) * ss, fill=rgb)
+        img = ImageTk.PhotoImage(im.resize((w, h), Image.BOX), master=widget)
+        if len(_rr_cache) > 3000:                          # only ever hit after thousands of distinct sizes
+            _rr_cache.clear()
+        _rr_cache[key] = img
+    return img
