@@ -25,6 +25,9 @@ class Stats(ChartsMixin, TodayMixin, ReviewMixin, CalendarMixin, AnalysisMixin, 
     W, X = 720, 40   # drawing width (recomputed from the window on every draw) and left margin
 
     MIN_W = 640      # narrowest layout; below this the tables would overlap
+    MAX_W = 1100     # widest a section gets: past this, wider windows centre the content...
+    COL_MIN = 640    # ...and once two sections of at least this width (the narrowest layout) fit, side by side
+    GAP = 40         # between the two columns
 
     def __init__(self, app):
         super().__init__(app)
@@ -314,8 +317,14 @@ class Stats(ChartsMixin, TodayMixin, ReviewMixin, CalendarMixin, AnalysisMixin, 
         self.sub_end = {}
         self.tip_restore = {}                        # summary lines that double as hover read-outs
         cw = c.winfo_width()
-        if cw > 1:                                   # fit the layout to the window width
-            self.W = max(self.MIN_W, cw / self.k - 2 * self.X)
+        X0 = 40                                      # the window's side margin
+        avail = (cw / self.k - 2 * X0) if cw > 1 else self.W
+        self.cols = 2 if avail >= 2 * self.COL_MIN + self.GAP else 1
+        col_w = ((avail - self.GAP) / 2 if self.cols == 2 else avail)
+        col_w = max(self.MIN_W, min(self.MAX_W, col_w))
+        span = self.cols * col_w + (self.cols - 1) * self.GAP
+        left = X0 + max(0.0, (avail - span) / 2)     # centred when the window is wider than the content
+        self.X, self.W = left, span                   # the header spans everything
         self._drawn_w = cw
         self.today = today = date.today()
         # the first session of ALL your data (not the selected tag): filtering a tag must never change the period
@@ -326,9 +335,14 @@ class Stats(ChartsMixin, TodayMixin, ReviewMixin, CalendarMixin, AnalysisMixin, 
         self.cutoff = today - timedelta(days=self.days - 1)
         self.cut_dt = datetime.combine(self.cutoff, datetime.min.time())
         y = self._header(28)
+        self.W = col_w
+        col_y = [y] * self.cols                       # sections go into whichever column is shorter
         self.anchors, self.anchor_h = {}, {}
         for key, shown in self._page_layout():         # this page's sections (hidden ones skipped)
             if shown:
+                col = min(range(self.cols), key=lambda i: col_y[i])
+                self.X = left + col * (col_w + self.GAP)
+                y = col_y[col]
                 y0 = y
                 first = len(c.find_all())
                 y = getattr(self, SECTION_FN[key])(y)
@@ -349,8 +363,11 @@ class Stats(ChartsMixin, TodayMixin, ReviewMixin, CalendarMixin, AnalysisMixin, 
                     c.tag_lower(card)
                     y = bottom + 18 + 20 + 18          # card padding, gap between cards, next card's top padding
                     self.anchor_h[key] = y - y0
+                col_y[col] = y
+        y = max(col_y)
+        self.X = left                                 # back to the first column for anything drawn later
         c.scale("all", 0, 0, self.k, self.k)
-        c.config(scrollregion=(0, 0, (self.W + 2 * self.X) * self.k, (y + 20) * self.k))
+        c.config(scrollregion=(0, 0, (left + span + X0) * self.k, (y + 20) * self.k))
         self._build_jump()
 
     # ------------------------------------------------------------ sections, jump bar
