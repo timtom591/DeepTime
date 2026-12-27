@@ -1,5 +1,8 @@
 # Deep Work
 
+**[Documentation with screenshots](docs/README.md)**: how the app works, page by page.
+
+
 A minimal Windows deep-work timer with rich logging and Anki-style stats.
 
 ## Run

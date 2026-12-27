@@ -1,0 +1,79 @@
+"""Demo data for screenshots and docs: six weeks of believable study in three generic subjects.
+Usage: python tools/demo_data.py OUT.db"""
+import random
+import sys
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from deepwork.store import Store      # noqa: E402
+from deepwork.util import now_iso     # noqa: E402
+
+TAGS = [("Maths", "#4DA3FF"), ("Economics", "#FF9F0A"), ("Reading", "#30D158")]
+NOTES = ["problem set 3", "past paper Q1-Q4", "lecture 7 notes", "chapter 5 summary", "revision cards",
+         "finished the proofs", "essay plan", "mock exam", None, None, None]
+
+
+def session(s, start, tag, chunks, rating=None, note=None, mode="timer"):
+    """chunks: list of ('f', minutes) focus, ('p', minutes) pause, ('b', minutes) break."""
+    t, el, ev, paused, n_p = start, 0.0, [(now_iso(start), "start", 0.0, None)], 0.0, 0
+    for kind, mins in chunks:
+        if kind == "f":
+            t += timedelta(minutes=mins)
+            el += mins * 60
+        else:
+            ev.append((now_iso(t), "pause", round(el, 3), mins * 60 if kind == "b" else None))
+            t += timedelta(minutes=mins)
+            ev.append((now_iso(t), "resume", round(el, 3), None))
+            paused += mins * 60
+            n_p += kind == "p"
+    ev.append((now_iso(t), "stop", round(el, 3), None))
+    s.save_session(dict(start_ts=now_iso(start), end_ts=now_iso(t), duration_s=int(el), mode=mode, completed=1,
+                        status="done", label=tag, focus_rating=rating, pause_count=n_p, paused_s=int(paused),
+                        note=note), ev, [])
+    return t
+
+
+def build(path):
+    rnd = random.Random(26)
+    s = Store(path)
+    for name, colour in TAGS:
+        s.add_tag(name)
+        s.set_tag_color(name, colour)
+    now = datetime.now()
+    for back in range(42, -1, -1):
+        day = date.today() - timedelta(days=back)
+        if day.weekday() == 6 and rnd.random() < 0.8:          # Sundays mostly off
+            continue
+        n = rnd.choice([2, 3, 3, 4]) if day.weekday() < 5 else rnd.choice([1, 2])
+        t = datetime(day.year, day.month, day.day, rnd.choice([8, 9, 9, 10]), rnd.choice([0, 15, 30, 45]))
+        for _ in range(n):
+            tag = rnd.choices([x[0] for x in TAGS], weights=[4, 4, 2])[0]
+            chunks = []
+            for _ in range(rnd.randint(1, 4)):
+                chunks.append(("f", rnd.randint(12, 35)))
+                if rnd.random() < 0.7:
+                    chunks.append(("p", rnd.randint(2, 9)))
+            if rnd.random() < 0.3:
+                chunks.insert(len(chunks) // 2, ("b", rnd.choice([5, 10])))
+            chunks.append(("f", rnd.randint(10, 30)))
+            length = sum(m for _, m in chunks)
+            if t + timedelta(minutes=length) > now - timedelta(minutes=20):
+                break
+            t = session(s, t, tag, chunks, rnd.choice([None, None, 3, 3.5, 4, 4.5, 5]), rnd.choice(NOTES))
+            t += timedelta(minutes=rnd.randint(20, 120))
+            if t.hour >= 21:
+                break
+    s.set_goal("", "day", 4 * 3600)
+    s.set_goal("", "week", 22 * 3600)
+    for tag, hours in (("Maths", 9), ("Economics", 8), ("Reading", 5)):
+        s.set_goal(tag, "week", hours * 3600)
+    s.set_deadline("Economics", 20 * 3600, date.today() + timedelta(days=18), date.today() - timedelta(days=14))
+    s.set("welcomed", "1")
+    s.set("opt_hotkey", "off")                                # no global key: the demo never fights a running app
+    s.close()
+
+
+if __name__ == "__main__":
+    build(Path(sys.argv[1]))
+    print("demo data written to", sys.argv[1])
