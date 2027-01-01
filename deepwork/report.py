@@ -71,7 +71,16 @@ class _Report(Page):
         self.copy_btn = self.footer([("copy as image", self._copy, ACCENT2, "left")])["copy as image"]
 
     def _copy(self):
-        ok = copy_widget_image(self.c, self.view)           # all of it, even the part you'd have to scroll to
+        c, arrows, pad = self.c, set(), 8 * self.k            # the picture is for sharing: leave out the arrow buttons
+        for i in c.find_all():
+            if c.type(i) == "text" and c.itemcget(i, "text") in ("\u2039", "\u203a"):
+                x0, y0, x1, y1 = c.bbox(i)
+                arrows |= set(c.find_overlapping(x0 - pad, y0 - pad, x1 + pad, y1 + pad))
+        for i in arrows:
+            c.itemconfig(i, state="hidden")
+        ok = copy_widget_image(c, self.view)                # all of it, even the part you'd have to scroll to
+        for i in arrows:
+            c.itemconfig(i, state="normal")
         self.copy_btn.config(text="Copied \u2713" if ok else "Couldn\u2019t copy")
         self.after(2000, lambda: self.copy_btn.winfo_exists() and self.copy_btn.config(text="Copy as image"))
 
@@ -378,9 +387,21 @@ class YearReview(_Report):
     """The year on one page: totals, the best of it, hours per month and your subjects. Copy as image."""
 
     def __init__(self, app, year=None):
-        self.year = year or date.today().year
+        today = date.today()
+        self.years = sorted({x[0].year for x in app.store.sessions()} | {today.year})
+        # in January it's last year you want to look back on
+        self.year = year or (today.year - 1 if today.month == 1 and today.year - 1 in self.years else today.year)
         super().__init__(app, f"{self.year} in review")
+        self.bind("<Left>", lambda e: self.step(-1))
+        self.bind("<Right>", lambda e: self.step(1))
         self.draw()
+
+    def step(self, d):
+        i = self.years.index(self.year) + d if self.year in self.years else -1
+        if 0 <= i < len(self.years):
+            self.year = self.years[i]
+            self.draw()
+            self.view.yview_moveto(0)
 
     def draw(self):
         from statistics import median
@@ -390,6 +411,13 @@ class YearReview(_Report):
         colours = st.tag_colors()
         col = lambda t: (colours.get(t) or ACCENT) if t else mix(FG, PANEL, 0.45)
         self.text(24, 36, f"{self.year} in review", FG, (app.ui, 22, "bold"))
+        for x, lab, d, on in ((W - 74, "\u2039", -1, self.year > self.years[0]), (W - 36, "\u203a", 1, self.year < self.years[-1])):
+            r = round_rect(c, x - 15, 21, x + 15, 51, 15, fill=mix(FG, BG, 0.88 if on else 0.94), outline="")
+            t = self.text(x, 36, lab, FG if on else mix(FG, BG, 0.7), self.f_head, "center")
+            for it in (r, t) if on else ():
+                c.tag_bind(it, "<Button-1>", lambda e, d=d: self.step(d))
+                c.tag_bind(it, "<Enter>", lambda e: c.config(cursor="hand2"))
+                c.tag_bind(it, "<Leave>", lambda e: c.config(cursor=""))
         self.text(24, 66, "your year of focus, so far" if self.year == date.today().year else "your year of focus", DIM, self.f_small)
         y = 96
         if not rows:

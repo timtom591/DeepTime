@@ -3,6 +3,27 @@ from ..config import ACCENT, ACCENT2, BG, DIM, FG, GREEN, GRID
 from ..util import dur, mix
 
 
+def label_spot(i, vals, x, y, w, h, top, half, goal=None, other=None, gap=14):
+    """Where a bar's value label goes so that it never covers another bar: (x, y, anchor). Above its own bar when
+    nothing taller is under the label. Otherwise the last bar's goes in the right margin, level with the top of the
+    bar, and any other bar's goes above the tallest one it would touch.
+    half: half the label's width; other: where the label already drawn is, so the two never meet."""
+    bw = w / len(vals)
+    level = lambda v: y + h - h * min(v, top) / top
+    mx = min(max(x + (i + 0.5) * bw, x + half), x + w - half)
+    first, last = max(0, int((mx - half - x) // bw)), min(len(vals) - 1, int((mx + half - x - 1e-9) // bw))
+    tallest = max(vals[first:last + 1])
+    clear = other is None or abs(other[0] - mx) >= 2 * half or abs(other[1] - (level(vals[i]) - 3)) >= gap
+    if tallest <= vals[i] and (clear or i < len(vals) - 1):
+        return mx, level(vals[i]) - 3, "s"
+    if i == len(vals) - 1:
+        at = min(level(vals[i]), y + h - 8)
+        if goal and abs(at - level(goal)) < gap:             # the goal's own label is in the margin too: sit next to it
+            at = level(goal) + (gap if at >= level(goal) else -gap)
+        return x + w + 6, at, "w"
+    return mx, level(tallest) - 3, "s"
+
+
 class ChartsMixin:
     """Chart drawing shared by the sections: bars, lines, plot, goal line. Mixed into Stats (see base.py)."""
 
@@ -144,12 +165,12 @@ class ChartsMixin:
                     seg = []
                 else:
                     seg += [x + (i + 0.5) * bw, y + h - h * min(v, top) / top]
-        for i in sorted(set(marks)):
-            if 0 <= i < len(vals) and vals[i] > 0:
-                lab = fmt_axis(vals[i])
-                hw = self.measure(lab) / 2 + 5                 # keep the label and its patch inside the chart
-                mx = min(max(x + (i + 0.5) * bw, x + hw), x + w - hw)
-                self.patch(self.text(mx, y + h - h * min(vals[i], top) / top - 3, lab, FG, anchor="s"))
+        spot = None
+        for i in sorted({i for i in marks if 0 <= i < len(vals) and vals[i] > 0}, key=lambda i: i == len(vals) - 1):
+            lab = fmt_axis(vals[i])                            # the last bar's comes last, so it can step aside
+            lx, ly, anchor = label_spot(i, vals, x, y, w, h, top, self.text_w(lab) / 2 + 5, goal, spot)
+            self.patch(self.text(lx, ly, lab, FG, anchor=anchor))
+            spot = (lx, ly)
         if cum and vals and sum(vals) > 0:
             total, run, pts = sum(vals), 0, []
             for i, v in enumerate(vals):

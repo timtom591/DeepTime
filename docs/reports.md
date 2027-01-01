@@ -21,6 +21,8 @@ Stats > *Weekly report*. The week's total vs your goal, each day by subject, and
 Stats > **⋯** > *Year in review*. Your year: total hours, days studied, best day and month, longest session,
 longest run, hours per month, subjects, and when you usually start and focus best.
 
+Use **‹ ›** (or the arrow keys) to look at other years. In January it opens on the year that just ended.
+
 ![Year in review](images/report-year.png)
 
 ---

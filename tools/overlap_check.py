@@ -1,4 +1,4 @@
-"""Text-on-text overlaps on every Stats page, at the window widths where space is tightest (one and two columns)
+"""Text over text, and labels hiding part of a bar, on every Stats page, at the window widths where space is tightest (one and two columns)
 and on every period, with over a year of demo data.
 Usage: python tools/overlap_check.py   -> must report 0 overlaps"""
 import os
@@ -30,6 +30,29 @@ def overlaps(c):
     return out
 
 
+def watch(sw):
+    """Record each draw's bars and label backgrounds (both before scaling). Returns hidden(): labels covering a bar."""
+    bars, boxes = [], []
+    draw, raster, patch = sw.draw, sw.raster, sw.patch
+
+    def new_draw(*a, **k):
+        bars.clear()
+        boxes.clear()
+        return draw(*a, **k)
+
+    def new_raster(x, y, w, h, rects, *a, **k):
+        bars.extend(r[:4] for r in rects)
+        return raster(x, y, w, h, rects, *a, **k)
+
+    def new_patch(item, pad=3):
+        bb = sw.c.bbox(item)
+        boxes.append((bb[0] - pad, bb[1] - 1, bb[2] + pad, bb[3] + 1, sw.c.itemcget(item, "text")))
+        return patch(item, pad)
+    sw.draw, sw.raster, sw.patch = new_draw, new_raster, new_patch
+    return lambda: [(b[4], "covers a bar") for b in boxes
+                    if any(min(b[2], r[2]) - max(b[0], r[0]) > 1 and min(b[3], r[3]) - max(b[1], r[1]) > 2 for r in bars)]
+
+
 tmp = Path(tempfile.mkdtemp())
 demo_data.build(tmp / "demo.db", days=430)         # long enough for month labels on 1Y and All
 enable_dpi_awareness()
@@ -38,6 +61,7 @@ for _ in range(5):
     app.update()
 app._open_stats()
 sw = app.stats_win
+hidden = watch(sw)
 SIDE = 80                                          # both margins
 switches = [sw.MIN_W + SIDE, sw.PAIR_MIN + SIDE, 2 * sw.COL_MIN + sw.GAP + SIDE, 2 * sw.PAIR_MIN + sw.GAP + SIDE]
 widths = {int(w * sw.k) + 2 for s in switches for w in (s, s + 25)}       # just past each layout switch
@@ -51,7 +75,7 @@ for width in sorted(widths):
         for name, days in (sw.PERIODS if page != "Today" else sw.PERIODS[:1]):       # Today has no period
             sw._set_period(days)
             app.update()
-            found = overlaps(sw.c)
+            found = overlaps(sw.c) + hidden()
             total += len(found)
             draws += 1
             if found:

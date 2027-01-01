@@ -312,13 +312,15 @@ class Store:
         """[(id, tag, name, rating 1-3 or None, rated day, focus s, last studied day)] in the order you listed them."""
         day = lambda ts: datetime.fromisoformat(ts).date() if ts else None
         q = (f"SELECT t.id, t.tag, t.name, t.rating, t.rated_ts, COALESCE(SUM(s.duration_s), 0), MAX(s.start_ts) "
-             f"FROM topics t LEFT JOIN sessions s ON s.topic_id = t.id AND s.{DONE}" + (" WHERE t.tag = ?" if tag else "")
+             f"FROM topics t LEFT JOIN sessions s ON s.topic_id = t.id AND s.{DONE} "
+             "WHERE t.tag NOT IN (SELECT name FROM tags WHERE archived = 1)" + (" AND t.tag = ?" if tag else "")
              + " GROUP BY t.id ORDER BY t.tag, t.pos")
         return [(i, t, n, r, day(rts), secs, day(last)) for i, t, n, r, rts, secs, last in self.c.execute(q, (tag,) if tag else ())]
 
     def todo_papers(self, tag=None):
         """[(id, tag, name, ticked by hand)] in the order you listed them."""
-        q = "SELECT id, tag, name, done_ts IS NOT NULL FROM todo_papers" + (" WHERE tag = ?" if tag else "") + " ORDER BY tag, pos"
+        q = "SELECT id, tag, name, done_ts IS NOT NULL FROM todo_papers WHERE tag NOT IN (SELECT name FROM tags WHERE archived = 1)" + (
+            " AND tag = ?" if tag else "") + " ORDER BY tag, pos"
         return self.c.execute(q, (tag,) if tag else ()).fetchall()
 
     def set_lines(self, table, tag, names):
@@ -463,18 +465,20 @@ class Store:
             self.delete_session(row[0])
 
     def search_sessions(self, text, n=100, tag=None):
-        """Sessions whose note or tag contains text (case-insensitive), newest first, in recent() form."""
+        """Sessions whose note, tag or topic contains text (case-insensitive), newest first, in recent() form."""
         safe = text.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         like = f"%{safe}%"
         q = ("SELECT id, start_ts, end_ts, duration_s, label, focus_rating, COALESCE(pause_count, 0), "
-             f"note, COALESCE(manual, 0) FROM sessions WHERE {DONE} AND (note LIKE ? ESCAPE '\\' OR label LIKE ? ESCAPE '\\')"
+             f"note, COALESCE(manual, 0) FROM sessions WHERE {DONE} AND (note LIKE ? ESCAPE '\\' OR label LIKE ? ESCAPE '\\' "
+             "OR topic_id IN (SELECT id FROM topics WHERE name LIKE ? ESCAPE '\\'))"
              + (" AND label = ?" if tag else "") + " ORDER BY start_ts DESC LIMIT ?")
-        return self.c.execute(q, (like, like, tag, n) if tag else (like, like, n)).fetchall()
+        return self.c.execute(q, (like, like, like) + ((tag,) if tag else ()) + (n,)).fetchall()
 
     def delete_session(self, sid):
         with self.c:
             self.c.execute("DELETE FROM samples WHERE session_id = ?", (sid,))
             self.c.execute("DELETE FROM events WHERE session_id = ?", (sid,))
+            self.c.execute("DELETE FROM pause_reasons WHERE session_id = ?", (sid,))
             self.c.execute("DELETE FROM sessions WHERE id = ?", (sid,))
 
     def total(self, since=None, tag=None):
@@ -724,7 +728,8 @@ class Store:
             if isinstance(v, str) and v[:1] in ("=", "+", "-", "@", "\t", "\r") and not re.fullmatch(r"[+-]?\d+(\.\d+)?", v):
                 return "'" + v
             return v
-        for table in ("sessions", "events", "tags", "goals", "goal_history", "deadlines"):
+        for table in ("sessions", "events", "tags", "goals", "goal_history", "deadlines", "topics", "todo_papers",
+                      "pause_reasons"):
             cur = self.c.execute(f"SELECT * FROM {table}")
             with open(folder / f"{table}.csv", "w", newline="", encoding="utf-8-sig") as f:
                 w = csv.writer(f)

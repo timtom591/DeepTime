@@ -117,7 +117,7 @@ class ReviewMixin:
         if self.search:
             rec = store.search_sessions(self.search, 100, self.tag_filter)
             self.section(y, "Recent sessions", f"{len(rec)}{'+' * (len(rec) == 100)} with “{self.fit(self.search, 200)}” "
-                                               "in the note or tag")
+                                               "in the note, tag or topic")
         else:
             self.section(y, "Recent sessions", "Click the time to edit or delete a session, or the tag to change it")
             rec = store.recent(self.n_recent, self.tag_filter)
@@ -362,7 +362,7 @@ class ReviewMixin:
         kept across redraws, so typing is never interrupted."""
         c, fill = self.c, mix(FG, PANEL, 0.9)
         if getattr(self, "_find", None) is None:
-            self._find, self._find_job = HintEntry(c, self.f_small, "Search notes and tags", width=21, bg=fill), None
+            self._find, self._find_job = HintEntry(c, self.f_small, "Search notes, tags, topics", width=23, bg=fill), None
             f = self._find
             f.config(highlightthickness=0)
             f.bindtags(tuple(t for t in f.bindtags() if t != str(self)))   # typing keys must not step the calendar

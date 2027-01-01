@@ -17,15 +17,17 @@ class RevisionMixin:
         X, W, c = self.X, self.W, self.c
         topics = load_topics(self.app.store, self.tag_filter)
         label = "Edit topics & papers" if topics else "Add topics & papers"
-        self.section(y, "Revise next", "weakest and longest ago first  \u00b7  click one to set up the timer" if topics else
+        self.section(y, "Revise next", "weakest, longest ago and nearest deadline first  \u00b7  click one to set up the timer" if topics else
                      "List each subject's topics, rate them as you go, and this tells you what to do next")
         self.pill_button(X + W - self.measure(label) - 24, y + 2, label, self._edit_lists)
         yy = y + 54
-        for t in revise_next(topics, self.today, 6):
+        due = {t: d[1] for t, d in self.app.store.deadlines().items()}
+        for t in revise_next(topics, self.today, 6, due):
             c.create_oval(X, yy - 6, X + 12, yy + 6, fill=rag(t.rating), outline="")
             name = self.text(X + 22, yy, self.fit(t.name, W - 330), FG, self.f_ui)
             self.clickable(name, lambda t=t: self._study(t))
-            self.text(X + W - 185, yy, self.fit("#" + t.tag, 100), self.col(t.tag), anchor="e")
+            self.text(X + W - 185, yy, self.fit("#" + t.tag, 90) + (f"  \u00b7  {(due[t.tag] - self.today).days}d" if t.tag in due else ""),
+                      self.col(t.tag), anchor="e")
             self.text(X + W - 75, yy, ago(last_seen(t), self.today), DIM, anchor="e")
             self.text(X + W, yy, dur(t.secs) if t.secs >= 60 else "\u2013", DIM, anchor="e")
             yy += 30

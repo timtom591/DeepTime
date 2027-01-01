@@ -383,3 +383,25 @@ def autostart(on=None):
                 return False
     except OSError:
         return False
+
+
+def monitor_heights(win):
+    """(whole, usable) height in pixels of the screen the window is on. Usable leaves out the taskbar and the title bar."""
+    whole = win.winfo_screenheight()
+    if not IS_WIN:
+        return whole, whole - 80
+    try:
+        import ctypes.wintypes as W
+
+        class Info(ctypes.Structure):
+            _fields_ = [("size", W.DWORD), ("screen", W.RECT), ("work", W.RECT), ("flags", W.DWORD)]
+        u32 = ctypes.windll.user32
+        u32.MonitorFromWindow.restype, u32.MonitorFromWindow.argtypes = ctypes.c_void_p, [ctypes.c_void_p, W.DWORD]
+        u32.GetMonitorInfoW.argtypes = [ctypes.c_void_p, ctypes.POINTER(Info)]
+        info = Info(ctypes.sizeof(Info))
+        if not u32.GetMonitorInfoW(u32.MonitorFromWindow(win.winfo_id(), 2), ctypes.byref(info)):
+            return whole, whole - 80
+        bar = u32.GetSystemMetrics(4) + 2 * (u32.GetSystemMetrics(33) + u32.GetSystemMetrics(92))      # caption + frame
+        return info.screen.bottom - info.screen.top, info.work.bottom - info.work.top - bar
+    except Exception:
+        return whole, whole - 80

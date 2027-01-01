@@ -46,7 +46,7 @@ lengths get things done, from your answers after each session), and **why you pa
 
 ## History
 Personal records, recent sessions (edit, re-tag, delete), your **notes journal** (every note by day), badges and
-all-time totals. The **search field** filters your sessions by note or tag as you type; **Ctrl+F** takes you to it from
+all-time totals. The **search field** filters your sessions by note, tag or topic as you type; **Ctrl+F** takes you to it from
 anywhere in Stats, and **Esc** clears it.
 
 Edited, re-tagged or deleted the wrong session? **Undo** appears at the bottom for a few seconds (or press **Ctrl+Z**).

@@ -17,12 +17,15 @@ Rate a topic by clicking its dot on the Revision page, or straight after a sessi
 red, amber, green"*.
 
 **Revise next** then puts the topics in order: the weaker the rating and the longer since you last touched it, the higher it
-goes. A topic you've never touched counts as three weeks. Click one and the timer is ready for it.
+goes. A topic you've never touched counts as three weeks. If a subject has a deadline (see [Goals](goals.md)), its topics
+move up from four weeks before, and drop out once the deadline has passed. Click one and the timer is ready for it.
 
 ## Topics on the timer
 
 When a subject has topics, **+ topic** appears under it. Pick one (they're listed in revise-next order) and the session's
 time counts towards that topic.
+
+Sessions you've already done can have a topic too: click one in *Stats > History* and pick it on the edit page.
 
 ![Picking a topic on the timer](images/timer-topics.png)
 

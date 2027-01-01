@@ -171,8 +171,9 @@ Tables: `sessions`, `events` (start/pause/resume/stop/sleep gap), `tags`, `goals
 4. `python tools/readability.py` (no text drawn over bars, lines or shapes)
 5. `python tools/overlap_check.py` (no overlapping text on any Stats page, at every tight window width and period)
 6. `python tools/pages_check.py` (pages open inside their window, fit, and keep their keys to themselves)
-7. `python tools/bug_hunt.py` (must report 0 problems)
-8. If a change is meant to alter the screens: `python tools/snapshot.py record`
-9. If it changes how the app looks: `python tools/docs_shots.py` (refreshes the screenshots here)
+7. `python tools/fit_check.py` (every state of the timer fits common screens, in a window and in full screen)
+8. `python tools/bug_hunt.py` (must report 0 problems)
+9. If a change is meant to alter the screens: `python tools/snapshot.py record`
+10. If it changes how the app looks: `python tools/docs_shots.py` (refreshes the screenshots here)
 
 </details>

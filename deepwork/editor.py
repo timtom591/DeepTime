@@ -3,6 +3,7 @@ import tkinter as tk
 from datetime import datetime, date, timedelta
 
 from .pages import Page
+from .revise import TopicMenu, load_topics, rag
 from .config import BG, FG, DIM, ACCENT2, RED, ACCENT, GREEN
 from .util import dur, parse_duration, mix, parse_mark, fmt_mark
 from .widgets import hatch, link, entry, TagMenu, StarRating, Segmented, round_rect
@@ -40,6 +41,8 @@ class SessionDialog(Page):
         self.caption("Tag")
         self.tag_lbl = link(self, "", self._tag_menu, self.f_ui, FG, anchor="w")
         self.tag_lbl.pack(anchor="w")
+        self.topic = s.get("topic_id") if s else app.cur_topic
+        self.topic_lbl = link(self, "", self._topic_menu, self.f_small, DIM, anchor="w")
         self._show_tag()
 
         self.caption("Focus rating  ·  left half of a star for a half star, click again to clear")
@@ -69,6 +72,22 @@ class SessionDialog(Page):
         self.tag_lbl.config(text=("\u25cf  " + self.tag) if self.tag else "+  Add tag")
         self.tag_lbl.base = FG if self.tag else DIM
         self.tag_lbl.config(fg=self.tag_lbl.base)
+        topics = {t.id: t for t in load_topics(self.store, self.tag)} if self.tag else {}
+        t = topics.get(self.topic)                         # a topic belongs to one subject
+        self.topic = t.id if t else None
+        self.topic_lbl.base = rag(t.rating) if t else DIM
+        self.topic_lbl.config(text=f"\u25cf  {t.name[:44]}" if t else "+  topic", fg=self.topic_lbl.base)
+        if topics:
+            self.topic_lbl.pack(anchor="w", after=self.tag_lbl, pady=(4, 0))
+        else:
+            self.topic_lbl.pack_forget()
+
+    def _topic_menu(self):
+        TopicMenu(self.topic_lbl, self.app, self._set_topic, self.tag, self.topic)
+
+    def _set_topic(self, tid):
+        self.topic = tid
+        self._show_tag()
 
     def _tag_menu(self):
         if self.menu is not None and self.menu.winfo_exists():
@@ -121,7 +140,7 @@ class SessionDialog(Page):
             sid = self.sid
         else:
             sid = self.store.add_manual(start, focus, self.tag, self.rating, note)
-        self.store.update(sid, score=mark)
+        self.store.update(sid, score=mark, topic_id=self.topic)
         self._done()
 
     def delete(self):
@@ -451,7 +470,8 @@ class SessionDetails(Page):
         f_s = sum(b - a for kind, a, b in segs if kind == "focus")
         self.caption(f"Focus {dur(f_s)}  \u00b7  {n_p} pause{'s' * (n_p != 1)} {dur(p_s)}"
                      + (f"  \u00b7  {n_b} break{'s' * (n_b != 1)} {dur(b_s)}" if n_b else "")
-                     + (f"  \u00b7  mark {fmt_mark(row['score'])}" if row.get("score") is not None else ""))
+                     + (f"  \u00b7  mark {fmt_mark(row['score'])}" if row.get("score") is not None else "")
+                     + next((f"  \u00b7  {t.name}" for t in load_topics(app.store) if t.id == row.get("topic_id")), ""))
         lst = tk.Frame(self, bg=BG)
         lst.pack(fill="x", pady=(8, 0))
         for kind, a, b in segs[:24]:

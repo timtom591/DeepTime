@@ -6,6 +6,12 @@ from ..config import ACCENT2, BG, DIM, FG, HEAT
 from ..util import dur, mix, split, week_start
 
 
+def last_12_months(today):
+    """(first day, last day) of the twelve calendar months that end with this one."""
+    following = date(today.year + today.month // 12, today.month % 12 + 1, 1)
+    return following.replace(year=following.year - 1), following - timedelta(days=1)
+
+
 class CalendarMixin:
     """Calendar: year heatmap, month grid and week timelines. Mixed into Stats (see base.py)."""
 
@@ -17,7 +23,7 @@ class CalendarMixin:
         heat = ([HEAT[0]] + [mix(HEAT[0], base, t) for t in (0.3, 0.5, 0.7, 0.9)] + [mix(base, "#FFFFFF", 0.3)]
                 if base else HEAT)
         if kind == "year":
-            label = str(self.year)
+            label = str(self.year) if self.year < today.year else "Last 12 months"
             first_year = min([d.year for d in self.by_day] + [today.year])
             back, fwd = self.year > first_year, self.year < today.year
         else:
@@ -47,7 +53,9 @@ class CalendarMixin:
 
     def _cal_year(self, y, tip, heat):
         X, W, c, today, yr = self.X, self.W, self.c, self.today, self.year
-        jan1, dec31 = date(yr, 1, 1), date(yr, 12, 31)
+        jan1, dec31, name = date(yr, 1, 1), date(yr, 12, 31), str(yr)
+        if yr == today.year:                         # the last 12 months, so a new year doesn't start blank
+            (jan1, dec31), name = last_12_months(today), "Last 12 months"
         start = week_start(jan1)
         step = min(22.0, (W - 30) / 54)              # squares grow with the window
         gx, gy, cs = X + 26, y + 40, step * 0.8
@@ -73,7 +81,7 @@ class CalendarMixin:
                 return ""
             return f"{day.strftime('%a %d %b %Y')}: {dur(self.by_day.get(day, 0))}"
         self.raster(gx, gy, 54 * step, 7 * step, cells, day_tip, tip)
-        studied = [d for d in self.by_day if d.year == yr and self.by_day[d] >= 60]
+        studied = [d for d in self.by_day if jan1 <= d <= dec31 and self.by_day[d] >= 60]
         cur, d = 0, today if self.by_day.get(today, 0) >= 60 else today - timedelta(days=1)
         while self.by_day.get(d, 0) >= 60:
             cur, d = cur + 1, d - timedelta(days=1)
@@ -84,12 +92,13 @@ class CalendarMixin:
                 run = run + 1 if self.by_day.get(d, 0) >= 60 else 0
                 longest = max(longest, run)
                 d += timedelta(days=1)
-        year_days = [jan1 + timedelta(days=i) for i in range(max(1, (min(dec31, today) - jan1).days + 1))]
+        begun = max(jan1, min(self.by_day, default=jan1))     # days before your first session don't count against you
+        year_days = [begun + timedelta(days=i) for i in range(max(1, (min(dec31, today) - begun).days + 1))]
         span = max(1, studied_denominator(year_days, self.by_day, today))
         done = [d for d in studied if d != today] or studied        # an unfinished today doesn't drag the average
         avg = sum(self.by_day[d] for d in done) / len(done) if done else 0
         self._summary(tip,
-                  f"{yr}: days studied {len(studied)}/{span} ({100 * len(studied) // span}%)   ·   "
+                  f"{name}: days studied {len(studied)}/{span} ({100 * len(studied) // span}%)   ·   "
                   f"Total {dur(sum(self.by_day[d] for d in studied))}   ·   "
                   f"Average per studied day {dur(avg)}   ·   Current streak {cur}d   ·   Longest {longest}d")
         return gy + 7 * step + 64

@@ -21,6 +21,14 @@ class ReviseNext(unittest.TestCase):
         self.assertEqual([t.name for t in revise_next(ts, TODAY)], ["new", "red old", "amber old", "green old", "red today"])
         self.assertEqual(len(revise_next(ts, TODAY, 2)), 2)
 
+    def test_near_deadlines_pull_topics_up_and_passed_ones_drop_out(self):
+        t = lambda tag, name: Topic(name, tag, name, 2, TODAY - timedelta(days=7), 0, None)       # all equally weak and old
+        ts = [t("Far", "far"), t("None", "none"), t("Soon", "soon"), t("Over", "over"), t("Mid", "mid")]
+        due = {"Far": TODAY + timedelta(days=60), "Soon": TODAY + timedelta(days=3), "Mid": TODAY + timedelta(days=14),
+               "Over": TODAY - timedelta(days=1)}
+        self.assertEqual([x.name for x in revise_next(ts, TODAY, 9, due)], ["soon", "mid", "far", "none"])
+        self.assertIn("over", [x.name for x in revise_next(ts, TODAY, 9, {"Over": TODAY})])         # on the day it still counts
+
     def test_words(self):
         self.assertEqual([ago(TODAY - timedelta(days=n), TODAY) for n in (0, 1, 9)] + [ago(None, TODAY)],
                          ["today", "yesterday", "9 days ago", "not yet"])
@@ -65,6 +73,34 @@ class Lists(unittest.TestCase):
         self.assertEqual((t.secs, t.last), (3600, date(2026, 12, 30)))
         self.s.rename_tag("Maths", "MA221")
         self.assertEqual([x.tag for x in load_topics(self.s)], ["MA221"])
+
+    def test_removed_subjects_are_out_of_the_way(self):
+        for tag in ("Maths", "Econ"):
+            self.s.add_tag(tag)
+            self.s.set_lines("topics", tag, ["Basics"])
+            self.s.set_lines("todo_papers", tag, ["2024"])
+        self.s.remove_tag("Maths")
+        self.assertEqual([t.tag for t in load_topics(self.s)], ["Econ"])
+        self.assertEqual([p[1] for p in self.s.todo_papers()], ["Econ"])
+        self.s.add_tag("Maths")                                                 # back again, nothing was lost
+        self.assertEqual(len(load_topics(self.s)), 2)
+
+    def test_search_finds_topics(self):
+        self.s.set_lines("topics", "Maths", ["Eigenvalues"])
+        sid = self.s.add_manual(datetime(2026, 12, 30, 10), 3600, "Maths", None, "sheet 4")
+        self.s.add_manual(datetime(2026, 12, 29, 10), 3600, "Maths", None, "sheet 3")
+        self.s.update(sid, topic_id=load_topics(self.s)[0].id)
+        self.assertEqual([r[0] for r in self.s.search_sessions("eigen")], [sid])
+        self.assertEqual(len(self.s.search_sessions("sheet", 100, "Maths")), 2)
+
+    def test_exports_and_deletes_are_complete(self):
+        self.s.set_lines("topics", "Maths", ["Limits"])
+        sid = self.s.add_manual(datetime(2026, 12, 30, 10), 3600, "Maths")
+        self.s.save_pause_reasons(sid, [("2026-12-30T10:20:00", "Phone", 60)])
+        out = self.s.export_csv(Path(tempfile.mkdtemp()) / "x")
+        self.assertTrue({"topics.csv", "todo_papers.csv", "pause_reasons.csv"} <= {p.name for p in out.iterdir()})
+        self.s.delete_session(sid)
+        self.assertEqual(self.s.c.execute("SELECT COUNT(*) FROM pause_reasons").fetchone()[0], 0)
 
     def test_undo_puts_a_session_back_exactly(self):
         sid = self.s.add_manual(datetime(2026, 12, 30, 10), 3600, "Maths", 4, "2024 paper")

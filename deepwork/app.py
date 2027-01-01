@@ -27,7 +27,7 @@ from .report import TodayReport
 from .insights import session_segments, segment_counts
 from .util import fmt, dur, now_iso, bar_color, pick_font, week_start, deadline_status, mix, is_paper, parse_mark, fmt_mark
 from .widgets import link, select, TagMenu, StarRating, HintEntry, Segmented, RoundButton, PillLabel
-from .winapi import style_window, enable_maximize, already_running, enable_dpi_awareness, flash_taskbar, GlobalHotkey, HOTKEYS, pin_topmost, own_window_active, keep_awake, idle_seconds
+from .winapi import style_window, enable_maximize, already_running, enable_dpi_awareness, flash_taskbar, GlobalHotkey, HOTKEYS, pin_topmost, own_window_active, keep_awake, idle_seconds, monitor_heights
 from .stats import Stats
 from .plan import todays_plan
 from .mini import Mini
@@ -138,6 +138,7 @@ class App(tk.Tk):
         self.full_link = link(row, "Exit full screen", self.toggle_fullscreen, self.f_small)
 
         # clock + progress pill
+        self.f_clock = (self.thin, self._clock_size())
         self.dial = tk.Canvas(self, bg=BG, highlightthickness=0)    # the clock, inside a progress ring
         self.dial.pack(pady=(8, 0))
         self.clock = DialText(self.dial, self.f_clock, FG)       # drawn on the dial: nothing covers the ring
@@ -418,6 +419,16 @@ class App(tk.Tk):
 
     # ---- a subject you haven't studied lately
     def _show_nag(self):
+        after = getattr(self, "post_visible", False)
+        if after or self.compact:                            # the card needs the room, or the screen is small
+            for w in (self.dl_lbl, self.nag_lbl) + ((self.today_row, self.len_row, self.q_row) if after else ()):
+                w.pack_forget()
+            if self.compact and hasattr(self, "bottom"):
+                self.bottom.pack_forget()
+            if after and self.compact and self.dial.winfo_manager():      # the card takes the dial's place for now
+                self._dial_pack = {o: v for o, v in self.dial.pack_info().items() if o != "in"}
+                self.dial.pack_forget()
+            return
         days, self._nag = self.setting("nag_days"), None
         if days and not self.running:
             watch = {t for (t, period) in self.store.goals() if t and period == "week"}
@@ -529,7 +540,7 @@ class App(tk.Tk):
         self.seg.set(self.mode)
         for mins, p in self.presets.items():
             select(p, self.planned == mins * 60)
-        if self.mode == "countdown" and not self.running:
+        if self.mode == "countdown" and not self.running and not getattr(self, "post_visible", False):
             self.len_row.pack(after=self.dial)
             n = self.setting("questions")
             self.q_lbl.config(text=f"{n} questions  \u00b7  {dur(self.planned / n)} each" if n >= 2 else "split into questions",
@@ -999,6 +1010,7 @@ class App(tk.Tk):
             select(w, False)
         self._show_extras()
         self.preset_row.pack_forget()
+        self._show_nag()                                 # the deadline, plan and reminder lines step aside
         self.plan.set_value("")
         self.plan.pack_forget()
         self.post.pack(pady=(12, 0))
@@ -1025,6 +1037,8 @@ class App(tk.Tk):
         self.post.pack_forget()
         self.bottom.pack(pady=(14, 0))
         self.plan.pack(before=self.ctl, pady=(10, 0), ipady=3)
+        if not self.dial.winfo_manager():                # small screens: the dial comes back
+            self.dial.pack(before=self.tag_lbl, **self._dial_pack)
         self.focus_set()
         self.refresh()
 
@@ -1619,6 +1633,27 @@ class App(tk.Tk):
     def ring_style(self):
         return self.setting("progress_style") in ("ring", "day")
 
+    LINES, LINES_COMPACT = 508, 425      # everything but the dial at its fullest, unscaled px (tools/fit_check.py)
+
+    def _clock_size(self, full=False):
+        """Point size of the clock; the dial is drawn around it. As big as leaves room for every line below it on this
+        screen, so Start and the card after a session are never off the bottom. Small screens: fewer lines too."""
+        from tkinter import font as tkfont
+        whole, usable = monitor_heights(self)
+        room, k, ring = (whole if full else usable), self.k, self.ring_style()
+        f = tkfont.Font(family=self.thin, size=56)
+        th = f.metrics("linespace")
+        per_pt = (max(f.measure("0:00:00") * 1.05, th * 1.9) if ring else th) / 56
+        fixed = (24 + 16 + 30 * (1.5 if full else 1)) * k if ring else 0
+        self.compact = (room - fixed - self.LINES * k) / per_pt < 34
+        lines = self.LINES_COMPACT if self.compact else self.LINES
+        most = (room - fixed - lines * k) / per_pt
+        want = 56 * whole * (0.22 if ring else 0.36) / th if full else 56
+        size = int(max(26, min(want, most)))
+        if full:                                             # what is left over goes above, up to an eighth of the screen
+            self._full_pad = int(max(1, min(whole * 0.12, (whole - fixed - size * per_pt - lines * k) * 0.6)))
+        return size
+
     def _layout_dial(self):
         """Size the dial: a ring around the clock (Apple Fitness style) or just the clock (bar style)."""
         from tkinter import font as tkfont
@@ -1880,15 +1915,12 @@ class App(tk.Tk):
         self.full = not self.full
         self.attributes("-fullscreen", self.full)
         if self.full:
-            from tkinter import font as tkfont
-            base = tkfont.Font(family=self.thin, size=self.f_clock[1]).metrics("linespace")
-            share = 0.22 if self.ring_style() else 0.36
-            size = max(self.f_clock[1], int(self.f_clock[1] * self.winfo_screenheight() * share / base))
-            self.clock.config(font=(self.thin, size))
+            self.clock.config(font=(self.thin, self._clock_size(full=True)))
             self.bar_scale = 3.0
-            self.top_pad.config(height=int(self.winfo_screenheight() * 0.12))
+            self.top_pad.config(height=self._full_pad)
             self.full_link.pack(side="left", padx=8)
         else:
+            self.f_clock = (self.thin, self._clock_size())          # maybe on another screen now
             self.clock.config(font=self.f_clock)
             self.bar_scale = 1.0
             self.top_pad.config(height=1)
@@ -1896,6 +1928,7 @@ class App(tk.Tk):
             self.after(200, lambda: enable_maximize(self))     # leaving full screen resets the window frame
         self.bar.config(width=int(240 * self.k * self.bar_scale), height=int(26 * self.k * (1.4 if self.full else 1)))
         self._layout_dial()
+        self._show_tag()
         if self.running:
             self._draw_bar()
 

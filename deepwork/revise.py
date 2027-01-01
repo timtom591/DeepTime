@@ -31,12 +31,18 @@ def last_seen(t):
     return max((d for d in (t.rated, t.last) if d), default=None)
 
 
-def revise_next(topics, today, n=5):
-    """What to revise first: the weakest topics you left alone the longest. Never touched counts as three weeks."""
+def revise_next(topics, today, n=5, due=None):
+    """What to revise first: the weakest topics you left alone the longest. Never touched counts as three weeks.
+    due: {subject: deadline}. From four weeks out a near deadline pulls its topics up (twice as much two weeks before,
+    three times on the day); once it has passed, they drop out."""
+    due = due or {}
+
     def pull(t):
         seen = last_seen(t)
         days = min(60, max(0, (today - seen).days)) if seen else 21
-        return WEIGHT[t.rating] * (1 + days / 7)
+        near = max(0, 28 - (due[t.tag] - today).days) / 14 if t.tag in due else 0
+        return WEIGHT[t.rating] * (1 + days / 7) * (1 + near)
+    topics = [t for t in topics if t.tag not in due or due[t.tag] >= today]
     return sorted(topics, key=lambda t: (-pull(t), t.name.lower()))[:n]
 
 
@@ -198,10 +204,12 @@ class TopicMenu(tk.Frame):
     like the tag dropdown."""
     ROWS = 9
 
-    def __init__(self, anchor, app, on_pick):
+    def __init__(self, anchor, app, on_pick, tag=None, current=None):
         top = anchor.winfo_toplevel()
         super().__init__(top, bg=PANEL, highlightthickness=1, highlightbackground=BORDER)
         self.app, self.on_pick, self.anchor, self.off, self.placed = app, on_pick, anchor, 0, False
+        self.current = current if tag else app.cur_topic       # opened for a past session, or for the timer
+        self.left = bool(tag)                                  # under its link on a page, centred on the timer
         old = TagMenu._open(top)
         if old is not None:
             old.destroy()
@@ -210,7 +218,7 @@ class TopicMenu(tk.Frame):
             top.bind("<Button-1>", TagMenu._outside_click, add="+")
             top.bind("<Escape>", TagMenu._escape, add="+")
             top._tag_dropdown_bound = True
-        self.items = revise_next(load_topics(app.store, app.cur_tag), date.today(), 999)
+        self.items = revise_next(load_topics(app.store, tag or app.cur_tag), date.today(), 999)
         self.render()
         self.bind("<Configure>", lambda e: self._fit())
         self._fit()
@@ -227,7 +235,7 @@ class TopicMenu(tk.Frame):
             r.pack(fill="x", padx=8, pady=1)
             dot = tk.Label(r, text="\u25cf", bg=PANEL, fg=rag(t.rating), font=a.f_small)
             dot.pack(side="left", padx=(2, 8))
-            name = tk.Label(r, text=t.name[:34], bg=PANEL, fg=ACCENT2 if t.id == a.cur_topic else FG, font=a.f_ui, anchor="w", width=26)
+            name = tk.Label(r, text=t.name[:34], bg=PANEL, fg=ACCENT2 if t.id == self.current else FG, font=a.f_ui, anchor="w", width=26)
             name.pack(side="left", pady=int(2 * k))
             for w in (r, dot, name):
                 w.bind("<Button-1>", lambda e, t=t: self._pick(t.id))
@@ -240,10 +248,10 @@ class TopicMenu(tk.Frame):
             tk.Label(row, text=f"scroll for {more} more" if self.off < more else "that's all of them", bg=PANEL, fg=DIM, font=a.f_small).pack(side="right")
 
     def _fit(self):
-        """Centred under the topic, and always inside the window."""
+        """Under the topic, and always inside the window."""
         top, a = self.winfo_toplevel(), self.anchor
         w, h = max(self.winfo_reqwidth(), self.winfo_width()), max(self.winfo_reqheight(), self.winfo_height())
-        x = a.winfo_rootx() - top.winfo_rootx() + a.winfo_width() // 2 - w // 2
+        x = a.winfo_rootx() - top.winfo_rootx() + (0 if self.left else a.winfo_width() // 2 - w // 2)
         y = a.winfo_rooty() - top.winfo_rooty() + a.winfo_height() + 4
         self.place(x=max(4, min(x, top.winfo_width() - w - 4)), y=max(4, min(y, top.winfo_height() - h - 4)),
                    bordermode="ignore")                       # the window's own margin doesn't count
