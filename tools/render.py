@@ -57,6 +57,54 @@ def _col(w, c):
         return None
 
 
+SYMBOLS = set("\u2605\u2606\u2713\u22ef\u25a8\u25cf")          # not in Segoe UI: Windows borrows them from Segoe UI Symbol
+
+
+def _symbol_font(font):
+    from PIL import ImageFont
+    try:
+        return ImageFont.truetype("seguisym.ttf", font.size)
+    except OSError:
+        return font
+
+
+def _runs(txt, font):
+    """[(piece, font)]: symbols in the symbol font, everything else in the text's own font."""
+    out = []
+    for ch in txt:
+        f = _symbol_font(font) if ch in SYMBOLS else font
+        if out and (out[-1][2] == (ch in SYMBOLS)):
+            out[-1][0] += ch
+        else:
+            out.append([ch, f, ch in SYMBOLS])
+    return [(t, f) for t, f, _ in out]
+
+
+def _put(d, xy, txt, font, fill, anchor="mm", wrap=0.0):
+    """Draw text the way Tk does: wrapped at -width, and with symbols from a font that has them."""
+    size = lambda t: sum(f.getlength(piece) for piece, f in _runs(t, font))
+    lines = []
+    for para in txt.split("\n"):
+        cur = ""
+        for word in para.split(" "):
+            nxt = word if cur == "" else cur + " " + word
+            if wrap > 0 and cur.strip() and size(nxt) > wrap:
+                lines.append(cur.rstrip())
+                cur = word
+            else:
+                cur = nxt
+        lines.append(cur)
+    asc, desc = font.getmetrics()
+    lh, (x, y) = asc + desc, xy
+    top = {"t": y, "m": y - lh * len(lines) / 2, "b": y - lh * len(lines)}.get(anchor[1], y - lh * len(lines) / 2)
+    for n, line in enumerate(lines):
+        w = size(line)
+        cx = {"l": x, "m": x - w / 2, "r": x - w}[anchor[0]]
+        for piece, f in _runs(line, font):
+            d.text((cx, top + n * lh + asc), piece, font=f, fill=fill, anchor="ls")      # one shared baseline
+            cx += f.getlength(piece)
+
+
 ANCHOR = {"center": "mm", "n": "mt", "s": "mb", "e": "rm", "w": "lm", "ne": "rt", "nw": "lt", "se": "rb", "sw": "lb"}
 
 
@@ -104,7 +152,8 @@ def _draw_canvas(c, img, ox, oy, k):
                 txt = c.itemcget(it, "text")
                 if txt:
                     f = _font(c.itemcget(it, "font"), k)
-                    d.text(pts[0], txt, font=f, fill=fill or (255, 255, 255), anchor=ANCHOR.get(c.itemcget(it, "anchor"), "mm"))
+                    _put(d, pts[0], txt, f, fill or (255, 255, 255), ANCHOR.get(c.itemcget(it, "anchor"), "mm"),
+                         float(c.itemcget(it, "width") or 0))
             elif t == "image":
                 name = c.itemcget(it, "image")
                 if name:
@@ -152,13 +201,13 @@ def render(top, path):
             elif isinstance(ch, tk.Entry):
                 txt = ch.get()
                 if txt:
-                    d.text((x + 4, y + chh / 2), txt, font=_font(ch.cget("font"), k), fill=_col(ch, ch.cget("fg")), anchor="lm")
+                    _put(d, (x + 4, y + chh / 2), txt, _font(ch.cget("font"), k), _col(ch, ch.cget("fg")), "lm")
             elif isinstance(ch, tk.Label):
                 txt = ch.cget("text")
                 if txt:
                     a = {"w": "lm", "e": "rm"}.get(str(ch.cget("anchor")), "mm")
                     px = x + (int(ch.cget("padx") or 0) + 2 if a == "lm" else cw - 2 if a == "rm" else cw / 2)
-                    d.text((px, y + chh / 2), txt, font=_font(ch.cget("font"), k), fill=_col(ch, ch.cget("fg")), anchor=a)
+                    _put(d, (px, y + chh / 2), txt, _font(ch.cget("font"), k), _col(ch, ch.cget("fg")), a)
             walk(ch)
     walk(top)
     img.save(path)

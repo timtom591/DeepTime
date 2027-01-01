@@ -33,18 +33,20 @@ rating by start time and session length.
 
 ## Patterns
 How your days and sessions are spread: focus per day, session lengths, when you first pause, all pauses, when you
-start and stop, and your ideal session length.
+start and stop, your ideal session length, and **why you pause** (from the reasons you tap while paused).
 
 ![Stats: Patterns](images/stats-patterns.png)
 
 ## History
-Personal records, recent sessions (edit, re-tag, delete, search), your **notes journal** (every note by day), badges
-and all-time totals.
+Personal records, recent sessions (edit, re-tag, delete), your **notes journal** (every note by day), badges and
+all-time totals. The **search field** filters your sessions by note or tag as you type; **Ctrl+F** takes you to it from
+anywhere in Stats, and **Esc** clears it.
 
 ![Stats: History](images/stats-history.png)
 
 ## Session details
-Clicking a session's timeline shows every piece of it with its clock times, plus totals and your note.
+Clicking a session's timeline shows every piece of it with its clock times, plus totals and your note. Like Goals, the
+trash and the reports, it opens inside the Stats window: **‹ Back** or **Esc** returns you to where you were.
 
 ![A session in detail](images/session-details.png)
 

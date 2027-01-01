@@ -25,7 +25,10 @@ class TodayMixin:
             parts += [f"since {min(self.by_day):%d %b %Y}", f"{studied} day{'s' * (studied != 1)} studied",
                       f"{dur(sum(done) / len(done) if done else 0)} per studied day"]
         self.text(X, y, "All time", FG, self.f_head)
-        self.text(X + 96, y, self.fit("   ·   ".join(parts), W - 96), DIM, self.f_ui)
+        line = "   ·   ".join(parts)
+        if self.measure(line) > W - 96:                      # narrow window: tighter wording before cutting anything
+            line = "  ·  ".join(parts).replace(" per studied day", " a day")
+        self.text(X + 96, y, self.fit(line, W - 96), DIM, self.f_ui)
         return y + 50
 
     def _overview(self, y):
@@ -396,7 +399,7 @@ class TodayMixin:
             if live_note:
                 self.text(X + 16, y + 19, "“" + self.fit(live_note, W - 30, self.f_note) + "”", DIM, self.f_note)
                 y += 19
-            y = self._session_bar(y + 20, app.live_segments(), tag=app.cur_tag) + 6
+            y = self._session_bar(y + 24, app.live_segments(), tag=app.cur_tag) + 11
         if not rows and not app.running:
             self.text(X, y, "No sessions yet today. Press start, Space or Insert to begin.", DIM, self.f_ui)
             y += 26
@@ -418,7 +421,7 @@ class TodayMixin:
             if note:
                 self.text(X + 16, y + 19, "“" + self.fit(note, W - 30, self.f_note) + "”", DIM, self.f_note)
                 y += 19
-            y = self._session_bar(y + 20, segs or [("focus", 0.0, float(secs))], None if manual else sid, label) + 6
+            y = self._session_bar(y + 24, segs or [("focus", 0.0, float(secs))], None if manual else sid, label) + 11
         return y + 30
 
     def _today_report(self):

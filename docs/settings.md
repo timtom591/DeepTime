@@ -7,7 +7,7 @@ Settings has a sidebar of categories; changes apply immediately.
 | Category | Options |
 |---|---|
 | Timer | Default countdown, flash when it ends, strict countdowns, focus cycles, how long the rating prompt stays |
-| Breaks | Break length, sound when a break is over, stay on top while paused, suggest a break after |
+| Breaks | Break length, sound when a break is over, stay on top while paused, suggest a break after, ask why you paused |
 | Progress | Progress style (24-hour day ring, session ring or bar), what "your usual session" is, rest days |
 | Focus tools | Focus sounds and volume, app blocking (minimises chosen apps while you focus) |
 | Calendar | Import your timetable (.ics link or file) to see lectures on your timelines; reminders and planned sessions |

@@ -5,6 +5,7 @@ Versions are `vX.Y`: **X** goes up for major changes (new data model, big redesi
 
 ## v4 — your day at a glance
 
+- **v4.17** Far fewer windows: goals, sessions, details, trash, sections and the reports open as pages inside Stats, blocked apps, schedule and restore inside Settings, shortcuts and the welcome over the timer, each with ‹ Back (or Esc). Search is a field in History that filters as you type (Ctrl+F). Pause reasons: tap why you paused, and see why you pause on the Patterns page. Smooth corners on every card and pill; readable secondary text in every theme. Stats redraws about three times faster with long tags and notes. Fixed: overlapping text in two-column Stats, month labels running together, too many lines on the When chart after a year of data, half-empty wide pages.
 - **v4.16** Stats on wide windows: sections stop growing at a comfortable width and stay centred, and when two fit side by side they sit in two balanced columns.
 - **v4.15** Smooth (anti-aliased) segmented controls, pill buttons, the tag pill and the Settings cards, matching the dial, switches and round buttons.
 - **v4.14** Fixed: clicking a tag no longer shrinks the selected period (it starts at your first session of any tag), so the Tags table and every other number stay put when you filter.

@@ -187,3 +187,24 @@ def round_rect_image(widget, w, h, r, fill):
             _rr_cache.clear()
         _rr_cache[key] = img
     return img
+
+
+_corner_cache = {}
+
+
+def corner_image(widget, r, fill, which):
+    """One smooth corner (r x r pixels) of a rounded card: which = nw, ne, se or sw. Cached. None without Pillow."""
+    if Image is None or r < 1:
+        return None
+    key = (id(widget.tk), r, fill, which)
+    img = _corner_cache.get(key)
+    if img is None:
+        ss = 4
+        rgb = tuple(v // 256 for v in widget.winfo_rgb(fill)) + (255,)
+        im = Image.new("RGBA", (r * ss, r * ss), (0, 0, 0, 0))
+        ox = 0 if "w" in which else -r * ss                 # the circle centre sits on the card side of the corner
+        oy = 0 if "n" in which else -r * ss
+        ImageDraw.Draw(im).ellipse((ox, oy, ox + 2 * r * ss - 1, oy + 2 * r * ss - 1), fill=rgb)
+        img = ImageTk.PhotoImage(im.resize((r, r), Image.BOX), master=widget)
+        _corner_cache[key] = img
+    return img

@@ -2,9 +2,9 @@
 import statistics
 from datetime import date, datetime, timedelta
 from ..config import DIM, FG, GREEN, PANEL
-from ..editor import SearchDialog, TrashDialog
+from ..editor import TrashDialog
 from ..insights import goal_on, personal_records, streaks, finished_days, studied_denominator, session_segments, segment_counts
-from ..widgets import round_rect
+from ..widgets import round_rect, HintEntry
 from ..util import dur, stars, week_start, mix
 
 
@@ -115,13 +115,14 @@ class ReviewMixin:
         X, W, today = self.X, self.W, self.today
         store = self.app.store
         if self.search:
-            self.section(y, "Recent sessions", f"Notes and tags matching “{self.fit(self.search, 200)}”")
             rec = store.search_sessions(self.search, 100, self.tag_filter)
+            self.section(y, "Recent sessions", f"{len(rec)}{'+' * (len(rec) == 100)} with “{self.fit(self.search, 200)}” "
+                                               "in the note or tag")
         else:
             self.section(y, "Recent sessions", "Click the time to edit or delete a session, or the tag to change it")
             rec = store.recent(self.n_recent, self.tag_filter)
         n_trash = len(store.trashed())
-        buttons = [("Clear search" if self.search else "Search", self._search)]
+        buttons = []
         if n_trash:
             buttons.append((f"Trash ({n_trash})", lambda: TrashDialog(self, self.app, self._changed)))
         if not self.search:
@@ -132,6 +133,7 @@ class ReviewMixin:
             bx -= self.measure(label) + 24
             self.pill_button(bx, y + 2, label, fn)
             bx -= 8
+        self._search_field(bx, y + 2)
         ry = y + 46
         if not rec:
             self.text(X, ry, "No sessions match." if self.search else "No sessions yet.", DIM, self.f_ui)
@@ -298,17 +300,61 @@ class ReviewMixin:
         rows = (len(recs) + per_row - 1) // per_row
         return y + 46 + rows * (th + gap) + 10
 
-    def _search(self):
+    def _search_field(self, right, y):
+        """The search field on the Recent sessions row, its right edge at `right`: filters as you type. One entry,
+        kept across redraws, so typing is never interrupted."""
+        c, fill = self.c, mix(FG, PANEL, 0.9)
+        if getattr(self, "_find", None) is None:
+            self._find, self._find_job = HintEntry(c, self.f_small, "Search notes and tags", width=21, bg=fill), None
+            f = self._find
+            f.config(highlightthickness=0)
+            f.bindtags(tuple(t for t in f.bindtags() if t != str(self)))   # typing keys must not step the calendar
+            f.bind("<KeyRelease>", self._search_typed)
+            f.bind("<Return>", lambda e: self._search_now())
+            f.bind("<Escape>", lambda e: self._clear_search())
+            f.bind("<MouseWheel>", lambda e: self.event_generate("<MouseWheel>", delta=e.delta))
+            f.set_value(self.search)
+        w = self._find.winfo_reqwidth() / self.k + 38
+        round_rect(c, right - w, y - 13, right, y + 13, 13, fill=fill, outline="")
+        c.create_window(right - w + 14, y, window=self._find, anchor="w")
         if self.search:
-            self._set_search("")
-        else:
-            SearchDialog(self, self.app, self._set_search)
+            x = self.text(right - 14, y, "\u2715", DIM, anchor="center")
+            self.clickable(x, self._clear_search)
+
+    def _search_typed(self, _e=None):
+        if self._find_job:
+            self.after_cancel(self._find_job)
+        self._find_job = self.after(220, self._search_now)            # once you pause, not on every letter
+
+    def _search_now(self):
+        if self._find_job:
+            self.after_cancel(self._find_job)
+        self._find_job = None
+        if self._find.value() != self.search:
+            self._set_search(self._find.value())
+
+    def _clear_search(self):
+        self._find.delete(0, "end")
+        self._set_search("")
+        self._find.focus_set()
+
+    def _focus_search(self):
+        """Ctrl+F from anywhere in Stats."""
+        self._jump_to("recent")
+        if getattr(self, "_find", None) is not None:
+            self._find.focus_set()
+            self._find.select_range(0, "end")
 
     def _set_search(self, text):
+        """Show only sessions whose note or tag has this text ("" for all), without moving the page."""
         self.search = text
-        top = self.c.yview()[0]
+        f = getattr(self, "_find", None)
+        if f is not None and f.value() != text:
+            f.set_value(text)
+        at = self.c.canvasy(0)
         self.draw()
-        self.c.yview_moveto(top)
+        height = float(str(self.c.cget("scrollregion")).split()[3])
+        self.c.yview_moveto(max(0.0, at / height))
 
     def _toggle_recent(self):
         self.n_recent = {5: 25, 25: 100, 100: 5}.get(self.n_recent, 5)

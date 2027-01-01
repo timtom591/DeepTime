@@ -2,10 +2,10 @@
 (daily goal and the first subject), then Continue. Shown only to new users."""
 import tkinter as tk
 
-from .config import BG, FG, DIM, ACCENT, GREEN, AMBER
+from .config import BG, FG, DIM, ACCENT, ACCENT2, GREEN, AMBER
 from .util import clean_tag, mix
-from .widgets import HintEntry, PillButton, Segmented
-from .winapi import style_window
+from .pages import Page
+from .widgets import HintEntry, Segmented
 
 FEATURES = [
     ("clock", ACCENT, "Honest focus time", "Pauses never count. You see the focus you really did."),
@@ -33,23 +33,19 @@ def draw_icon(c, kind, colour, s):
         c.create_oval(m - w, m - w, m + w, m + w, fill=colour, outline="")
 
 
-class Welcome(tk.Toplevel):
+class Welcome(Page):
+    """Covers the timer until the quick setup is done."""
+
     def __init__(self, app):
-        super().__init__(app)
-        style_window(self)
-        self.app, k = app, app.k
-        self.title("Welcome")
-        self.configure(bg=BG)
-        self.resizable(False, False)
-        self.transient(app)
-        pad = int(36 * k)
+        super().__init__(app, app, back=False)
+        k = app.k
         body = tk.Frame(self, bg=BG)
-        body.pack(padx=pad, pady=(int(30 * k), int(24 * k)))
+        body.pack()
         tk.Label(body, text="Welcome to", bg=BG, fg=FG, font=(app.ui, 24, "bold")).pack()
         tk.Label(body, text="Deep Work", bg=BG, fg=ACCENT, font=(app.ui, 24, "bold")).pack(pady=(0, int(22 * k)))
         for glyph, colour, title, text in FEATURES:
             row = tk.Frame(body, bg=BG)
-            row.pack(fill="x", pady=int(8 * k))
+            row.pack(fill="x", pady=int(5 * k))
             icon = tk.Canvas(row, width=int(44 * k), height=int(44 * k), bg=BG, highlightthickness=0)
             draw_icon(icon, glyph, colour, int(44 * k))
             icon.pack(side="left", padx=(0, int(16 * k)))
@@ -58,26 +54,20 @@ class Welcome(tk.Toplevel):
             tk.Label(txt, text=title, bg=BG, fg=FG, font=(app.ui, 12, "bold"), anchor="w").pack(fill="x")
             tk.Label(txt, text=text, bg=BG, fg=DIM, font=app.f_small, anchor="w", justify="left",
                      wraplength=int(270 * k)).pack(fill="x")
-        tk.Frame(body, bg=BG, height=int(18 * k)).pack()
+        tk.Frame(body, bg=BG, height=int(8 * k)).pack()
         tk.Label(body, text="DAILY GOAL", bg=BG, fg=DIM, font=app.f_small, anchor="w").pack(fill="x")
         self.goal = Segmented(body, [(2, "2h"), (3, "3h"), (4, "4h"), (5, "5h"), (6, "6h")], 4, None, app.f_ui, k)
         self.goal.on_change = self.goal.set
         self.goal.pack(anchor="w", pady=(int(4 * k), int(14 * k)))
         tk.Label(body, text="WHAT ARE YOU STUDYING?", bg=BG, fg=DIM, font=app.f_small, anchor="w").pack(fill="x")
         self.subject = HintEntry(body, app.f_ui, "e.g. Calculus or Macroeconomics", width=34)
-        self.subject.pack(fill="x", ipady=int(5 * k), pady=(int(4 * k), int(20 * k)))
+        self.subject.pack(fill="x", ipady=int(5 * k), pady=(int(4 * k), int(4 * k)))
         self.subject.bind("<Return>", lambda e: self.done())
-        PillButton(body, "Continue", self.done, (app.ui, 12, "bold"), "primary", k).pack()
-        self.protocol("WM_DELETE_WINDOW", self.done)
-        self.bind("<Escape>", lambda e: self.done())
-        self.after(50, self._centre)
+        self.footer([("continue", self.done, ACCENT2, "left")])["continue"].pack_configure(side="top", padx=0)   # centred
 
-    def _centre(self):
-        self.update_idletasks()
-        a = self.app
-        x = a.winfo_rootx() + (a.winfo_width() - self.winfo_width()) // 2
-        y = a.winfo_rooty() + 20
-        self.geometry(f"+{max(0, x)}+{max(0, y)}")
+    def _escape(self, _e):
+        self.done()
+        return "break"
 
     def done(self):
         st = self.app.store

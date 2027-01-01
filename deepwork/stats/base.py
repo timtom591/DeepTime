@@ -8,7 +8,7 @@ from ..winapi import style_window
 from ..config import (ACCENT, ACCENT2, APP_VERSION, BG, DIM, EXPORT_DIR, FG, GREEN, HEAT_MIN, RED, UNTAGGED, PANEL)
 from ..editor import GoalsDialog, SessionDialog
 from ..util import bar_color, mix, split
-from ..widgets import TagMenu, round_rect, Segmented
+from ..widgets import TagMenu, round_rect, Segmented, smooth_cards
 from .common import SECTION_FN, SectionsDialog, format_layout, parse_layout
 from .charts import ChartsMixin
 from .today import TodayMixin
@@ -28,6 +28,7 @@ class Stats(ChartsMixin, TodayMixin, ReviewMixin, CalendarMixin, AnalysisMixin, 
     MAX_W = 1100     # widest a section gets: past this, wider windows centre the content...
     COL_MIN = 640    # ...and once two sections of at least this width (the narrowest layout) fit, side by side
     GAP = 40         # between the two columns
+    PAIR_MIN = 760   # two charts share a row only from this section width: each half needs room for its labels
 
     def __init__(self, app):
         super().__init__(app)
@@ -59,6 +60,7 @@ class Stats(ChartsMixin, TodayMixin, ReviewMixin, CalendarMixin, AnalysisMixin, 
         self.bind("<Next>", lambda e: self._smooth(0.9 * self.c.winfo_height() / self.k))
         self.bind("<Left>", lambda e: self._cal_step(-1))         # ← / → step the calendar period
         self.bind("<Right>", lambda e: self._cal_step(1))
+        self.bind("<Control-f>", lambda e: self._focus_search())
         self.bind("<Home>", lambda e: self.c.yview_moveto(0))
         self.bind("<End>", lambda e: self.c.yview_moveto(1))
         self._resize_job, self._drawn_w = None, None
@@ -108,12 +110,36 @@ class Stats(ChartsMixin, TodayMixin, ReviewMixin, CalendarMixin, AnalysisMixin, 
 
     def fit(self, text, max_w, font=None):
         """Shorten text with '…' so it is at most max_w (unscaled px) wide."""
-        f = self.small_font if font == self.f_small else self.ui_font
-        if f.measure(text) / self.k <= max_w:
+        small = font == self.f_small
+        fits = self.__dict__.setdefault("_fits", {})          # the same labels come back on every redraw
+        key = (text, round(max_w, 1), small)
+        if key not in fits:
+            if len(fits) > 5000:
+                fits.clear()
+            fits[key] = self._shorten(text, max_w, small)
+        return fits[key]
+
+    def _shorten(self, text, max_w, small):
+        if self.text_w(text, small) <= max_w:
             return text
-        while text and f.measure(text + "…") / self.k > max_w:
-            text = text[:-1]
-        return text.rstrip() + "…"
+        lo, hi = 0, len(text)                                 # the longest start that fits, by halving
+        while lo < hi:
+            mid = (lo + hi + 1) // 2
+            if self.text_w(text[:mid] + "…", small) <= max_w:
+                lo = mid
+            else:
+                hi = mid - 1
+        return text[:lo].rstrip() + "…"
+
+    def text_w(self, text, small=True):
+        """Width of text (unscaled px), remembered: asking Windows is slow."""
+        widths = self.__dict__.setdefault("_widths", {})
+        key = (text, small)
+        if key not in widths:
+            if len(widths) > 20000:
+                widths.clear()
+            widths[key] = (self.small_font if small else self.ui_font).measure(text) / self.k
+        return widths[key]
 
     def _summary(self, item, text):
         """Fill a summary line that also serves as the section's hover read-out (restored on leave)."""
@@ -145,13 +171,24 @@ class Stats(ChartsMixin, TodayMixin, ReviewMixin, CalendarMixin, AnalysisMixin, 
         c.tag_raise("bubble")
 
     def measure(self, s):
-        return self.ui_font.measure(s) / self.k
+        return self.text_w(s, False)
+
+    def axis_labels(self, spots, y):
+        """Labels along an axis, [(centre x, text)]: one that would touch the label before it is left out, so
+        dates never run together however narrow the chart is."""
+        end = None
+        for cx, lab in spots:
+            half = self.text_w(lab) / 2
+            if end is None or cx - half >= end + 6:
+                self.text(cx, y, lab, DIM, anchor="center")
+                end = cx + half
 
     def section(self, y, title, subtitle=""):
         self.text(self.X, y, title, FG, self.f_head)
         if subtitle:
+            subtitle = self.fit(subtitle, self.W, self.f_small)      # never past this section's own width
             self.text(self.X, y + 20, subtitle, DIM)
-            self.sub_end[y] = self.X + self.small_font.measure(subtitle) / self.k + 24
+            self.sub_end[y] = self.X + self.text_w(subtitle) + 24
         return self.text(self.X + self.W - 20, y, "", ACCENT2, anchor="e")   # hover read-out
 
     def hover(self, item, tip, msg):
@@ -310,7 +347,8 @@ class Stats(ChartsMixin, TodayMixin, ReviewMixin, CalendarMixin, AnalysisMixin, 
         self.text(x, y, txt, col, self.f_ui)
 
     # ------------------------------------------------------------ full redraw
-    def draw(self):
+    def draw(self, single=False):
+        """Draw the current page. single: one column even if two would fit (only one section has content)."""
         c = self.c
         c.delete("all")
         self.images = []
@@ -319,7 +357,8 @@ class Stats(ChartsMixin, TodayMixin, ReviewMixin, CalendarMixin, AnalysisMixin, 
         cw = c.winfo_width()
         X0 = 40                                      # the window's side margin
         avail = (cw / self.k - 2 * X0) if cw > 1 else self.W
-        self.cols = 2 if avail >= 2 * self.COL_MIN + self.GAP else 1
+        shown = sum(1 for _, on in self._page_layout() if on)
+        self.cols = 2 if avail >= 2 * self.COL_MIN + self.GAP and shown > 1 and not single else 1
         col_w = ((avail - self.GAP) / 2 if self.cols == 2 else avail)
         col_w = max(self.MIN_W, min(self.MAX_W, col_w))
         span = self.cols * col_w + (self.cols - 1) * self.GAP
@@ -334,10 +373,12 @@ class Stats(ChartsMixin, TodayMixin, ReviewMixin, CalendarMixin, AnalysisMixin, 
             self.days = min(self.days, (today - first).days + 1)   # so empty months don't dilute it
         self.cutoff = today - timedelta(days=self.days - 1)
         self.cut_dt = datetime.combine(self.cutoff, datetime.min.time())
+        c._rr = []                                    # rounded shapes drawn from here get smoothed after scaling
         y = self._header(28)
         self.W = col_w
         col_y = [y] * self.cols                       # sections go into whichever column is shorter
         self.anchors, self.anchor_h = {}, {}
+        filled = 0                                    # sections with something to show
         for key, shown in self._page_layout():         # this page's sections (hidden ones skipped)
             if shown:
                 col = min(range(self.cols), key=lambda i: col_y[i])
@@ -348,6 +389,7 @@ class Stats(ChartsMixin, TodayMixin, ReviewMixin, CalendarMixin, AnalysisMixin, 
                 y = getattr(self, SECTION_FN[key])(y)
                 self.anchors[key], self.anchor_h[key] = y0, y - y0
                 if y > y0 + 4:                         # the section's card, behind it
+                    filled += 1
                     for it in c.find_all()[first:]:      # lift old dark greys so they show on the card
                         if c.type(it) in ("rectangle", "oval", "polygon", "arc", "line"):
                             for opt in ("fill", "outline"):
@@ -364,9 +406,12 @@ class Stats(ChartsMixin, TodayMixin, ReviewMixin, CalendarMixin, AnalysisMixin, 
                     y = bottom + 18 + 20 + 18          # card padding, gap between cards, next card's top padding
                     self.anchor_h[key] = y - y0
                 col_y[col] = y
+        if self.cols == 2 and filled < 2:             # the rest are empty: don't leave half the window blank
+            return self.draw(single=True)
         y = max(col_y)
         self.X = left                                 # back to the first column for anything drawn later
         c.scale("all", 0, 0, self.k, self.k)
+        smooth_cards(c, self.k)                       # cards and tiles drawn smooth
         c.config(scrollregion=(0, 0, (left + span + X0) * self.k, (y + 20) * self.k))
         self._build_jump()
 
@@ -403,7 +448,7 @@ class Stats(ChartsMixin, TodayMixin, ReviewMixin, CalendarMixin, AnalysisMixin, 
              ("Progress", ["overview", "subjects", "tagquality", "review", "deadlines", "tagweeks"]),
              ("Trends", ["focus_time", "calendar", "tags"]),
              ("When", ["when"]),
-             ("Patterns", ["patterns"]),
+             ("Patterns", ["patterns", "reasons"]),
              ("History", ["records", "recent", "notes", "badges", "alltime"])]
 
     @property

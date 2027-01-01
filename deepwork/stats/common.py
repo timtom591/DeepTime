@@ -1,8 +1,8 @@
 """Stats sections list, layout helpers and the 'sections' dialog."""
 import tkinter as tk
-from ..winapi import style_window
-from ..config import ACCENT2, BG, DIM, FG, GREEN
-from ..widgets import link
+from ..config import BG, DIM, FG
+from ..pages import Page
+from ..widgets import Switch
 
 
 
@@ -17,7 +17,7 @@ SECTIONS = [("alltime", "All time", "_alltime"), ("overview", "Overview", "_over
             ("focus_time", "Focus time", "_focus_time"), ("when", "When", "_when"),
             ("patterns", "Patterns", "_patterns"), ("tags", "Tags", "_tags"), ("tagweeks", "By tag", "_tagweeks"),
             ("badges", "Badges", "_badges"), ("subjects", "By subject", "_subjects"), ("tagquality", "Focus quality by subject", "_tag_quality"),
-            ("notes", "Notes", "_notes")]
+            ("notes", "Notes", "_notes"), ("reasons", "Why you pause", "_reasons")]
 
 
 SECTION_LABEL = {k: lab for k, lab, _ in SECTIONS}
@@ -54,53 +54,32 @@ def format_layout(order):
     return ",".join(("" if shown else "-") + k for k, shown in order)
 
 
-class SectionsDialog(tk.Toplevel):
-    """Show, hide and reorder the stats sections; changes apply at once."""
+class SectionsDialog(Page):
+    """Show or hide the stats sections, page by page; changes apply at once."""
 
     def __init__(self, stats):
-        super().__init__(stats)
-        style_window(self)
+        super().__init__(stats, stats.app, "Show or hide sections")
         self.s = stats
-        self.title("Stats sections")
-        self.configure(bg=BG)
-        self.resizable(False, False)
-        self.transient(stats)
-        k = stats.k
-        self.body = tk.Frame(self, bg=BG, padx=int(20 * k), pady=int(16 * k))
-        self.body.pack()
+        self.body = tk.Frame(self, bg=BG)
+        self.body.pack(fill="x")
+        self.footer([("show everything", self.reset, DIM, "left")])
         self.render()
-        self.bind("<Escape>", lambda e: self.destroy())
 
     def render(self):
         for w in self.body.winfo_children():
             w.destroy()
-        s, b = self.s, self.body
-        tk.Label(b, text="Show, hide and reorder sections", bg=BG, fg=DIM, font=s.f_small).grid(
-            row=0, column=0, columnspan=4, sticky="w", pady=(0, 10))
-        order = s.layout()
-        for i, (key, shown) in enumerate(order):
-            link(b, "shown" if shown else "hidden", lambda i=i: self.toggle(i), s.f_small,
-                 GREEN if shown else DIM).grid(row=i + 1, column=0, sticky="w", padx=(0, 14), pady=1)
-            tk.Label(b, text=SECTION_LABEL[key], bg=BG, fg=FG if shown else DIM, font=s.f_ui).grid(
-                row=i + 1, column=1, sticky="w", padx=(0, 18))
-            if i > 0:
-                link(b, "↑", lambda i=i: self.move(i, -1), s.f_ui).grid(row=i + 1, column=2, padx=4)
-            if i < len(order) - 1:
-                link(b, "↓", lambda i=i: self.move(i, 1), s.f_ui).grid(row=i + 1, column=3, padx=4)
-        link(b, "reset to default", self.reset, s.f_small, ACCENT2).grid(
-            row=len(order) + 1, column=0, columnspan=2, sticky="w", pady=(12, 0))
+        shown, k = dict(self.s.layout()), self.app.k
+        for page, keys in self.s.PAGES:
+            tk.Label(self.body, text=page.upper(), bg=BG, fg=DIM, font=self.f_small, anchor="w").pack(
+                fill="x", pady=(int(12 * k), int(2 * k)))
+            for key in keys:
+                row = tk.Frame(self.body, bg=BG)
+                row.pack(fill="x", pady=int(2 * k))
+                tk.Label(row, text=SECTION_LABEL[key], bg=BG, fg=FG, font=self.f_ui, anchor="w").pack(side="left")
+                Switch(row, shown.get(key, True), lambda v, key=key: self.toggle(key, v), k, bg=BG).pack(side="right")
 
-    def toggle(self, i):
-        order = self.s.layout()
-        order[i] = (order[i][0], not order[i][1])
-        self.s.set_layout(order)
-        self.render()
-
-    def move(self, i, d):
-        order = self.s.layout()
-        order[i], order[i + d] = order[i + d], order[i]
-        self.s.set_layout(order)
-        self.render()
+    def toggle(self, key, on):
+        self.s.set_layout([(n, on if n == key else v) for n, v in self.s.layout()])
 
     def reset(self):
         self.s.set_layout(parse_layout(""))

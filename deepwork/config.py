@@ -2,7 +2,7 @@
 import sys
 from pathlib import Path
 
-APP_VERSION = "4.16"     # vX.Y: X = major, Y = minor (see CHANGELOG.md)
+APP_VERSION = "4.17"     # vX.Y: X = major, Y = minor (see CHANGELOG.md)
 GAP_THRESHOLD_S = 10         # a tick gap longer than this means the PC slept; not counted as focus
 MIN_SESSION_S = 60           # shorter sessions are kept but marked 'short' and left out of stats
 DEFAULT_AVG_S = 25 * 60      # progress-bar baseline until you have finished sessions
@@ -19,7 +19,7 @@ FROZEN = getattr(sys, "frozen", False)
 ICON_PATH = Path(sys.executable) if FROZEN else Path(__file__).resolve().parent.parent / "deepwork.ico"
 
 # colours
-BG, FG, DIM, GRID = "#0E0E0E", "#E8E8E8", "#5A5A5A", "#222222"
+BG, FG, DIM, GRID = "#0E0E0E", "#E8E8E8", "#858585", "#222222"
 PANEL, BORDER = "#161616", "#2E2E2E"
 ACCENT, ACCENT2 = "#4FA3FF", "#9ACBFF"
 RED, AMBER, GREEN = "#E5484D", "#F5A524", "#46C46E"
@@ -31,13 +31,13 @@ THEMES = {
                   ACCENT="#0A84FF", ACCENT2="#64D2FF", GREEN="#30D158", AMBER="#FF9F0A", RED="#FF453A",
                   HEAT=["#2C2C2E", "#0B3A6E", "#0A5BB5", "#0A84FF", "#409CFF", "#8CC4FF"]),
     "dark": {},
-    "midnight": dict(BG="#0B0F1A", FG="#E6EAF2", DIM="#5E6A85", GRID="#1C2338", PANEL="#121829", BORDER="#26304A",
+    "midnight": dict(BG="#0B0F1A", FG="#E6EAF2", DIM="#7C869D", GRID="#1C2338", PANEL="#121829", BORDER="#26304A",
                      ACCENT="#7AA2F7", ACCENT2="#B4C8FA",
                      HEAT=["#151B2B", "#1E2D55", "#2B4380", "#3E5FB0", "#7AA2F7", "#B4C8FA"]),
-    "forest": dict(BG="#0C110E", FG="#E6EDE8", DIM="#5D6B61", GRID="#1C2620", PANEL="#131A15", BORDER="#26332A",
+    "forest": dict(BG="#0C110E", FG="#E6EDE8", DIM="#7D8980", GRID="#1C2620", PANEL="#131A15", BORDER="#26332A",
                    ACCENT="#46C46E", ACCENT2="#9BE0B0",
                    HEAT=["#17201A", "#1C3F28", "#24613A", "#2F8A4F", "#46C46E", "#9BE0B0"]),
-    "retro": dict(BG="#0F1A0F", FG="#C4E0A0", DIM="#5B7A4A", GRID="#1E2E1A", PANEL="#142214", BORDER="#2C4024",
+    "retro": dict(BG="#0F1A0F", FG="#C4E0A0", DIM="#759460", GRID="#1E2E1A", PANEL="#142214", BORDER="#2C4024",
                   ACCENT="#8BAC0F", ACCENT2="#C4E0A0",
                   HEAT=["#1A2618", "#2F4A1F", "#4E6E26", "#6E8E1F", "#8BAC0F", "#C4E0A0"]),
 }
@@ -56,6 +56,7 @@ def _saved_theme():
 THEME = _saved_theme()
 globals().update(THEMES[THEME])
 
+PAUSE_REASONS = ("Phone", "Food", "Distracted", "Stuck", "Other")
 HEAT_MIN = [0, 1, 30, 60, 120, 240]      # minutes per day for each calendar heat level
 # progress colour by fraction of target, blended smoothly between stops
 BAR_STOPS = [(0.0, RED), (0.25, RED), (0.8, AMBER), (1.0, GREEN), (1.1, ACCENT)]
@@ -77,6 +78,7 @@ SETTINGS = {
     "strict": False,              # strict countdowns: no pausing, stopping early takes two clicks
     "goal_mode": "hours",
     "keep_awake": False,
+    "pause_reasons": True,        # while paused, offer one-tap reasons (Phone, Food, ...); always optional
     "idle_min": 0,                # away detection: off for now (set minutes to switch it on)          # keep the screen awake while you focus (released when paused or stopped)         # Goals: per-tag weekly goals typed in hours, or as shares of the weekly goal
     "rest_days": "",              # weekdays you take off (digits, 0 = Monday): they don't break a streak
     "cycles": False,              # focus cycles: countdown -> automatic break -> next countdown

@@ -281,7 +281,42 @@ def round_rect(c, x0, y0, x1, y1, r, **kw):
     r = max(0, min(r, (x1 - x0) / 2, (y1 - y0) / 2))
     pts = [x0 + r, y0, x1 - r, y0, x1, y0, x1, y0 + r, x1, y1 - r, x1, y1, x1 - r, y1, x0 + r, y1, x0, y1,
            x0, y1 - r, x0, y0 + r, x0, y0]
-    return c.create_polygon(pts, smooth=True, **kw)
+    item = c.create_polygon(pts, smooth=True, **kw)
+    rec = getattr(c, "_rr", None)                           # Stats and reports: smoothed after scaling
+    if rec is not None and r >= 6 and kw.get("fill") and not kw.get("outline"):
+        rec.append((item, r, kw["fill"]))
+    return item
+
+
+def smooth_cards(c, k):
+    """Give the rounded shapes recorded on this canvas anti-aliased corners (after it has been scaled by k):
+    the body as plain rectangles, four small cached corner pieces. A shape that reacts to the mouse stays on top
+    without its fill (Tk still counts the inside of an unfilled polygon as part of it)."""
+    from .dial import corner_image
+    for item, r, fill in getattr(c, "_rr", None) or []:
+        if not c.type(item):                                # already gone (a redraw)
+            continue
+        tags = tuple(t for t in c.gettags(item) if t != "current")
+        clickable = bool(c.tag_bind(item)) or any(c.tag_bind(t) for t in tags)
+        tags = ("cardpart",) if clickable else tags + ("cardpart",)      # pieces of one card: background, not decoration
+        pts = c.coords(item)
+        x0, y0 = int(round(min(pts[0::2]))), int(round(min(pts[1::2])))
+        x1, y1 = int(round(max(pts[0::2]))), int(round(max(pts[1::2])))
+        rr = int(min(round(r * k), (x1 - x0) // 2, (y1 - y0) // 2))
+        corners = [(corner_image(c, rr, fill, "nw"), x0, y0), (corner_image(c, rr, fill, "ne"), x1 - rr, y0),
+                   (corner_image(c, rr, fill, "se"), x1 - rr, y1 - rr), (corner_image(c, rr, fill, "sw"), x0, y1 - rr)]
+        if any(im is None for im, _, _ in corners):
+            continue
+        new = [c.create_rectangle(x0 + rr, y0, x1 - rr, y1, fill=fill, outline="", tags=tags),
+               c.create_rectangle(x0, y0 + rr, x1, y1 - rr, fill=fill, outline="", tags=tags)]
+        new += [c.create_image(x, y, image=im, anchor="nw", tags=tags) for im, x, y in corners]
+        for it in new:
+            c.tag_lower(it, item)
+        if clickable:
+            c.itemconfig(item, fill="")
+        else:
+            c.delete(item)
+    c._rr = []
 
 
 def smooth_rr(c, x0, y0, x1, y1, r, fill, tags=()):

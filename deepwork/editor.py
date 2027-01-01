@@ -2,47 +2,13 @@
 import tkinter as tk
 from datetime import datetime, date, timedelta
 
-from .winapi import style_window
+from .pages import Page
 from .config import BG, FG, DIM, ACCENT2, RED, ACCENT, GREEN
 from .util import dur, parse_duration, mix
-from .widgets import hatch, link, entry, TagMenu, StarRating, HintEntry, PillButton, Segmented, round_rect
+from .widgets import hatch, link, entry, TagMenu, StarRating, Segmented, round_rect
 
 
-class _Dialog(tk.Toplevel):
-    def __init__(self, master, app, title):
-        super().__init__(master)
-        style_window(self)
-        self.app = app
-        self.title(title)
-        self.configure(bg=BG, padx=int(28 * app.k), pady=int(20 * app.k))
-        self.resizable(False, False)
-        self.transient(master)
-        self.f_ui, self.f_small, self.f_head = app.f_ui, app.f_small, (app.ui, 13)
-        self.bind("<Escape>", lambda e: self.destroy())
-        tk.Label(self, text=title, bg=BG, fg=FG, font=(app.ui, 18, "bold"), anchor="w").pack(fill="x", pady=(0, 8))
-
-    def caption(self, text, parent=None, pady=(10, 2)):
-        tk.Label(parent or self, text=text, bg=BG, fg=DIM, font=self.f_small, anchor="w").pack(fill="x", pady=pady)
-
-    def footer(self, buttons):
-        self.err = tk.Label(self, text="", bg=BG, fg=RED, font=self.f_small, anchor="w", wraplength=int(340 * self.app.k))
-        self.err.pack(fill="x", pady=(10, 0))
-        row = tk.Frame(self, bg=BG)
-        row.pack(fill="x", pady=(8, 0))
-        out = {}
-        for text, cmd, colour, side in buttons:            # Apple-style pills: main action filled, delete in red
-            kind = "destructive" if colour == RED else "primary" if colour in (ACCENT, ACCENT2, GREEN) else "plain"
-            label = text[:1].upper() + text[1:]
-            w = PillButton(row, label, cmd, self.f_ui, kind, self.app.k)
-            w.pack(side=side, padx=(0, 10) if side == "left" else (10, 0))
-            out[text] = w
-        return out
-
-    def error(self, msg):
-        self.err.config(text=msg)
-
-
-class SessionDialog(_Dialog):
+class SessionDialog(Page):
     """Add a session by hand, or edit / delete an existing one."""
 
     def __init__(self, master, store, app, sid=None, on_saved=None):
@@ -162,7 +128,7 @@ class SessionDialog(_Dialog):
             cb()
 
 
-class GoalsDialog(_Dialog):
+class GoalsDialog(Page):
     """Daily and weekly goals, plus per-tag weekly goals and deadline targets."""
 
     def __init__(self, master, store, app, on_saved=None):
@@ -201,8 +167,8 @@ class GoalsDialog(_Dialog):
             self.mode.on_change = self._set_mode
             self.mode.pack(side="left", padx=(16, 0))
             self.share_box = tk.Frame(self, bg=BG)
-            self.caption("Per tag  ·  a deadline target counts focus from the 'from' date (default today) "
-                         "up to and including the due date", pady=(16, 4))
+            self.caption("Per tag  ·  a deadline target counts focus from the 'from' date (today if blank) "
+                         "to the due date", pady=(16, 4))
             grid = tk.Frame(self, bg=BG)
             grid.pack(fill="x")
             for col, text in enumerate(("", "Weekly goal", "Deadline target", "Due", "From")):
@@ -393,7 +359,7 @@ class GoalsDialog(_Dialog):
             cb()
 
 
-class TrashDialog(_Dialog):
+class TrashDialog(Page):
     """Deleted sessions, kept for 30 days: restore them or delete them for good."""
 
     def __init__(self, master, app, on_change):
@@ -442,28 +408,7 @@ class TrashDialog(_Dialog):
         self._changed()
 
 
-class SearchDialog(_Dialog):
-    """Find sessions by a word in their note or tag."""
-
-    def __init__(self, master, app, on_search):
-        super().__init__(master, app, "Search sessions")
-        self.on_search = on_search
-        self.caption("Searches your notes and tags, e.g. problem set, week 7, essay")
-        self.entry = HintEntry(self, self.f_ui, "Search notes and tags", width=30)
-        self.entry.pack(fill="x", ipady=3, pady=(6, 0))
-        self.entry.bind("<Return>", lambda e: self._go())
-        self.footer([("search", self._go, ACCENT2, "left"), ("cancel", self.destroy, DIM, "right")])
-        self.after(50, self.entry.focus_set)
-
-    def _go(self):
-        text = self.entry.value().strip()
-        if text:
-            self.on_search(text)
-            self.destroy()
-
-
-
-class SessionDetails(_Dialog):
+class SessionDetails(Page):
     """One session in detail: a large timeline and every piece of it with its clock times."""
 
     def __init__(self, master, app, sid):

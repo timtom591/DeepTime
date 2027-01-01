@@ -9,11 +9,11 @@ from .config import (BG, PANEL, FG, DIM, GRID, GREEN, RED, ACCENT, ACCENT2, DATA
                      THEME)
 from .util import mix, dur
 from .focus import SOUNDS, parse_app_list, visible_apps, parse_schedule, next_due
-from .editor import _Dialog
+from .pages import Page, Window
 from .widgets import Choice, link, HintEntry, Card, Switch, Segmented
 
 
-class SettingsDialog(_Dialog):
+class SettingsDialog(Window):
     """Settings: categories in a sidebar on the left, the chosen category's options on the right.
     Everything applies as soon as you click."""
 
@@ -185,6 +185,7 @@ class SettingsDialog(_Dialog):
         self.row("Sound when a break is over", "break_sound", [(True, "on"), (False, "off")])
         self.row("Stay on top while paused", "top_when_paused", [(True, "on"), (False, "off")])
         self.row("Suggest a break after", "nudge_min", [(60, "1h"), (90, "90m"), (120, "2h"), (0, "never")])
+        self.row("Ask why you paused", "pause_reasons", [(True, "on"), (False, "off")])
 
     def _page_progress(self):
         self.section("Around the clock")
@@ -369,7 +370,7 @@ class SettingsDialog(_Dialog):
         self._show_if(self.hk_status, bool(text))
 
 
-class BlockDialog(_Dialog):
+class BlockDialog(Page):
     """Pick the apps that are minimised while you focus."""
 
     def __init__(self, master, app, on_done):
@@ -432,7 +433,7 @@ class BlockDialog(_Dialog):
         self._save()
 
 
-class ScheduleDialog(_Dialog):
+class ScheduleDialog(Page):
     """Scheduled sessions (tag + countdown ready at a set time) and plain reminders."""
 
     def __init__(self, master, app, on_done):
@@ -507,7 +508,7 @@ class ScheduleDialog(_Dialog):
 
 
 
-class RestoreDialog(_Dialog):
+class RestoreDialog(Page):
     """Pick one of the daily backups to go back to. Your current data is kept beside it, never deleted."""
 
     def __init__(self, master, app):
@@ -524,27 +525,36 @@ class RestoreDialog(_Dialog):
             r.pack(fill="x", pady=2)
             when = datetime.fromtimestamp(b.stat().st_mtime)
             tk.Label(r, text=f"{when:%A %d %B, %H:%M}", bg=BG, fg=FG, font=self.f_ui, width=28, anchor="w").pack(side="left")
-            link(r, "Restore", lambda b=b, w=when: self._restore(b, w), self.f_small, ACCENT2).pack(side="left")
-        self.footer([("cancel", self.destroy, DIM, "left")])
+            go = link(r, "Restore", None, self.f_small, ACCENT2)
+            go.bind("<Button-1>", lambda e, b=b, g=go: self._restore(b, g))
+            go.pack(side="left")
+        self._armed = None
+        self.footer([])
 
-    def _restore(self, backup, when):
-        from tkinter import messagebox
+    def _restore(self, backup, button):
+        """Two clicks: the first asks on the spot, the second restores."""
         if self.app.running:
-            messagebox.showinfo("Deep Work", "Stop the running session first, then restore.", parent=self)
+            self.error("Stop the running session first, then restore.")
             return
-        if messagebox.askyesno("Deep Work", f"Restore your data to {when:%A %d %B, %H:%M}?\n\n"
-                               "Your current data is kept as a copy, and the app restarts.", parent=self):
-            self.app.store.restore(backup, label="replaced")
-            self.app.restart()
+        if self._armed is not button:
+            if self._armed is not None and self._armed.winfo_exists():
+                self._armed.config(text="Restore", fg=ACCENT2)
+            self._armed = button
+            button.base = RED
+            button.config(text="Restore this one and restart?", fg=RED)
+            return
+        self.app.store.restore(backup, label="replaced")
+        self.app.restart()
 
 
-
-class ShortcutsDialog(_Dialog):
+class ShortcutsDialog(Page):
     """Every keyboard shortcut and mini-mode gesture on one sheet (press ? on the timer)."""
     KEYS = [("Space", "Start, pause or resume"), ("B", "Take a break"), ("M", "Mini mode"),
             ("\u2190  \u2192", "Earlier days on the dial"), ("1 \u2013 5", "Rate the session you just finished"),
             ("Ctrl+Z", "Undo stopping a session"), ("F11", "Full screen (or the window\u2019s maximise button)"),
-            ("Esc", "Leave full screen"), ("?", "This sheet")]
+            ("Esc", "Leave full screen, or go back"), ("?", "This list")]
+    STATS = [("Ctrl+F", "Search your sessions"), ("\u2190  \u2192", "Step the calendar"),
+             ("\u2191  \u2193", "Scroll (also Page Up, Page Down, Home, End)")]
     MINI = [("Click", "Start, pause or resume"), ("Double-click", "Back to the full window"),
             ("Right-click", "Back to the full window"), ("Drag", "Move it")]
 
@@ -555,7 +565,7 @@ class ShortcutsDialog(_Dialog):
         if hk and hk != "off":
             keys.insert(1, ({"insert": "Insert", "pause": "Pause", "scroll": "Scroll Lock", "f8": "F8"}.get(hk, hk),
                             "Pause or resume from any app"))
-        for title, rows in (("On the timer", keys), ("Mini mode", self.MINI)):
+        for title, rows in (("On the timer", keys), ("Mini mode", self.MINI), ("In Stats", self.STATS)):
             tk.Label(self, text=title.upper(), bg=BG, fg=DIM, font=self.f_small, anchor="w").pack(fill="x", pady=(10, 3))
             for k, what in rows:
                 r = tk.Frame(self, bg=BG)
@@ -567,7 +577,7 @@ class ShortcutsDialog(_Dialog):
 
 
 
-class IdlePrompt(_Dialog):
+class IdlePrompt(Window):
     """You came back after a while with no keyboard or mouse: was that time focus?"""
 
     def __init__(self, master, app, away, on_remove):

@@ -2,9 +2,10 @@
 import statistics
 from collections import defaultdict
 from datetime import timedelta
-from ..config import ACCENT, ACCENT2, AMBER, BG, DIM, FG, GREEN, GRID, HEAT, PANEL
+from ..config import ACCENT, ACCENT2, AMBER, BG, DIM, FG, GREEN, GRID, HEAT, PANEL, RED
 from ..focus import BADGES, badge_metrics
 from ..insights import first_starts, pauses_by_week, rating_by_length, weekly_rhythm, LENGTH_EDGES, LENGTH_NAMES, length_bucket, interruption_summary, finished_days, studied_denominator
+from ..widgets import round_rect
 from ..util import dur, split, stars, week_start, mix
 
 
@@ -229,7 +230,7 @@ class AnalysisMixin:
         if lines:
             shown = [(t, self.col(t), [1]) for t in tags if any(lengths.get(t)) or any(daily.get(t, []))]
             self.legend(sec_y, shown)
-        two = W >= 680                                      # wide window: two charts to a row
+        two = W >= self.PAIR_MIN                                      # wide window: two charts to a row
         gap, ch, row_h = 28, 80, 0
         for idx, (title, edges, by_tag, overall, fmt_edge, fmt_val, every, unit) in enumerate(charts):
             full = not two or (idx == len(charts) - 1 and idx % 2 == 0)     # a lone last chart takes the row
@@ -262,8 +263,10 @@ class AnalysisMixin:
                            f"average {fmt_val(statistics.mean(vals))}   ·   max {fmt_val(vals[-1])}   ·   {len(vals)} {unit}")
             else:
                 summary = f"{len(vals)} {unit}" + ("  ·  not enough data yet" if len(vals) < 2 else "")
-            self.text(x0, y + ch + 46, summary, DIM, width=cw_box)
-            row_h = ch + (82 if full else 98)                     # half-width summaries may wrap to two lines
+            it = self.text(x0, y + ch + 43, summary, DIM, anchor="nw", width=cw_box)            # text() scales the wrap width itself
+            bb = self.c.bbox(it) or (0, 0, 0, 24)
+            need = ch + 43 + (bb[3] - bb[1]) / self.k + 22          # room for however many lines it took
+            row_h = need if (col == 0 or not two) else max(row_h, need)
             if not two:
                 y += row_h
         return (y + row_h if two else y) + 8
@@ -300,7 +303,7 @@ class AnalysisMixin:
         ss = [x for x in self.ss if x[0] >= self.cut_dt]
         rated = [x for x in ss if x[3]]
         steps = [h / 2 for h in range(1, 11)]
-        labels = [(0, "½"), (1, "★"), (3, "★★"), (5, "★★★"), (7, "★★★★"), (9, "★★★★★")]
+        labels = [(1, "1★"), (3, "2★"), (5, "3★"), (7, "4★"), (9, "5★")]      # compact: never touch when narrow
         if self.mode == "lines":
             order = self.order()
             per = [{t: sum(1 for x in rated if x[2] == t and abs(x[3] - v) < 0.01) for t in order} for v in steps]
@@ -327,6 +330,7 @@ class AnalysisMixin:
             return self.section(y, title, subtitle)
         self.text(self.X, y, title, FG, self.f_subhead)
         if subtitle:
+            subtitle = self.fit(subtitle, self.W, self.f_small)      # never past this chart's own width
             self.text(self.X, y + 20, subtitle, DIM)
             self.sub_end[y] = self.X + self.small_font.measure(subtitle) / self.k + 24
         return self.text(self.X + self.W - 20, y, "", ACCENT2, anchor="e")
@@ -346,7 +350,7 @@ class AnalysisMixin:
     def _pair(self, y, first, second):
         """Two sections side by side on wide windows (one under the other when narrow). Each draws itself
         in its half by temporarily narrowing the drawing area."""
-        if self.W < 680:
+        if self.W < self.PAIR_MIN:
             return second(first(y))
         X, W = self.X, self.W
         half = (W - 28) / 2
@@ -400,8 +404,7 @@ class AnalysisMixin:
     def _ideal(self, y):
         """Focus rating against session length, with the average per length band and the best band shaded."""
         X, W, c = self.X, self.W, self.c
-        tip = self._head(y, "Ideal session length", "Rating against length  ·  white line = average  ·  "
-                                                    "shaded = your best-rated length", True)
+        tip = self._head(y, "Ideal session length", "Rating by length  ·  line = average  ·  shaded = best", True)
         rated = [x for x in self.ss if x[3] and x[0] >= self.cut_dt]
         if len(rated) < 3:
             self.text(X, y + 46, "Rate at least 3 sessions to find your ideal session length.", DIM, self.f_ui)
@@ -443,6 +446,31 @@ class AnalysisMixin:
     def _mmss(s):
         return f"{int(s // 60)}m {int(s % 60):02d}s" if s < 3600 else dur(s)
 
+    def _reasons(self, y):
+        """Why you pause: how often, how long and on average, for the reasons you tapped while paused."""
+        X, W, c = self.X, self.W, self.c
+        rows = self.app.store.pause_reason_totals(self.cutoff, self.tag_filter)
+        if not rows:
+            return y
+        total, n_all = sum(r[2] for r in rows), sum(r[1] for r in rows)
+        tip = self.section(y, "Why you pause", f"reasons you tapped while paused  \u00b7  {n_all} pause"
+                                               f"{'s' * (n_all != 1)}, {dur(total)} in the selected period")
+        cols = {"Phone": RED, "Food": AMBER, "Distracted": "#BF5AF2", "Stuck": ACCENT}
+        top, yy = max(r[2] for r in rows), y + 56
+        bx0, bx1 = X + 130, X + W - 210
+        for reason, n, secs in rows:
+            colour = cols.get(reason, mix(FG, PANEL, 0.45))
+            self.text(X, yy, reason, FG, self.f_ui)
+            round_rect(c, bx0, yy - 4, bx1, yy + 4, 4, fill=mix(FG, PANEL, 0.9), outline="")
+            round_rect(c, bx0, yy - 4, bx0 + max(8, (bx1 - bx0) * secs / top), yy + 4, 4, fill=colour, outline="")
+            self.text(X + W - 120, yy, dur(secs), FG, self.f_ui, anchor="e")
+            self.text(X + W, yy, f"{n}\u00d7  \u00b7  avg {self._mmss(secs / n)}", DIM, anchor="e")
+            hit = c.create_rectangle(X - 4, yy - 13, X + W + 4, yy + 13, fill="", outline="")
+            self.hover(hit, tip, f"{reason}: {n} pause{'s' * (n != 1)}, {dur(secs)} in total "
+                                 f"({secs / total * 100:.0f}% of the pause time with a reason)")
+            yy += 30
+        return yy + 14
+
     def _pauses(self, y):
         """Pauses per focused hour, week by week, with the average pause length."""
         X, W = self.X, self.W
@@ -475,13 +503,15 @@ class AnalysisMixin:
         if ib["breaks"]:
             parts.append(f"{ib['breaks']} break{'s' * (ib['breaks'] != 1)}, avg {self._mmss(ib['break_s'] / ib['breaks'])}"
                          + (f", {ib['over']} ran over by avg {self._mmss(ib['over_s'] / ib['over'])}" if ib["over"] else ""))
-        self.text(X, y + 160, "   ·   ".join(parts), DIM, width=W)
-        return y + 202
+        cap = self.text(X, y + 152, "   ·   ".join(parts), DIM, anchor="nw", width=W)   # below the dates
+        bb = self.c.bbox(cap) or (0, 0, 0, 24)
+        cap_h = (bb[3] - bb[1]) / self.k
+        return y + max(202, 152 + cap_h + 24)
 
     def _starts(self, y):
         """When the first session of each day began, with a 7-day average."""
         X, W, c = self.X, self.W, self.c
-        tip = self._head(y, "Start time", "When your first session of the day began  ·  white line = 7-day average", True)
+        tip = self._head(y, "Start time", "First session of each day  ·  line = 7-day average", True)
         first = first_starts(self.ss, self.cut_dt)
         if len(first) < 2:
             self.text(X, y + 46, "Not enough days with sessions in this period yet.", DIM, self.f_ui)
@@ -512,10 +542,9 @@ class AnalysisMixin:
             if d in first:
                 ox, oy = cx + (i + 0.5) * bw, py(first[d])
                 c.create_oval(ox - 2.5, oy - 2.5, ox + 2.5, oy + 2.5, fill=ACCENT, outline="")
-        for i, d in enumerate(days):
-            if n <= 31 and d.weekday() == 0 or n > 31 and d.day == 1:
-                self.text(cx + (i + 0.5) * bw, gy + ch + 12, d.strftime("%d %b") if n <= 31 else d.strftime("%b"),
-                          DIM, anchor="center")
+        self.axis_labels([(cx + (i + 0.5) * bw, d.strftime("%d %b") if n <= 31 else d.strftime("%b"))
+                          for i, d in enumerate(days)
+                          if n <= 31 and d.weekday() == 0 or n > 31 and d.day == 1], gy + ch + 12)
         tips = [f"{d:%a %d %b}: " + (f"first session {clock(first[d])}" if d in first else "no sessions") for d in days]
         self.raster(cx, gy, cw, ch, [], lambda px, _py: tips[min(n - 1, max(0, int(px // bw)))], tip)
         ws = week_start(self.today)

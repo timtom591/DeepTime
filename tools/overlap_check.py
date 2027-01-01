@@ -1,0 +1,66 @@
+"""Text-on-text overlaps on every Stats page, at the window widths where space is tightest (one and two columns)
+and on every period, with over a year of demo data.
+Usage: python tools/overlap_check.py   -> must report 0 overlaps"""
+import os
+os.environ["DEEPWORK_OFFSCREEN"] = "1"
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tools"))
+import demo_data                                   # noqa: E402
+from deepwork.winapi import enable_dpi_awareness   # noqa: E402
+from deepwork.app import App                       # noqa: E402
+
+
+def overlaps(c):
+    """Pairs of texts on the same line that touch or cross."""
+    boxes = sorted((c.bbox(i), c.itemcget(i, "text")) for i in c.find_all()
+                   if c.type(i) == "text" and c.itemcget(i, "text").strip() and c.bbox(i))
+    out = []
+    for n, (a, t1) in enumerate(boxes):
+        for b, t2 in boxes[n + 1:]:
+            if b[0] >= a[2]:                       # sorted by left edge: nothing further right can touch
+                break
+            if min(a[3], b[3]) - max(a[1], b[1]) > 3:
+                out.append((t1[:40], t2[:40]))
+    return out
+
+
+tmp = Path(tempfile.mkdtemp())
+demo_data.build(tmp / "demo.db", days=430)         # long enough for month labels on 1Y and All
+enable_dpi_awareness()
+app = App(db_path=tmp / "demo.db")
+for _ in range(5):
+    app.update()
+app._open_stats()
+sw = app.stats_win
+SIDE = 80                                          # both margins
+switches = [sw.MIN_W + SIDE, sw.PAIR_MIN + SIDE, 2 * sw.COL_MIN + sw.GAP + SIDE, 2 * sw.PAIR_MIN + sw.GAP + SIDE]
+widths = {int(w * sw.k) + 2 for s in switches for w in (s, s + 25)}       # just past each layout switch
+widths |= {int(w * sw.k) for w in range(900, 1700, 100)} | {app.winfo_screenwidth()}
+total = draws = 0
+for width in sorted(widths):
+    sw.geometry(f"{width}x1200")
+    app.update()
+    for page, _ in sw.PAGES:
+        sw._set_page(page)
+        for name, days in (sw.PERIODS if page != "Today" else sw.PERIODS[:1]):       # Today has no period
+            sw._set_period(days)
+            app.update()
+            found = overlaps(sw.c)
+            total += len(found)
+            draws += 1
+            if found:
+                print(f"{width}px ({sw.cols} col) {page}, {name}: {len(found)}, e.g. {found[0]}")
+if "--shot" in sys.argv:
+    from render import render
+    sw._set_page("Patterns")
+    app.update()
+    render(sw, str(tmp / "p.png")).save(sys.argv[sys.argv.index("--shot") + 1])
+app._close()
+shutil.rmtree(tmp, ignore_errors=True)
+print(f"overlap check: {total} overlaps in {draws} page draws at {len(widths)} widths")

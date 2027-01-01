@@ -30,6 +30,9 @@ again, with a long break every few cycles. **Strict countdowns** stop you pausin
   so you don't forget.
 - **Break** (B) for a planned rest of a set length; it tells you when it's over.
 
+While paused you can tap **why** (Phone, Food, Distracted, Stuck, Other). It's always optional, and can be switched
+off in Settings > Breaks. *Stats > Patterns > Why you pause* then shows where the time goes.
+
 Pauses and breaks are counted separately from focus, so your stats stay honest. If the laptop sleeps, that time is
 never counted as focus or pause.
 

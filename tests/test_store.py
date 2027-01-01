@@ -253,6 +253,16 @@ class StoreTests(unittest.TestCase):
                                        duration_s=4800, paused_s=600, status="done", label="X"), ev, [])
         self.assertEqual(self.s.pause_points()[sid], [1500.0, 3900.0])     # a plain pause and a break
 
+    def test_pause_reasons(self):
+        from datetime import datetime
+        sid = self.s.add_manual(datetime(2026, 12, 9, 10, 0), 3600, "Maths")
+        self.s.save_pause_reasons(sid, [("2026-12-09T10:20:00", "Phone", 120), ("2026-12-09T10:40:00", "Phone", 60),
+                                        ("2026-12-09T10:50:00", "Food", 300)])
+        from datetime import date
+        self.assertEqual(self.s.pause_reason_totals(date(2026, 12, 1)), [("Food", 1, 300), ("Phone", 2, 180)])
+        self.assertEqual(self.s.pause_reason_totals(date(2026, 12, 1), "Reading"), [])      # another subject
+        self.assertEqual(self.s.pause_reason_totals(date(2026, 12, 10)), [])                # outside the period
+
     def test_undo_pause_sleep_repair(self):
         now = datetime(2026, 12, 1, 9)
         iso = lambda m: (now + timedelta(minutes=m)).isoformat()

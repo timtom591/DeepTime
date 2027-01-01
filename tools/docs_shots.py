@@ -1,7 +1,6 @@
-"""Screenshots for the docs, from demo data, drawn off-screen (no windows appear).
+"""Screenshots for the docs and the README: true captures of the real app with demo data. Its windows are on screen
+but almost fully transparent, so nothing gets in your way.
 Usage: python tools/docs_shots.py   -> docs/images/*.png"""
-import os
-os.environ["DEEPWORK_OFFSCREEN"] = "1"
 import shutil
 import sys
 import tempfile
@@ -12,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tools"))
 import demo_data                                            # noqa: E402
-from render import render                                   # noqa: E402
+from grab import grab, settle                               # noqa: E402
 from deepwork.winapi import enable_dpi_awareness            # noqa: E402
 from deepwork.app import App                                # noqa: E402
 from deepwork import editor, report, settings as S          # noqa: E402
@@ -20,25 +19,34 @@ from deepwork import editor, report, settings as S          # noqa: E402
 OUT = ROOT / "docs" / "images"
 OUT.mkdir(parents=True, exist_ok=True)
 tmp = Path(tempfile.mkdtemp())
-db = tmp / "demo.db"
-demo_data.build(db)
-
+demo_data.build(tmp / "demo.db")
 enable_dpi_awareness()
-app = App(db_path=db)
-app.set_setting("hotkey", "off")
-for _ in range(6):
-    app.update()
+app = App(db_path=tmp / "demo.db")
+app.attributes("-alpha", 0.01)
+settle(app, 0.8)
+
+
+def save(name, im, crop=None):
+    if crop:
+        im = im.crop((0, 0, im.width, int(im.height * crop)))
+    im.save(OUT / f"{name}.png", optimize=True)
+    print("saved", name)
 
 
 def shot(name, widget, crop=None):
-    for _ in range(4):
-        app.update()
-    im = render(widget, str(tmp / f"{name}_full.png"))
-    if crop:
-        w, h = im.size
-        im = im.crop((0, 0, w, int(h * crop)))
-    im.save(OUT / f"{name}.png", optimize=True)
-    print("saved", name)
+    settle(app)
+    save(name, grab(widget), crop)
+
+
+def page_shot(name, page):
+    """Just the page's own column, without the empty window around it."""
+    settle(app, 0.5)
+    im, m = grab(page.host), page.margin
+    left = page.top.winfo_rootx() - page.host.winfo_rootx()
+    width = page.winfo_width()
+    bottom = page.foot.winfo_rooty() - page.host.winfo_rooty() + page.foot.winfo_height() + m // 2
+    save(name, im.crop((max(0, left - m), 0, min(im.width, left + width + m), min(im.height, bottom))))
+    page.destroy()
 
 
 # ---- timer
@@ -64,45 +72,44 @@ app.cur_pause = 95
 app._tick()
 shot("timer-paused", app, 0.97)
 app.enter_mini()
+settle(app, 0.5)
 shot("mini-mode", app.mini)
 app.exit_mini()
+app.attributes("-alpha", 0.01)
 app._toggle()
 app._stop("manual")
 shot("after-session", app, 0.97)
 app._end_post()
 app._clear_undo()
+page_shot("shortcuts", S.ShortcutsDialog(app, app))
 
-# ---- dialogs and settings
-sid = [x for x in app.store.sessions() if x[6]][-1][4]
-for name, make in (("session-details", lambda: editor.SessionDetails(app, app, sid)),
-                   ("goals", lambda: editor.GoalsDialog(app, app.store, app)),
-                   ("shortcuts", lambda: S.ShortcutsDialog(app, app))):
-    d = make()
-    if name == "goals":
-        d._set_mode("share")
-    shot(name, d)
-    d.destroy()
+# ---- settings
 app._open_settings()
 st = app.settings_win
+st.attributes("-alpha", 0.01)
 for page in ("Timer", "Progress", "Keyboard & window"):
     st.show(page)
     shot("settings-" + page.split()[0].lower(), st)
 st.destroy()
 
-# ---- stats (top of each page)
+# ---- stats, its pages and the reports
 app._open_stats()
 sw = app.stats_win
-sw.geometry("1000x900")
-app.update()
+sw.attributes("-alpha", 0.01)
+sw.geometry("1200x1000+20+20")
+settle(app, 0.6)
 for page, _ in sw.PAGES:
     sw._set_page(page)
     shot("stats-" + page.lower(), sw)
-
-# ---- reports
-for name, make in (("report-today", lambda: report.TodayReport(app)), ("report-weekly", lambda: report.WeeklyReport(app)),
-                   ("report-year", lambda: report.YearReview(app))):
-    r = make()
-    shot(name, r)
+sid = [x for x in app.store.sessions() if x[6]][-1][4]
+page_shot("session-details", editor.SessionDetails(sw, app, sid))
+goals = editor.GoalsDialog(sw, app.store, app)
+goals._set_mode("share")
+page_shot("goals", goals)
+for name, make in (("report-today", report.TodayReport), ("report-weekly", report.WeeklyReport), ("report-year", report.YearReview)):
+    r = make(app)
+    settle(app, 0.5)
+    save(name, grab(r.c, r.view))                           # exactly what Copy as image gives you
     r.destroy()
 app._close()
 shutil.rmtree(tmp, ignore_errors=True)

@@ -28,7 +28,8 @@ class ChartsMixin:
         """(rounded top, gridline values): at most 3 lines on round numbers. Time values are minutes."""
         top = top or 1
         if self._is_time(fmt_axis):
-            steps = [5, 10, 15, 30, 60, 120, 180, 240, 360, 480, 720, 1440]
+            steps = [5, 10, 15, 30, 60, 120, 180, 240, 360, 480, 720, 1440]            # up to 24h, then round hours
+            steps += [h * 60 for h in (50, 100, 200, 500, 1000, 2000, 5000, 10000)]
         else:
             steps = [m * 10 ** e for e in range(-2, 6) for m in (1, 2, 2.5, 5)]
         fits = [st for st in steps if top / st <= 3] or steps[-1:]
@@ -76,8 +77,7 @@ class ChartsMixin:
                 else:
                     c.create_line(*[v for pt in sg for v in pt], fill=colour, width=1.8 * self.k,
                                   joinstyle="round", capstyle="round")
-        for i, lab in labels:
-            self.text(x + (i + 0.5) * bw, y + h + 12, lab, DIM, anchor="center")
+        self.axis_labels([(x + (i + 0.5) * bw, lab) for i, lab in labels], y + h + 12)
         if goal:
             self.goal_line(x, y, w, h, goal, top, fmt_axis)
         self.raster(x, y, w, h, [], lambda px, py: tips[min(n - 1, max(0, int(px // bw)))], tip)
@@ -132,8 +132,7 @@ class ChartsMixin:
                         rects.append((x0, base - sh, x1, base, scol))
                         base -= sh
         self.raster(x, y, w, h, rects, lambda px, py: tips[min(n - 1, max(0, int(px // bw)))], tip)
-        for i, lab in labels:
-            self.text(x + (i + 0.5) * bw, y + h + 12, lab, DIM, anchor="center")
+        self.axis_labels([(x + (i + 0.5) * bw, lab) for i, lab in labels], y + h + 12)
         if goal:
             self.goal_line(x, y, w, h, goal, top, fmt_axis)
         if avg:
@@ -147,8 +146,10 @@ class ChartsMixin:
                     seg += [x + (i + 0.5) * bw, y + h - h * min(v, top) / top]
         for i in sorted(set(marks)):
             if 0 <= i < len(vals) and vals[i] > 0:
-                mx = min(max(x + (i + 0.5) * bw, x + 18), x + w - 18)
-                self.patch(self.text(mx, y + h - h * min(vals[i], top) / top - 3, fmt_axis(vals[i]), FG, anchor="s"))
+                lab = fmt_axis(vals[i])
+                hw = self.measure(lab) / 2 + 5                 # keep the label and its patch inside the chart
+                mx = min(max(x + (i + 0.5) * bw, x + hw), x + w - hw)
+                self.patch(self.text(mx, y + h - h * min(vals[i], top) / top - 3, lab, FG, anchor="s"))
         if cum and vals and sum(vals) > 0:
             total, run, pts = sum(vals), 0, []
             for i, v in enumerate(vals):

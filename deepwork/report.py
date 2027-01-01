@@ -7,9 +7,10 @@ from datetime import date, datetime, timedelta
 from .config import BG, FG, DIM, PANEL, ACCENT, ACCENT2, GREEN, RED
 from .insights import best_window, session_segments, segment_counts, usual_curve, pace_verdict
 from .util import dur, mix, week_start
-from .widgets import hatch, round_rect, PillButton
+from .widgets import hatch, round_rect, smooth_cards
 from .logo import logo_image
-from .winapi import style_window, copy_widget_image
+from .winapi import copy_widget_image
+from .pages import Page
 
 
 def weekly_summary(store, ws):
@@ -50,33 +51,27 @@ def weekly_summary(store, ws):
                 tags=sorted(tags.items(), key=lambda kv: -kv[1]), goal=store.goals().get(("", "week")))
 
 
-class _Report(tk.Toplevel):
-    """What the weekly and today reports share: the window, Done and Copy as image, drawing helpers in logical
-    units (scaled once at the end), the 2 x 2 tiles and the DeepTime brand line."""
+class _Report(Page):
+    """What the reports share: a page in Stats with Copy as image, drawing helpers in logical units (scaled once at
+    the end), the 2 x 2 tiles and the DeepTime brand line."""
     W = 540
+    COLUMN = 540
 
     def __init__(self, app, title):
-        super().__init__(app)
-        style_window(self)
-        self.app, self.k = app, app.k
-        self.title(title)
-        self.configure(bg=BG)
-        self.resizable(False, False)
+        if app.stats_win is None or not app.stats_win.winfo_exists():
+            app._open_stats()                               # reports live in the Stats window
+        super().__init__(app.stats_win, app)                # the report draws its own title, so the image has it
+        self.k = app.k
         self.f_title = (app.ui, 22, "bold")
         self.f_big = (app.ui, 30, "bold")
         self.f_head = (app.ui, 12, "bold")
-        self.f_ui, self.f_small = app.f_ui, app.f_small
         self.c = tk.Canvas(self, bg=BG, highlightthickness=0, width=int(self.W * self.k))
+        self.c._rr = []                                     # rounded shapes: smoothed after scaling
         self.c.pack()
-        foot = tk.Frame(self, bg=BG)
-        foot.pack(fill="x", padx=int(24 * self.k), pady=(0, int(18 * self.k)))
-        PillButton(foot, "Done", self.destroy, self.f_ui, "primary", self.k).pack(side="right")
-        self.copy_btn = PillButton(foot, "Copy as image", self._copy, self.f_ui, "plain", self.k)
-        self.copy_btn.pack(side="right", padx=(0, 10))
-        self.bind("<Escape>", lambda e: self.destroy())
+        self.copy_btn = self.footer([("copy as image", self._copy, ACCENT2, "left")])["copy as image"]
 
     def _copy(self):
-        ok = copy_widget_image(self.c)
+        ok = copy_widget_image(self.c, self.view)           # all of it, even the part you'd have to scroll to
         self.copy_btn.config(text="Copied \u2713" if ok else "Couldn\u2019t copy")
         self.after(2000, lambda: self.copy_btn.winfo_exists() and self.copy_btn.config(text="Copy as image"))
 
@@ -107,6 +102,7 @@ class _Report(tk.Toplevel):
         c.move("all", 0, top)
         c.config(height=int((y + top) * self.k))
         c.scale("all", 0, 0, self.k, self.k)
+        smooth_cards(c, self.k)
         self._logo = logo_image(self, int(22 * self.k))
         c.create_image(int(24 * self.k), int(14 * self.k), image=self._logo, anchor="nw")
         c.create_text(int(24 * self.k) + self._logo.width() + int(8 * self.k), int(14 * self.k) + self._logo.height() / 2,

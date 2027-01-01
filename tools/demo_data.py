@@ -34,14 +34,14 @@ def session(s, start, tag, chunks, rating=None, note=None, mode="timer"):
     return t
 
 
-def build(path):
+def build(path, days=42):
     rnd = random.Random(26)
     s = Store(path)
     for name, colour in TAGS:
         s.add_tag(name)
         s.set_tag_color(name, colour)
     now = datetime.now()
-    for back in range(42, -1, -1):
+    for back in range(days, -1, -1):
         day = date.today() - timedelta(days=back)
         if day.weekday() == 6 and rnd.random() < 0.8:          # Sundays mostly off
             continue
@@ -64,6 +64,10 @@ def build(path):
             t += timedelta(minutes=rnd.randint(20, 120))
             if t.hour >= 21:
                 break
+    for n, x in enumerate(s.sessions()):                       # a reason for about half the pauses
+        if n % 2:
+            s.save_pause_reasons(x[4], [(now_iso(x[0]), rnd.choices(["Phone", "Food", "Distracted", "Stuck", "Other"],
+                                                                    weights=[5, 3, 3, 2, 1])[0], rnd.randint(90, 600))])
     s.set_goal("", "day", 4 * 3600)
     s.set_goal("", "week", 22 * 3600)
     for tag, hours in (("Maths", 9), ("Economics", 8), ("Reading", 5)):

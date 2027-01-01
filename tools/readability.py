@@ -42,7 +42,7 @@ def check(name, c):
         t = c.type(it)
         if t not in ("rectangle", "oval", "polygon", "line", "arc", "image"):
             continue
-        if c.itemcget(it, "state") == "hidden":
+        if c.itemcget(it, "state") == "hidden" or "cardpart" in c.gettags(it):
             continue
         bb = c.bbox(it)
         if not bb:
@@ -61,7 +61,7 @@ def check(name, c):
         area = max(1, (tx1 - tx0) * (ty1 - ty0))
         order = {i: n for n, i in enumerate(items)}
         # filled shapes that contain the text (its card, pill, tile or patch): anything drawn before the top one is hidden
-        cover = max([order[sh] for sh, (x0, y0, x1, y1), col, t in shapes if t in ("rectangle", "polygon", "oval")
+        cover = max([order[sh] for sh, (x0, y0, x1, y1), col, t in shapes if t in ("rectangle", "polygon", "oval", "image")
                      and x0 <= tx0 + 1 and y0 <= ty0 + 1 and x1 >= tx1 - 1 and y1 >= ty1 - 1] or [-1])
         for sh, (x0, y0, x1, y1), col, t in shapes:
             if x0 <= tx0 + 1 and y0 <= ty0 + 1 and x1 >= tx1 - 1 and y1 >= ty1 - 1:

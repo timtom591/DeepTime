@@ -237,54 +237,96 @@ def already_running(title="Deep Work"):
 
 
 
-def copy_widget_image(widget):
-    """Copy what a widget shows to the clipboard as a picture (paste it into LinkedIn, WhatsApp, Notion...).
-    Captures the window through Windows itself, so no image library is needed. True on success."""
-    if not IS_WIN:
-        return False
+def _strips(widget, view):
+    """Bring every row of widget into view in turn. Yields (first row, last row) visible each time; with no
+    scrolling view, everything at once."""
+    h = widget.winfo_height()
+    if view is None:
+        yield 0, h
+        return
+    start = view.yview()[0]
+    total = max(1.0, float(str(view.cget("scrollregion")).split()[3]))
+    offset = widget.winfo_rooty() - view.winfo_rooty() + view.canvasy(0)      # where widget starts in the page
+    done = 0
+    try:
+        while done < h:
+            view.yview_moveto((offset + done) / total)
+            widget.update()
+            gap = view.winfo_rooty() - widget.winfo_rooty()                  # rows scrolled off the top
+            y0, y1 = max(0, gap), min(h, gap + view.winfo_height())
+            if y1 <= done or y0 > done:                                      # can't get any further
+                break
+            yield y0, y1
+            done = y1
+    finally:
+        view.yview_moveto(start)
+
+
+def _capture(widget, view=None):
+    """What widget shows, as (Windows bitmap, width, height): captured through Windows itself, so no image library
+    is needed. view: the scrolling canvas it sits in, if it can be taller than the window."""
     import ctypes.wintypes as W
     u32, g32 = ctypes.windll.user32, ctypes.windll.gdi32
     H = ctypes.c_void_p
     for fn, args, res in ((u32.GetWindowDC, [H], H), (u32.ReleaseDC, [H, H], ctypes.c_int),
                           (u32.PrintWindow, [H, H, ctypes.c_uint], ctypes.c_bool),
                           (u32.GetWindowRect, [H, ctypes.POINTER(W.RECT)], ctypes.c_bool),
-                          (u32.OpenClipboard, [H], ctypes.c_bool), (u32.SetClipboardData, [ctypes.c_uint, H], H),
                           (g32.CreateCompatibleDC, [H], H), (g32.CreateCompatibleBitmap, [H, ctypes.c_int, ctypes.c_int], H),
                           (g32.SelectObject, [H, H], H), (g32.DeleteObject, [H], ctypes.c_bool), (g32.DeleteDC, [H], ctypes.c_bool),
                           (g32.BitBlt, [H, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, H, ctypes.c_int,
                                         ctypes.c_int, ctypes.c_uint], ctypes.c_bool)):
         fn.argtypes, fn.restype = args, res
-    try:
-        widget.update_idletasks()
-        hwnd = int(widget.winfo_toplevel().wm_frame(), 16)
-        rect = W.RECT()
-        u32.GetWindowRect(hwnd, ctypes.byref(rect))
-        ww, wh = rect.right - rect.left, rect.bottom - rect.top
-        x, y = widget.winfo_rootx() - rect.left, widget.winfo_rooty() - rect.top
-        w, h = widget.winfo_width(), widget.winfo_height()
-        hdc = u32.GetWindowDC(hwnd)
-        mem, mem2 = g32.CreateCompatibleDC(hdc), g32.CreateCompatibleDC(hdc)
-        full, crop = g32.CreateCompatibleBitmap(hdc, ww, wh), g32.CreateCompatibleBitmap(hdc, w, h)
-        o1, o2 = g32.SelectObject(mem, full), g32.SelectObject(mem2, crop)
+    widget.update_idletasks()
+    hwnd = int(widget.winfo_toplevel().wm_frame(), 16)
+    rect = W.RECT()
+    u32.GetWindowRect(hwnd, ctypes.byref(rect))
+    w, h = widget.winfo_width(), widget.winfo_height()
+    hdc = u32.GetWindowDC(hwnd)
+    mem, mem2 = g32.CreateCompatibleDC(hdc), g32.CreateCompatibleDC(hdc)
+    full = g32.CreateCompatibleBitmap(hdc, rect.right - rect.left, rect.bottom - rect.top)
+    crop = g32.CreateCompatibleBitmap(hdc, w, h)
+    o1, o2 = g32.SelectObject(mem, full), g32.SelectObject(mem2, crop)
+    rows = 0
+    for y0, y1 in _strips(widget, view):
         u32.PrintWindow(hwnd, mem, 2)                                   # PW_RENDERFULLCONTENT
-        g32.BitBlt(mem2, 0, 0, w, h, mem, x, y, 0x00CC0020)             # SRCCOPY: just the widget
-        g32.SelectObject(mem, o1)
-        g32.SelectObject(mem2, o2)
+        g32.BitBlt(mem2, 0, y0, w, y1 - y0, mem, widget.winfo_rootx() - rect.left,
+                   widget.winfo_rooty() - rect.top + y0, 0x00CC0020)    # SRCCOPY: just the widget's visible rows
+        rows = y1
+    g32.SelectObject(mem, o1)
+    g32.SelectObject(mem2, o2)
+    g32.DeleteObject(full)
+    g32.DeleteDC(mem)
+    g32.DeleteDC(mem2)
+    u32.ReleaseDC(hwnd, hdc)
+    if rows < h:                                                        # never hand over half a picture
+        g32.DeleteObject(crop)
+        return None, w, h
+    return crop, w, h
+
+
+def copy_widget_image(widget, view=None):
+    """Copy what a widget shows to the clipboard as a picture (paste it into LinkedIn, WhatsApp, Notion...).
+    True on success."""
+    if not IS_WIN:
+        return False
+    H = ctypes.c_void_p
+    try:
+        u32, g32 = ctypes.windll.user32, ctypes.windll.gdi32
+        bmp, _, _ = _capture(widget, view)
+        if not bmp:
+            return False
+        u32.OpenClipboard.argtypes, u32.OpenClipboard.restype = [H], ctypes.c_bool
+        u32.SetClipboardData.argtypes, u32.SetClipboardData.restype = [ctypes.c_uint, H], H
         ok = False
-        if u32.OpenClipboard(hwnd):
+        if u32.OpenClipboard(int(widget.winfo_toplevel().wm_frame(), 16)):
             u32.EmptyClipboard()
-            ok = bool(u32.SetClipboardData(2, crop))                     # CF_BITMAP: the clipboard owns it now
+            ok = bool(u32.SetClipboardData(2, bmp))                     # CF_BITMAP: the clipboard owns it now
             u32.CloseClipboard()
         if not ok:
-            g32.DeleteObject(crop)
-        g32.DeleteObject(full)
-        g32.DeleteDC(mem)
-        g32.DeleteDC(mem2)
-        u32.ReleaseDC(hwnd, hdc)
+            g32.DeleteObject(bmp)
         return ok
     except Exception:
         return False
-
 
 
 def keep_awake(on):

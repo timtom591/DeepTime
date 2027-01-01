@@ -118,9 +118,10 @@ running session every minute. Press **?** on the timer for every keyboard shortc
 | `deepwork/app.py` | Main timer window and everything it runs (sounds, blocking, schedule, undo, keep-awake) |
 | `deepwork/dial.py` | The smooth (anti-aliased) ring, switches and round buttons |
 | `deepwork/mini.py` | Mini mode |
+| `deepwork/pages.py` | Pages: goals, reports, trash and the rest open inside the window they came from, with ‹ Back |
 | `deepwork/report.py` | Today report, Weekly report, Year in review, Copy as image |
-| `deepwork/settings.py` | Settings (sidebar of categories), schedule, blocked apps, restore, shortcuts dialogs |
-| `deepwork/editor.py` | Session, session details, goals, trash and search dialogs |
+| `deepwork/settings.py` | Settings (sidebar of categories), schedule, blocked apps, restore, shortcuts |
+| `deepwork/editor.py` | Add or edit a session, session details, goals, trash |
 | `deepwork/stats/base.py` | Stats window: pages, drawing helpers, scrolling, filters |
 | `deepwork/stats/today.py` | Overview, Today, Plan, Goals, Deadlines |
 | `deepwork/stats/review.py` | Review, subjects, focus quality, records, recent sessions, notes |
@@ -150,8 +151,10 @@ Tables: `sessions`, `events` (start/pause/resume/stop/sleep gap), `tags`, `goals
 2. `python -m unittest discover -s tests -t .` (includes the snapshot of every number and label on the timer and stats)
 3. `python tools/visual_check.py few` and `... many` (no overlapping or cut-off text)
 4. `python tools/readability.py` (no text drawn over bars, lines or shapes)
-5. `python tools/bug_hunt.py` (must report 0 problems)
-6. If a change is meant to alter the screens: `python tools/snapshot.py record`
-7. If it changes how the app looks: `python tools/docs_shots.py` (refreshes the screenshots here)
+5. `python tools/overlap_check.py` (no overlapping text on any Stats page, at every tight window width and period)
+6. `python tools/pages_check.py` (pages open inside their window, fit, and keep their keys to themselves)
+7. `python tools/bug_hunt.py` (must report 0 problems)
+8. If a change is meant to alter the screens: `python tools/snapshot.py record`
+9. If it changes how the app looks: `python tools/docs_shots.py` (refreshes the screenshots here)
 
 </details>

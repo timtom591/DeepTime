@@ -143,6 +143,8 @@ class Store:
                 since TEXT NOT NULL);             -- YYYY-MM-DD, sessions counted from here
         """)
         c.execute("CREATE TABLE IF NOT EXISTS calendar_events (start_ts TEXT NOT NULL, end_ts TEXT NOT NULL, summary TEXT)")
+        c.execute("CREATE TABLE IF NOT EXISTS pause_reasons (session_id INTEGER, ts TEXT, reason TEXT, secs INTEGER)")
+        c.execute("CREATE INDEX IF NOT EXISTS idx_pr_sess ON pause_reasons(session_id)")
         c.execute("CREATE INDEX IF NOT EXISTS idx_cal_start ON calendar_events(start_ts)")   # timelines look up by time
         c.execute("CREATE INDEX IF NOT EXISTS idx_e_sess_ts ON events(session_id, ts)")      # one session's events, in order
         # goal history: each change with the day it took effect, so past days are judged by the goal they had
@@ -279,6 +281,20 @@ class Store:
             q += " AND label = ?"
             args.append(tag)
         return tuple(self.c.execute(q, args).fetchone())
+
+    def save_pause_reasons(self, sid, log):
+        """log: [(pause start, reason, seconds)] for one session."""
+        if sid and log:
+            with self.c:
+                self.c.executemany("INSERT INTO pause_reasons VALUES (?, ?, ?, ?)",
+                                   [(sid, ts, reason, int(secs)) for ts, reason, secs in log])
+
+    def pause_reason_totals(self, since, tag=None):
+        """[(reason, pauses, seconds)] for sessions from `since` (a date), longest total first."""
+        q = (f"SELECT r.reason, COUNT(*), SUM(r.secs) FROM pause_reasons r JOIN sessions s ON s.id = r.session_id "
+             f"WHERE {DONE} AND s.start_ts >= ?" + (" AND s.label = ?" if tag else "") +
+             " GROUP BY r.reason ORDER BY SUM(r.secs) DESC")
+        return self.c.execute(q, (since.isoformat(),) + ((tag,) if tag else ())).fetchall()
 
     def tag_quality(self):
         """{tag: (focused s, paused s, pauses, sessions)} for timed sessions, all time."""

@@ -12,7 +12,7 @@ import tkinter as tk
 from datetime import datetime, date, timedelta
 from pathlib import Path
 
-from .config import (ACCENT, APP_VERSION, GAP_THRESHOLD_S, MIN_SESSION_S, DEFAULT_AVG_S,
+from .config import (PAUSE_REASONS, ACCENT, APP_VERSION, GAP_THRESHOLD_S, MIN_SESSION_S, DEFAULT_AVG_S,
                      SETTINGS, ICON_PATH, BG, FG, DIM, GREEN, ACCENT2, AMBER, RED, FROZEN, THEME)
 try:
     import winsound
@@ -402,6 +402,7 @@ class App(tk.Tk):
             self.elapsed = self.paused_s = self.gap_s = 0.0
             self.stretch = self.longest = 0.0
             self.pauses = 0
+            self.pause_log, self._reason, self._reason_ts = [], None, None    # why you paused (optional)
             self.overtime = False                       # countdown passed zero
             self.cycle_n, self.cycle_start, self.cycle_len = 0, 0.0, self.planned   # focus cycles
             self._cycle_pending, self._nudged, self._stop_armed = False, False, 0.0
@@ -427,6 +428,7 @@ class App(tk.Tk):
             self._nudged = False
             if self.paused:
                 self.pauses += 1
+                self._reason, self._reason_ts = None, now_iso()
                 self.longest, self.stretch = max(self.longest, self.stretch), 0.0
             # a pause event's value is the planned break in seconds (0 = break with no limit); None = plain pause
             self.ev.append((now_iso(), "pause" if self.paused else "resume", round(self.elapsed, 3),
@@ -438,6 +440,7 @@ class App(tk.Tk):
                 self.after_cancel(self._notice_job)
                 self._hide_notice()
             if not self.paused:                        # resumed: the pause's awake time counts (never sleep)
+                self._log_reason()
                 self.paused_s += self.cur_pause
             self.cur_pause = 0.0
             self.on_break = self.paused and self._pending_break is not None
@@ -631,6 +634,8 @@ class App(tk.Tk):
         if not self.running:
             return None
         self.running = False
+        if self.paused:
+            self._log_reason()
         now = datetime.now()
         try:
             note = self.plan.value() or None
@@ -639,6 +644,7 @@ class App(tk.Tk):
         self.ev.append((now_iso(now), "stop", round(self.elapsed, 3), None))
         rec = self._record(now, reason, note)
         self.last_sid = self.store.save_session(rec, self.ev, [])
+        self.store.save_pause_reasons(self.last_sid, getattr(self, "pause_log", []))
         self.ev = None
         self._idle = None
         self.store.set("checkpoint", "")                 # saved properly: nothing to recover
@@ -1121,6 +1127,7 @@ class App(tk.Tk):
             self.pause_lbl.config(text=text, fg=colour)
             if not self.pause_lbl.winfo_manager():
                 self.pause_lbl.pack(after=self.bar if self.bar.winfo_manager() else self.dial, pady=(0, 2))
+            self._show_reasons(not self.on_break and self.setting("pause_reasons"))
             if self.on_break and not self.break_row.winfo_manager():
                 self.break_row.pack(after=self.pause_lbl, pady=(0, 4))
             elif not self.on_break and self.break_row.winfo_manager():
@@ -1131,6 +1138,38 @@ class App(tk.Tk):
         elif self.pause_lbl.winfo_manager():
             self.pause_lbl.pack_forget()
             self.break_row.pack_forget()
+            self._show_reasons(False)
+
+    def _log_reason(self):
+        """The pause that is ending: keep its reason (if one was tapped) and how long it lasted."""
+        if getattr(self, "_reason", None) and self.cur_pause >= 1:
+            self.pause_log.append((self._reason_ts, self._reason, round(self.cur_pause)))
+        self._reason = None
+
+    def _show_reasons(self, show):
+        """A row of optional one-tap reasons under the paused line."""
+        row = getattr(self, "reason_row", None)
+        if not show:
+            if row is not None and row.winfo_manager():
+                row.pack_forget()
+            return
+        if row is None:
+            self.reason_row = row = tk.Frame(self, bg=BG)
+            tk.Label(row, text="Why?", bg=BG, fg=DIM, font=self.f_small).pack(side="left", padx=(0, 6))
+            self.reason_labels = {}
+            for name in PAUSE_REASONS:
+                lab = tk.Label(row, text=name, bg=BG, fg=DIM, font=self.f_small, cursor="hand2")
+                lab.pack(side="left", padx=5)
+                lab.bind("<Button-1>", lambda e, n=name: self._tap_reason(n))
+                self.reason_labels[name] = lab
+        if not row.winfo_manager():
+            row.pack(after=self.pause_lbl, pady=(0, 4))
+        for name, lab in self.reason_labels.items():
+            lab.config(fg=ACCENT2 if name == self._reason else DIM)
+
+    def _tap_reason(self, name):
+        self._reason = None if self._reason == name else name          # tap again to clear it
+        self._show_reasons(True)
 
     def _summary_text(self, snap):
         """One line shown when a session ends: length, pauses, vs your usual, tag total today."""

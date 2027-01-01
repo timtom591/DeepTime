@@ -58,7 +58,8 @@ def text_boxes(c):
 def check(sw, ctx, found):
     c = sw.c
     c.update_idletasks()
-    right = (sw.X + sw.W) * sw.k - c.canvasx(0) + 4        # content margin, not just the window edge
+    cols = getattr(sw, "cols", 1)                          # centred or two-column pages: edge of the last column
+    right = (sw.X + cols * sw.W + (cols - 1) * getattr(sw, "GAP", 0)) * sw.k - c.canvasx(0) + 4
     boxes = sorted(text_boxes(c), key=lambda b: b[0][0])
     for i, ((x0, y0, x1, y1), t, _) in enumerate(boxes):
         if x1 > right or x0 < -1:
