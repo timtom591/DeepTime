@@ -24,9 +24,10 @@ class Ring:
     def track(self, colour):
         self.ops.append(("ring", colour))
 
-    def arc(self, start, end, colour):
+    def arc(self, start, end, colour, share=1.0):
+        """share: how much of the ring's width it fills (1 = all of it, less = a thin line along the middle)."""
         if end - start > 0.01:
-            self.ops.append(("arc", round(start * 4) / 4, round(end * 4) / 4, colour))   # quarter-degree steps
+            self.ops.append(("arc", round(start * 4) / 4, round(end * 4) / 4, colour, share))   # quarter-degree steps
 
     def radial(self, angle, r0, r1, width, colour):
         self.ops.append(("line", round(angle * 4) / 4, r0, r1, width, colour))
@@ -64,11 +65,14 @@ class Ring:
             if kind == "ring":
                 d.ellipse(box, outline=rgb(op[1]), width=width)
             elif kind == "arc":
-                _, a0, a1, col = op
+                _, a0, a1, col, share = op
+                half_w = s * share / 2 * ss
+                edge = r * ss + half_w
+                abox, aw = (c - edge, c - edge, c + edge, c + edge), max(1, int(round(half_w * 2)))
                 if a1 - a0 >= 359.99:
-                    d.ellipse(box, outline=rgb(col), width=width)
-                else:
-                    d.arc(box, a0, a1, fill=rgb(col), width=width)
+                    d.ellipse(abox, outline=rgb(col), width=aw)
+                elif a1 > a0:
+                    d.arc(abox, a0, a1, fill=rgb(col), width=aw)
             elif kind == "line":
                 _, ang, r0, r1, w, col = op
                 t = math.radians(ang)
@@ -98,10 +102,10 @@ class Ring:
             if kind == "ring":
                 items.append(c.create_oval(*box, outline=op[1], width=s, tags=tags))
             elif kind == "arc":
-                _, a0, a1, col = op
+                _, a0, a1, col, share = op
                 if a1 - a0 >= 1.5:                     # tiny Windows arcs draw as full circles: skip them
                     items.append(c.create_arc(*box, start=-a0, extent=-(a1 - a0), style="arc", outline=col,
-                                              width=s, tags=tags))
+                                              width=s * share, tags=tags))
             elif kind == "line":
                 _, ang, r0, r1, w, col = op
                 t = math.radians(ang)

@@ -22,6 +22,12 @@ Starting a session brings it back to today.
 
 ![A countdown preview on the dial](images/countdown-preview.png)
 
+**Exam practice:** under the length, *split into questions* divides a countdown evenly (2 hours, 4 questions = 30m each).
+The ring is cut into that many parts, the line below says *"Question 2 of 4 · 18m left on it"*, and you're told when it's
+time for the next one. Mini mode shows it too.
+
+![A countdown split into four questions](images/exam-pacing.png)
+
 **Focus cycles** (Settings > Timer) turn countdowns into Pomodoro-style cycles: focus, an automatic break, focus
 again, with a long break every few cycles. **Strict countdowns** stop you pausing until it ends.
 
@@ -29,6 +35,11 @@ again, with a long break every few cycles. **Strict countdowns** stop you pausin
 - **Pause** (Space) for interruptions. The timer shows how long you've been paused, and the window stays on top
   so you don't forget.
 - **Break** (B) for a planned rest of a set length; it tells you when it's over.
+
+While paused, the ring shows **this session on the 24-hour dial**: focus in the subject's colour, pauses as a thin grey
+line and breaks as a thin green one, with when you started and, for a countdown, when it will now end.
+
+![Paused: this session on the dial](images/paused-dial.png)
 
 While paused you can tap **why** (Phone, Food, Distracted, Stuck, Other). It's always optional, and can be switched
 off in Settings > Breaks. *Stats > Patterns > Why you pause* then shows where the time goes.
@@ -39,7 +50,8 @@ never counted as focus or pause.
 ![Paused](images/timer-paused.png)
 
 ## After a session
-You'll see a summary, can **rate your focus** (1-5 stars, halves allowed) and **add a note**.
+You'll see a summary, can **rate your focus** (1-5 stars, halves allowed) and **add a note**. If the note sounds like a
+past paper, mock or exam ("2024 paper"), a **mark** field appears: type 34/50 or 68%.
 **Undo** puts the session back if you stopped by mistake.
 
 ![After a session](images/after-session.png)

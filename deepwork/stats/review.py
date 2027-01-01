@@ -1,11 +1,11 @@
 """Review (week / month), Personal records and Recent sessions with search."""
 import statistics
 from datetime import date, datetime, timedelta
-from ..config import DIM, FG, GREEN, PANEL
+from ..config import DIM, FG, GREEN, PANEL, GRID, RED
 from ..editor import TrashDialog
 from ..insights import goal_on, personal_records, streaks, finished_days, studied_denominator, session_segments, segment_counts
 from ..widgets import round_rect, HintEntry
-from ..util import dur, stars, week_start, mix
+from ..util import dur, stars, week_start, mix, fmt_mark
 
 
 class ReviewMixin:
@@ -209,6 +209,63 @@ class ReviewMixin:
                 self.c.tag_bind(hit, "<Leave>", lambda e: self.c.config(cursor=""), add="+")
             yy += 30
         return yy + 18
+
+    def _papers(self, y):
+        """Past papers: every session with a mark. A trend per subject, how each subject is doing, and the latest
+        papers with how long they took."""
+        from ..editor import SessionDetails
+        X, W, c = self.X, self.W, self.c
+        rows = self.app.store.papers(self.tag_filter)
+        if not rows:
+            return y
+        tip = self.section(y, "Past papers", f"{len(rows)} marked  \u00b7  click one to open it")
+        gx, gy, gw, gh, n = X + 44, y + 54, W - 50, 110, len(rows)
+        lo = max(0, min(50, int((min(r[5] for r in rows) - 10) // 10) * 10))       # start just below your lowest mark
+        px, py = (lambda i: gx + gw * (i + 0.5) / n), (lambda v: gy + gh * (100 - v) / (100 - lo))
+        for v, colour in [(v, GRID) for v in sorted({lo, 50, 100})] + [(70, mix(GREEN, PANEL, 0.45))]:
+            c.create_line(gx, py(v), gx + gw, py(v), fill=colour, dash=(4, 4) if v == 70 else ())
+            self.text(gx - 8, py(v), f"{v}%", GREEN if v == 70 else DIM, anchor="e")
+        lines = {}
+        for i, r in enumerate(rows):
+            lines.setdefault(r[3], []).append((px(i), py(r[5])))
+        for t, pts in lines.items():
+            if len(pts) > 1:
+                c.create_line(*[v for p in pts for v in p], fill=self.col(t), width=1.6 * self.k)
+        days, last = [], None
+        for i, (sid, start, secs, t, note, pct) in enumerate(rows):
+            dot = c.create_oval(px(i) - 5, py(pct) - 5, px(i) + 5, py(pct) + 5, fill=self.col(t), outline=PANEL, width=2)
+            self.hover(dot, tip, f"{start:%a %d %b}   {('#' + t) if t else 'untagged'}   {fmt_mark(pct)}   in {dur(secs)}"
+                                 + (f"   \u201c{note}\u201d" if note else ""))
+            self.clickable(dot, lambda s=sid: SessionDetails(self, self.app, s))
+            if start.date() != last:
+                days.append((px(i), f"{start:%d %b}"))
+                last = start.date()
+        self.axis_labels(days, gy + gh + 14)
+        # how each subject is doing
+        yy = gy + gh + 46
+        cols = [(X + W - 330, "Latest"), (X + W - 220, "Average"), (X + W - 110, "Best"), (X + W, "Papers")]
+        for x, name in cols:
+            self.text(x, yy, name, DIM, anchor="e")
+        for t in sorted(lines, key=lambda t: (t is None, -len(lines[t]))):
+            marks = [r[5] for r in rows if r[3] == t]
+            yy += 28
+            c.create_oval(X, yy - 5, X + 10, yy + 5, fill=self.col(t), outline="")
+            self.text(X + 18, yy, self.fit(("#" + t) if t else "untagged", W - 430), FG if t else DIM, self.f_ui)
+            up = len(marks) > 1 and marks[-1] - marks[-2]
+            for (x, _), txt, colour in zip(cols, (("\u25b2 " if up > 0 else "\u25bc " if up < 0 else "") + fmt_mark(marks[-1]),
+                                                  fmt_mark(round(sum(marks) / len(marks), 1)), fmt_mark(max(marks)), str(len(marks))),
+                                           (GREEN if up > 0 else RED if up < 0 else FG, FG, FG, DIM)):
+                self.text(x, yy, txt, colour, self.f_ui, anchor="e")
+        yy += 40
+        for sid, start, secs, t, note, pct in rows[::-1][:6]:
+            self.text(X, yy, f"{start:%a %d %b}", DIM)
+            c.create_oval(X + 84, yy - 5, X + 94, yy + 5, fill=self.col(t), outline="")
+            it = self.text(X + 104, yy, self.fit(note or "no note", W - 250), FG if note else DIM, self.f_ui)
+            self.clickable(it, lambda s=sid: SessionDetails(self, self.app, s))
+            self.text(X + W - 70, yy, dur(secs), DIM, anchor="e")
+            self.text(X + W, yy, fmt_mark(pct), GREEN if pct >= 70 else FG, self.f_ui, anchor="e")
+            yy += 26
+        return yy + 10
 
     def _tag_quality(self, y):
         """Focus quality by subject: how focused each tag's sessions are, how often you pause, how long they run."""

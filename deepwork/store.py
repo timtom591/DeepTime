@@ -13,7 +13,7 @@ from .util import now_iso, decreasing_weighted_avg
 SCHEMA_VERSION = 7
 DONE = "status IN ('done','recovered')"   # sessions that count towards stats
 
-SESSION_COLS = {
+SESSION_COLS = {"score": "REAL", 
     "start_ts": "TEXT", "end_ts": "TEXT",
     "duration_s": "INTEGER",              # focused seconds (pauses and sleep excluded)
     "paused_s": "INTEGER", "gap_s": "INTEGER",
@@ -295,6 +295,13 @@ class Store:
              f"WHERE {DONE} AND s.start_ts >= ?" + (" AND s.label = ?" if tag else "") +
              " GROUP BY r.reason ORDER BY SUM(r.secs) DESC")
         return self.c.execute(q, (since.isoformat(),) + ((tag,) if tag else ())).fetchall()
+
+    def papers(self, tag=None):
+        """Sessions you gave a mark, oldest first: [(id, start, focus s, tag, note, mark %)]."""
+        q = (f"SELECT id, start_ts, duration_s, label, note, score FROM sessions WHERE {DONE} AND score IS NOT NULL"
+             + (" AND label = ?" if tag else "") + " ORDER BY start_ts")
+        return [(i, datetime.fromisoformat(st), secs or 0, t, note, score)
+                for i, st, secs, t, note, score in self.c.execute(q, (tag,) if tag else ())]
 
     def tag_quality(self):
         """{tag: (focused s, paused s, pauses, sessions)} for timed sessions, all time."""

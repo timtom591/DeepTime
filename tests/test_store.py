@@ -253,6 +253,24 @@ class StoreTests(unittest.TestCase):
                                        duration_s=4800, paused_s=600, status="done", label="X"), ev, [])
         self.assertEqual(self.s.pause_points()[sid], [1500.0, 3900.0])     # a plain pause and a break
 
+    def test_marks(self):
+        from datetime import datetime
+        from deepwork.util import parse_mark, fmt_mark, is_paper
+        self.assertEqual([parse_mark(t) for t in ("34/50", " 68% ", "68", "45 out of 60", "67,5", "", None)],
+                         [68.0, 68.0, 68.0, 75.0, 67.5, None, None])
+        for bad in ("60/50", "abc", "120", "5/0", "-3", "3/"):
+            self.assertRaises(ValueError, parse_mark, bad)
+        self.assertEqual((fmt_mark(68.0), fmt_mark(67.5)), ("68%", "67.5%"))
+        self.assertTrue(all(is_paper(t) for t in ("2024 paper", "marked 2023", "Mock exam", "past papers Q1")))
+        self.assertFalse(any(is_paper(t) for t in ("ps5 q4", "wallpaper", "chapter 5 summary", "", None)))
+        a = self.s.add_manual(datetime(2026, 12, 9, 10, 0), 5400, "Maths", None, "2024 paper")
+        b = self.s.add_manual(datetime(2026, 12, 8, 10, 0), 5400, "Maths", None, "2023 paper")
+        self.s.add_manual(datetime(2026, 12, 10, 10, 0), 3600, "Maths", None, "notes")
+        self.s.update(a, score=72)
+        self.s.update(b, score=65.5)
+        self.assertEqual([(r[0], r[5]) for r in self.s.papers()], [(b, 65.5), (a, 72)])      # oldest first, marked only
+        self.assertEqual(self.s.papers("Reading"), [])
+
     def test_pause_reasons(self):
         from datetime import datetime
         sid = self.s.add_manual(datetime(2026, 12, 9, 10, 0), 3600, "Maths")

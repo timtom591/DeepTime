@@ -4,7 +4,7 @@ from datetime import datetime, date, timedelta
 
 from .pages import Page
 from .config import BG, FG, DIM, ACCENT2, RED, ACCENT, GREEN
-from .util import dur, parse_duration, mix
+from .util import dur, parse_duration, mix, parse_mark, fmt_mark
 from .widgets import hatch, link, entry, TagMenu, StarRating, Segmented, round_rect
 
 
@@ -49,6 +49,11 @@ class SessionDialog(Page):
         self.caption("Note")
         self.e_note = entry(self, self.f_ui, (s or {}).get("note") or "", 44)
         self.e_note.pack(fill="x", ipady=3)
+
+        self.caption("Mark  ·  optional, for papers and mocks, e.g. 34/50 or 68%")
+        score = (s or {}).get("score")
+        self.e_mark = entry(self, self.f_ui, fmt_mark(score) if score is not None else "", 10)
+        self.e_mark.pack(anchor="w", ipady=3)
 
         buttons = [("save", self.save, ACCENT2, "left"), ("cancel", self.destroy, DIM, "left")]
         if sid:
@@ -96,6 +101,10 @@ class SessionDialog(Page):
             return self.error("Focus time must be between 1 minute and 16 hours, e.g. 90m or 1h30.")
         if start + timedelta(seconds=focus) > datetime.now() + timedelta(minutes=1):
             return self.error("That session would end in the future.")
+        try:
+            mark = parse_mark(self.e_mark.get())
+        except ValueError:
+            return self.error("The mark should look like 34/50 or 68%.")
         clash = self.store.overlapping(start, start + timedelta(seconds=focus), exclude=self.sid)
         if clash and not self.overlap_ok:
             _, a, b, lab = clash[0]
@@ -109,8 +118,10 @@ class SessionDialog(Page):
             self.store.edit_session(self.sid, self.tag, self.rating, note,
                                     start=None if same_start else start,
                                     focus_s=None if same_focus else focus)
+            sid = self.sid
         else:
-            self.store.add_manual(start, focus, self.tag, self.rating, note)
+            sid = self.store.add_manual(start, focus, self.tag, self.rating, note)
+        self.store.update(sid, score=mark)
         self._done()
 
     def delete(self):
@@ -439,7 +450,8 @@ class SessionDetails(Page):
         n_p, p_s, n_b, b_s, sl = segment_counts(segs)
         f_s = sum(b - a for kind, a, b in segs if kind == "focus")
         self.caption(f"Focus {dur(f_s)}  \u00b7  {n_p} pause{'s' * (n_p != 1)} {dur(p_s)}"
-                     + (f"  \u00b7  {n_b} break{'s' * (n_b != 1)} {dur(b_s)}" if n_b else ""))
+                     + (f"  \u00b7  {n_b} break{'s' * (n_b != 1)} {dur(b_s)}" if n_b else "")
+                     + (f"  \u00b7  mark {fmt_mark(row['score'])}" if row.get("score") is not None else ""))
         lst = tk.Frame(self, bg=BG)
         lst.pack(fill="x", pady=(8, 0))
         for kind, a, b in segs[:24]:

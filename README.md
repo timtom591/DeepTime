@@ -43,6 +43,16 @@ your focus and leave a note. Focus cycles, strict countdowns, focus sounds and a
 
 <img src="docs/images/mini-mode.png" width="260" alt="Mini mode">
 
+## Built for exam season
+
+**Split a countdown into questions** and the ring paces you through the paper, telling you when to move on. Give past
+papers and mocks a **mark** afterwards, and Stats shows your marks over time for each subject.
+
+<p>
+<img src="docs/images/exam-pacing.png" width="330" alt="A countdown split into four questions">
+<img src="docs/images/stats-papers.png" width="480" alt="Past papers: marks over time">
+</p>
+
 ## Stats in six pages
 
 **Today** (every session as a timeline: focus in the subject's colour, pauses and breaks striped), **Progress**

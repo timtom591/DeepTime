@@ -22,8 +22,8 @@ from .focus import (SoundPlayer, AppBlocker, parse_app_list, parse_schedule, due
                     badge_metrics, earned_badges)
 from .store import Store
 from .dial import Ring
-from .insights import session_segments
-from .util import fmt, dur, now_iso, bar_color, pick_font, week_start, deadline_status, mix
+from .insights import session_segments, segment_counts
+from .util import fmt, dur, now_iso, bar_color, pick_font, week_start, deadline_status, mix, is_paper, parse_mark, fmt_mark
 from .widgets import link, select, TagMenu, StarRating, HintEntry, Segmented, RoundButton, PillLabel
 from .winapi import style_window, enable_maximize, already_running, enable_dpi_awareness, flash_taskbar, GlobalHotkey, HOTKEYS, pin_topmost, own_window_active, keep_awake, idle_seconds
 from .stats import Stats
@@ -165,6 +165,11 @@ class App(tk.Tk):
             p.pack(side="left", padx=7)
             self.presets[mins] = p
         link(self.len_row, "+", lambda: self._adjust(1), self.f_small).pack(side="left", padx=7)
+        self.q_row = tk.Frame(self, bg=BG)                    # exam practice: the same countdown, split into questions
+        link(self.q_row, "\u2212", lambda: self._set_questions(-1), self.f_small).pack(side="left", padx=7)
+        self.q_lbl = tk.Label(self.q_row, bg=BG, fg=DIM, font=self.f_small)
+        self.q_lbl.pack(side="left", padx=2)
+        link(self.q_row, "+", lambda: self._set_questions(1), self.f_small).pack(side="left", padx=7)
 
         # tag
         saved = self.store.get("current_tag") or None
@@ -217,6 +222,18 @@ class App(tk.Tk):
         # the note saves itself as you type (and when you click away or close the app): no Enter needed
         self.note.bind("<KeyRelease>", lambda e: self._schedule_note_save(), add="+")
         self.note.bind("<FocusOut>", lambda e: self._autosave_note(), add="+")
+        self.mark_row = tk.Frame(self.post, bg=BG)            # only when the note sounds like a paper, mock or exam
+        tk.Label(self.mark_row, text="Mark", bg=BG, fg=DIM, font=self.f_small).pack(side="left", padx=(0, 10))
+        self.mark = HintEntry(self.mark_row, self.f_small, "e.g. 34/50 or 68%", width=18)
+        self.mark.pack(side="left", ipady=3)
+        self.mark.bind("<FocusIn>", self._note_focus_in, add="+")
+        self.mark.bind("<FocusOut>", self._note_focus_out, add="+")
+        self.mark.bind("<FocusOut>", lambda e: self._save_mark(), add="+")
+        self.mark.bind("<KeyRelease>", lambda e: self._schedule_mark_save(), add="+")
+        self.mark.bind("<Return>", lambda e: self._save_note())
+        self.mark.bind("<Escape>", lambda e: (self._end_post(), "break")[1])
+        self.note.bind("<KeyRelease>", lambda e: self._show_mark(), add="+")
+        self._mark_job, self.saved_mark = None, None
         self.post_saved = tk.Label(self.post, text="", bg=BG, fg=DIM, font=self.f_small)
         self.post_saved.pack(pady=(4, 0))
         self._note_job = None
@@ -358,8 +375,13 @@ class App(tk.Tk):
             select(p, self.planned == mins * 60)
         if self.mode == "countdown" and not self.running:
             self.len_row.pack(after=self.dial)
+            n = self.setting("questions")
+            self.q_lbl.config(text=f"{n} questions  \u00b7  {dur(self.planned / n)} each" if n >= 2 else "split into questions",
+                              fg=FG if n >= 2 else DIM)
+            (self.q_row.pack_forget if self.setting("cycles") else lambda: self.q_row.pack(after=self.len_row, pady=(4, 0)))()
         else:
             self.len_row.pack_forget()
+            self.q_row.pack_forget()
         if not self.running:
             self._hide_progress()
             self.clock.config(fg=FG, text=fmt(self.planned) if self.mode == "countdown" else "00:00")
@@ -382,6 +404,34 @@ class App(tk.Tk):
             self.planned = mins * 60
             self.refresh()
 
+    def _set_questions(self, step):
+        """Exam practice: off, then 2 to 12 questions."""
+        n = self.setting("questions")
+        n = (2 if n < 2 else min(12, n + 1)) if step > 0 else (0 if n <= 2 else n - 1)
+        self.set_setting("questions", n)
+        self.refresh()
+
+    def question_now(self):
+        """(question, of how many, seconds left on it) while a countdown split into questions runs, else None."""
+        n = self.setting("questions")
+        if n < 2 or not (self.running and self.mode == "countdown" and self.planned) or self.overtime or self.setting("cycles"):
+            return None
+        each = self.planned / n
+        q = min(n - 1, int(self.elapsed / each))
+        return q + 1, n, max(0.0, (q + 1) * each - self.elapsed)
+
+    def _next_question(self):
+        """Time for the next question: say so once."""
+        now = self.question_now()
+        if now is None or self.paused:
+            return
+        q, n, _ = now
+        if q > getattr(self, "_question", 1):
+            self.notice(f"Question {q} of {n}  \u00b7  {dur(self.planned / n)} for this one", 12)
+            if self.setting("flash"):
+                flash_taskbar(self)
+        self._question = q
+
     def _adjust(self, step):
         if not self.running and self.mode == "countdown":
             self.planned = min(max(5 * 60, self.planned + step * 300), 4 * 3600)
@@ -403,6 +453,7 @@ class App(tk.Tk):
             self.stretch = self.longest = 0.0
             self.pauses = 0
             self.pause_log, self._reason, self._reason_ts = [], None, None    # why you paused (optional)
+            self._question = 1
             self.overtime = False                       # countdown passed zero
             self.cycle_n, self.cycle_start, self.cycle_len = 0, 0.0, self.planned   # focus cycles
             self._cycle_pending, self._nudged, self._stop_armed = False, False, 0.0
@@ -448,6 +499,7 @@ class App(tk.Tk):
             self._pending_break = None
             self._break_alerted = False
             self._show_pause()
+            self._draw_ring()
             self._focus_changed()
 
     def _check_idle(self, now):
@@ -550,6 +602,7 @@ class App(tk.Tk):
             self.elapsed += dt
             self.stretch += dt
         self._draw_bar()
+        self._next_question()
         if self.mode == "countdown":
             left = self.planned - self.elapsed
             if left > 0:
@@ -773,11 +826,16 @@ class App(tk.Tk):
 
     def _start_post(self):
         self.post_visible = True
+        if self.notice_lbl.cget("text").startswith("Question "):     # the paper is over
+            self._hide_notice()
         self.bottom.pack_forget()
         self.stars.set(None)
         self.post_sum.config(text=getattr(self, "_post_summary", ""))
         self.saved_note = self.store.get_session(self.last_sid)["note"] if self.last_sid else None
         self.note.set_value(self.saved_note or "")       # carries over what you wrote beforehand
+        self.mark.set_value("")
+        self.saved_mark = None
+        self._show_mark()
         self.plan.set_value("")
         self.plan.pack_forget()
         self.post.pack(pady=(12, 0))
@@ -799,6 +857,7 @@ class App(tk.Tk):
         if self.last_sid and text != self.saved_note:   # never lose an edit to the note
             self.store.update(self.last_sid, note=text)
             self._refresh_stats()
+        self._save_mark()
         self.post_visible = False
         self.post.pack_forget()
         self.bottom.pack(pady=(14, 0))
@@ -825,12 +884,41 @@ class App(tk.Tk):
             self.post_saved.config(text="Saved ✓")
             self.after(1800, lambda: self.post_saved.winfo_exists() and self.post_saved.config(text=""))
 
+    def _show_mark(self):
+        """The mark field comes and goes with a note that sounds like a paper."""
+        if is_paper(self.note.value()) or self.mark.value():
+            self.mark_row.pack(after=self.note, pady=(8, 0))
+        else:
+            self.mark_row.pack_forget()
+
+    def _schedule_mark_save(self):
+        if self._mark_job:
+            self.after_cancel(self._mark_job)
+        self._mark_job = self.after(600, self._save_mark)
+
+    def _save_mark(self):
+        if self._mark_job:
+            self.after_cancel(self._mark_job)
+            self._mark_job = None
+        if not (self.post_visible and self.last_sid):
+            return
+        try:
+            pct = parse_mark(self.mark.value())
+        except ValueError:
+            self.post_saved.config(text="Type the mark as 34/50 or 68%")
+            return
+        if pct != self.saved_mark:
+            self.store.update(self.last_sid, score=pct)
+            self.saved_mark = pct
+            self.post_saved.config(text="Saved ✓" + (f"  {fmt_mark(pct)}" if pct is not None else ""))
+            self._refresh_stats()
+
     def _rate(self, n):
         if self.post_visible and self.last_sid:
             self.store.update(self.last_sid, focus_rating=n)
             self.stars.set(n)
             self._refresh_stats()
-            if self.focus_get() is not self.note:
+            if self.focus_get() not in (self.note, self.mark):
                 self._arm_post_timer()
 
     def _note_focus_in(self, _):
@@ -1396,6 +1484,8 @@ class App(tk.Tk):
         ring.track(mix(FG, BG, 0.86))
         if self.setting("progress_style") == "day" and not self.running:   # idle: your day; running: this session
             self._draw_day_ring(c, ring, x0, y0, x1, y1, s)
+        elif self.setting("progress_style") == "day" and self.paused:      # paused: how this session has gone so far
+            self._draw_session_dial(c, ring, x0, y0, x1, y1, s)
         elif self.running:
             countdown = self.mode == "countdown" and self.planned
             # countdown: the ring fills clockwise and reaches 12 o'clock exactly at zero (each cycle starts afresh);
@@ -1408,12 +1498,20 @@ class App(tk.Tk):
                 ring.track(mix(col, FG, 0.45))
             elif f > 0:
                 ring.arc(-90, -90 + 360 * f, col)
+            quest = self.question_now()
+            if quest:                                        # exam practice: a cut in the ring between questions
+                mid = (x1 - x0) / 2
+                for i in range(quest[1]):
+                    ring.radial(-90 + 360 * i / quest[1], mid - s / 2 - 1, mid + s / 2 + 1, max(2, s / 7), BG)
             ring.dot(-90 + 360 * f, s * 0.62, "#FFFFFF", BG, 2)   # the marker keeps going past 12 in overtime
             label = (("strict  ·  " if self._locked() else "")
                      + (f"cycle {self.cycle_n + 1}  ·  {f * 100:.0f}% of {dur(span)}" if self.setting("cycles")
                         else f"{f * 100:.0f}% of your {dur(span)} countdown") if countdown else
                      f"{f * 100:.0f}% of your " + (f"#{self.avg_for} " if self.avg_for else "recent ")
                      + f"average  ·  {dur(self.avg)}")
+            if quest:
+                q, n, left_q = quest
+                label = f"Question {q} of {n}  ·  " + (dur(left_q) if left_q >= 60 else f"{int(left_q)}s") + " left on it"
             c.create_text((x0 + x1) / 2, y1 + s / 2 + 16 * self.k, text=label, fill=DIM, font=self.f_small, tags="ring")
         ring.show()
         c.tag_raise("clock")                                 # the time always sits on top
@@ -1436,6 +1534,53 @@ class App(tk.Tk):
                     spans.append((self.start_dt + timedelta(seconds=a), self.start_dt + timedelta(seconds=b), self.cur_tag))
         return spans
 
+    def _hour_marks(self, c, ring, cx, cy, r, s):
+        """Inside the 24-hour dial: a mark every hour, a number every 3 hours."""
+        for h in range(24):
+            major = h % 3 == 0
+            ring.radial(90 + 15 * h, r - s * (1.05 if major else 0.85), r - s * 0.6,
+                        max(1, s / (6 if major else 9)), mix(FG, BG, 0.5 if major else 0.72))
+            if major:
+                t, rl = math.radians(90 + 15 * h), r - s * 1.9
+                c.create_text(cx + rl * math.cos(t), cy + rl * math.sin(t), text=f"{h:02d}", fill=DIM,
+                              font=self.f_small, tags="ring")
+
+    def _draw_session_dial(self, c, ring, x0, y0, x1, y1, s):
+        """While paused: this session alone on the 24-hour dial. Focus fills the ring in the tag's colour; pauses are
+        a thin grey line and breaks a thin green one (sleep is left empty), up to now. A countdown also shows when it
+        will end, which moves on with the clock while you're paused."""
+        now, cx, cy, r = datetime.now(), (x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 2
+        d0 = datetime(self.start_dt.year, self.start_dt.month, self.start_dt.day)    # past midnight it just carries on
+        angle = lambda t: 90 + 360 * (t - d0).total_seconds() / 86400
+        colour = (self.store.tag_colors().get(self.cur_tag) or ACCENT) if self.cur_tag else ACCENT
+        segs = [(kind, angle(self.start_dt + timedelta(seconds=a)), angle(self.start_dt + timedelta(seconds=b)))
+                for kind, a, b in self.live_segments()]
+        for kind, a0, a1 in segs:
+            if kind == "focus":
+                ring.arc(a0, a1, colour)
+        for kind, a0, a1 in segs:                          # a short pause still shows: at least 3 minutes wide
+            if kind != "focus":
+                a0 = min(a0, a1 - 0.75)
+                ring.arc(a0, a1, mix(FG, BG, 0.86))
+                if kind in ("pause", "break"):
+                    ring.arc(a0, a1, GREEN if kind == "break" else mix(FG, BG, 0.4), 0.34)
+        n_p, p_s, n_b, b_s, _ = segment_counts(self.live_segments())
+        text = [f"Started {self.start_dt:%H:%M}"]
+        for n, secs, word in ((n_p, p_s, "pause"), (n_b, b_s, "break")):
+            if n:
+                text.append(f"{n} {word}{'s' * (n != 1)} " + (dur(secs) if secs >= 60 else f"{int(secs)}s"))
+        left = self.planned - self.elapsed if self.mode == "countdown" and self.planned and not self.overtime else 0
+        if left > 0:
+            a = angle(now)
+            ring.arc(a, a + 360 * min(0.9, left / 86400), mix(colour, "#FFFFFF", 0.4))
+            text.append(f"ends {now + timedelta(seconds=left):%H:%M}")
+        self._hour_marks(c, ring, cx, cy, r, s)
+        ring.radial(angle(now), r - s / 2, r + s / 2, max(2, 1.5 * self.k), "#FFFFFF")
+        lab = c.create_text(cx, y1 + s / 2 + 16 * self.k, text="  \u00b7  ".join(text), fill=DIM, font=self.f_small, tags="ring")
+        while len(text) > 1 and c.winfo_width() > 1 and c.bbox(lab)[2] - c.bbox(lab)[0] > c.winfo_width() - 8:
+            text.pop(0)
+            c.itemconfig(lab, text="  \u00b7  ".join(text))
+
     def _draw_day_ring(self, c, ring, x0, y0, x1, y1, s):
         """Today from 0:00 (bottom) clockwise through 12:00 (top) to 24:00: focus in each tag's colour, gaps left
         as track, a white line at the current time. ‹ › step back through earlier days."""
@@ -1457,14 +1602,7 @@ class App(tk.Tk):
             total += (b - a).total_seconds()
             piece((a - d0).total_seconds() / day, (b - a).total_seconds() / day,
                   (colours.get(tag) or ACCENT) if tag else mix(FG, BG, 0.5))
-        for h in range(24):                                # an hour mark every hour, a number every 3 hours
-            major = h % 3 == 0
-            ring.radial(90 + 15 * h, r - s * (1.05 if major else 0.85), r - s * 0.6,
-                        max(1, s / (6 if major else 9)), mix(FG, BG, 0.5 if major else 0.72))
-            if major:
-                t, rl = math.radians(90 + 15 * h), r - s * 1.9
-                c.create_text(cx + rl * math.cos(t), cy + rl * math.sin(t), text=f"{h:02d}", fill=DIM,
-                              font=self.f_small, tags="ring")
+        self._hour_marks(c, ring, cx, cy, r, s)
         # countdown: a chunk from now to when you'll finish (a preview before you start; while paused it moves on
         # with the clock, because the finish is getting later)
         finish = None

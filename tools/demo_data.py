@@ -68,6 +68,9 @@ def build(path, days=42):
         if n % 2:
             s.save_pause_reasons(x[4], [(now_iso(x[0]), rnd.choices(["Phone", "Food", "Distracted", "Stuck", "Other"],
                                                                     weights=[5, 3, 3, 2, 1])[0], rnd.randint(90, 600))])
+    papers = [x for x in s.sessions() if x[6] and ("paper" in x[6] or "mock" in x[6])]
+    for n, x in enumerate(papers):                             # marks that creep up over the weeks
+        s.update(x[4], score=round(min(92, 54 + 26 * n / max(1, len(papers) - 1) + rnd.uniform(-7, 7))))
     s.set_goal("", "day", 4 * 3600)
     s.set_goal("", "week", 22 * 3600)
     for tag, hours in (("Maths", 9), ("Economics", 8), ("Reading", 5)):

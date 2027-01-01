@@ -92,6 +92,8 @@ class Mini(tk.Toplevel):
                                   else (f"Break +{fmt(int(-left))}", RED))
             else:
                 side, side_col = (f"Break {fmt(a.cur_pause)}" if a.on_break else f"Paused {fmt(a.cur_pause)}"), AMBER
+        elif a.question_now():                          # exam practice: which question you should be on
+            side = "Q{} of {}".format(*a.question_now())
         width = 32 * k + tkfont.Font(font=f_time).measure(text) + 14 * k
         if side:
             width += tkfont.Font(font=a.f_small).measure(side) + 12 * k

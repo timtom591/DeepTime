@@ -16,7 +16,10 @@ Click a timeline for the session's details.
 ## Progress
 The overview cards (this week vs your goal, streak, focus efficiency, typical session, best hours), **all time by
 subject**, **focus quality by subject** (how focused each subject's sessions are, pauses per hour, average session),
-the weekly/monthly review, deadlines and weekly hours by subject.
+**past papers** (your marks over time, how each subject is doing, and how long each paper took), the weekly/monthly
+review, deadlines and weekly hours by subject.
+
+![Past papers: marks over time](images/stats-papers.png)
 
 ![Stats: Progress](images/stats-progress.png)
 

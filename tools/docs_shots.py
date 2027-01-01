@@ -12,6 +12,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tools"))
 import demo_data                                            # noqa: E402
 from grab import grab, settle                               # noqa: E402
+from deepwork.util import now_iso                           # noqa: E402
 from deepwork.winapi import enable_dpi_awareness            # noqa: E402
 from deepwork.app import App                                # noqa: E402
 from deepwork import editor, report, settings as S          # noqa: E402
@@ -59,6 +60,26 @@ app.planned = 50 * 60
 app._choose_tag("Economics")
 app._draw_ring()
 shot("countdown-preview", app, 0.62)
+app.set_setting("questions", 4)                              # exam practice: 2 hours, 4 questions
+app._set_len(120)
+app._toggle()
+app.elapsed = 42 * 60
+app._tick()
+app._hide_notice()
+shot("exam-pacing", app, 0.62)
+app._toggle()                                              # paused: this session on the dial
+start = datetime.now() - timedelta(minutes=66)
+app.start_dt = start
+app.ev = [(now_iso(start), "start", 0.0, None), (now_iso(start + timedelta(minutes=18)), "pause", 1080.0, None),
+          (now_iso(start + timedelta(minutes=26)), "resume", 1080.0, None), (now_iso(start + timedelta(minutes=42)), "pause", 2040.0, 600),
+          (now_iso(start + timedelta(minutes=52)), "resume", 2040.0, None), (now_iso(start + timedelta(minutes=60)), "pause", 2520.0, None)]
+app._tick()
+shot("paused-dial", app, 0.72)
+app._toggle()
+app._stop("manual")
+app._end_post()
+app._clear_undo()
+app.set_setting("questions", 0)
 app._set_mode("timer")
 app._choose_tag("Maths")
 app._toggle()
@@ -101,6 +122,10 @@ settle(app, 0.6)
 for page, _ in sw.PAGES:
     sw._set_page(page)
     shot("stats-" + page.lower(), sw)
+sw._set_page("Progress")
+sw._jump_to("papers")
+settle(app, 1.0)
+save("stats-papers", grab(sw), 0.62)
 sid = [x for x in app.store.sessions() if x[6]][-1][4]
 page_shot("session-details", editor.SessionDetails(sw, app, sid))
 goals = editor.GoalsDialog(sw, app.store, app)

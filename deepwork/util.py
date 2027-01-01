@@ -175,3 +175,33 @@ def decreasing_weighted_avg(values):
         return None
     n = len(values)
     return sum(v * (n - i) for i, v in enumerate(values)) / (n * (n + 1) / 2)
+
+
+PAPER = re.compile(r"\b(past ?papers?|papers?|mocks?|exams?|tests?|quiz(?:zes)?|marked|20[0-3]\d)\b", re.I)
+
+
+def is_paper(text):
+    """Does a note sound like a past paper, mock or exam ("2024 paper", "mock exam")?"""
+    return bool(text and PAPER.search(text))
+
+
+def parse_mark(text):
+    """A mark as a percentage: "34/50" -> 68.0, "68%" or "68" -> 68.0, blank -> None. ValueError if it isn't one."""
+    t = (text or "").strip().replace(",", ".")
+    if not t:
+        return None
+    m = re.fullmatch(r"(\d+(?:\.\d+)?)\s*(?:/|out of)\s*(\d+(?:\.\d+)?)", t, re.I)
+    if m:
+        got, of = float(m.group(1)), float(m.group(2))
+        pct = got / of * 100 if of else -1
+    else:
+        m = re.fullmatch(r"(\d+(?:\.\d+)?)\s*%?", t)
+        pct = float(m.group(1)) if m else -1
+    if not 0 <= pct <= 100:
+        raise ValueError(text)
+    return round(pct, 1)
+
+
+def fmt_mark(pct):
+    """68.0 -> "68%", 67.5 -> "67.5%"."""
+    return f"{pct:.1f}".rstrip("0").rstrip(".") + "%"

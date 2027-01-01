@@ -35,3 +35,9 @@ Suggestions that were discussed but not built yet, kept so nothing gets lost.
 ## More ideas (22 Dec)
 - **Session intentions:** say what you will finish before starting, tick done or not at the end; a completion rate.
 - **Light theme,** optionally following Windows' own light/dark setting.
+
+## Exam season (1 Jan)
+- **Revision topics with red / amber / green:** list each subject's topics, rate your confidence after a session, and see what to revise next (weakest and longest ago first), with the time spent on each.
+- **Not studied lately:** a quiet line when a subject with a deadline hasn't been touched for a week ("AC102: 9 days ago").
+- **Papers still to do:** tick off years per subject (2019-2025), linked to their marks.
+

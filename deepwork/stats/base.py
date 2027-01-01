@@ -445,7 +445,7 @@ class Stats(ChartsMixin, TodayMixin, ReviewMixin, CalendarMixin, AnalysisMixin, 
         self.c.yview_moveto(max(0.0, (y - 14) * self.k) / total)
 
     PAGES = [("Today", ["today", "plan", "goals"]),
-             ("Progress", ["overview", "subjects", "tagquality", "review", "deadlines", "tagweeks"]),
+             ("Progress", ["overview", "subjects", "papers", "tagquality", "review", "deadlines", "tagweeks"]),
              ("Trends", ["focus_time", "calendar", "tags"]),
              ("When", ["when"]),
              ("Patterns", ["patterns", "reasons"]),
