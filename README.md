@@ -43,17 +43,24 @@ your focus and leave a note. Focus cycles, strict countdowns, focus sounds and a
 
 <img src="docs/images/mini-mode.png" width="260" alt="Mini mode">
 
-## Built for exam season
+## Built for exams
 
-**Split a countdown into questions** and the ring paces you through the paper, telling you when to move on. Give past
-papers and mocks a **mark** afterwards, and Stats shows your marks over time for each subject.
+List each subject's **topics** and rate them red, amber or green. **Revise next** puts the weakest and longest-forgotten
+first; one click and the timer is ready for it.
+
+<img src="docs/images/stats-revision.png" width="760" alt="Revision: what to revise next, topics in red, amber and green">
+
+**Split a countdown into questions** and the ring paces you through a past paper. Give it a **mark** afterwards, watch your
+marks over time, and tick off the papers still to do.
 
 <p>
 <img src="docs/images/exam-pacing.png" width="330" alt="A countdown split into four questions">
 <img src="docs/images/stats-papers.png" width="480" alt="Past papers: marks over time">
 </p>
 
-## Stats in six pages
+Full guide: [Revision](docs/revision.md).
+
+## Stats in seven pages
 
 **Today** (every session as a timeline: focus in the subject's colour, pauses and breaks striped), **Progress**
 (this week, streak, focus efficiency, subjects, focus quality), **Trends**, **When** you focus best, **Patterns** in
@@ -129,6 +136,7 @@ running session every minute. Press **?** on the timer for every keyboard shortc
 | `deepwork/dial.py` | The smooth (anti-aliased) ring, switches and round buttons |
 | `deepwork/mini.py` | Mini mode |
 | `deepwork/pages.py` | Pages: goals, reports, trash and the rest open inside the window they came from, with ‹ Back |
+| `deepwork/revise.py` | Topics, papers to do, presets: the maths (tested), their pages and the topic dropdown |
 | `deepwork/report.py` | Today report, Weekly report, Year in review, Copy as image |
 | `deepwork/settings.py` | Settings (sidebar of categories), schedule, blocked apps, restore, shortcuts |
 | `deepwork/editor.py` | Add or edit a session, session details, goals, trash |

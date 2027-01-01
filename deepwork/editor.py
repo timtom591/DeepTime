@@ -466,7 +466,8 @@ class SessionDetails(Page):
             self.caption(f"\u2026 and {len(segs) - 24} more pieces")
         if row.get("note"):
             self.caption("\u201c" + row["note"] + "\u201d", pady=(10, 0))
-        self.footer([("Edit session", lambda: (self.destroy(), SessionDialog(master, app.store, app, sid)), ACCENT2, "left"),
+        self.footer([("Edit session", lambda: (self.destroy(), master._edit_session(sid) if hasattr(master, "_edit_session")
+                                               else SessionDialog(master, app.store, app, sid)), ACCENT2, "left"),
                      ("Done", self.destroy, DIM, "left")])
 
 

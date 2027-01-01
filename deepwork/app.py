@@ -22,6 +22,8 @@ from .focus import (SoundPlayer, AppBlocker, parse_app_list, parse_schedule, due
                     badge_metrics, earned_badges)
 from .store import Store
 from .dial import Ring
+from .revise import RATING_NAME, TopicMenu, describe, load_topics, neglected, presets, rag
+from .report import TodayReport
 from .insights import session_segments, segment_counts
 from .util import fmt, dur, now_iso, bar_color, pick_font, week_start, deadline_status, mix, is_paper, parse_mark, fmt_mark
 from .widgets import link, select, TagMenu, StarRating, HintEntry, Segmented, RoundButton, PillLabel
@@ -179,6 +181,11 @@ class App(tk.Tk):
         self.tag_lbl.bind("<Button-1>", lambda e: self._tag_menu())
         self.tag_lbl.bind("<Enter>", lambda e: self.tag_lbl.config(highlightbackground="#3A3A3A"))
         self.tag_lbl.bind("<Leave>", lambda e: self.tag_lbl.config(highlightbackground="#262626"))
+        self.topic_lbl = link(self, "", self._topic_menu, self.f_small)   # the topic you're on (subjects with topics)
+        self.cur_topic = int(self.store.get("current_topic") or 0) or None
+        self.nag_lbl = link(self, "", self._nag_pick, self.f_small)       # a subject you haven't studied lately
+        self.preset_row = tk.Frame(self, bg=BG)                           # one-click starts
+        self._preset_key = None
         self.dl_lbl = tk.Label(self, bg=BG, fg=DIM, font=self.f_small)   # deadline progress for the tag
         self.today_row = tk.Frame(self, bg=BG)                              # today's plan
         self._show_tag()
@@ -222,6 +229,20 @@ class App(tk.Tk):
         # the note saves itself as you type (and when you click away or close the app): no Enter needed
         self.note.bind("<KeyRelease>", lambda e: self._schedule_note_save(), add="+")
         self.note.bind("<FocusOut>", lambda e: self._autosave_note(), add="+")
+        self.conf_row = tk.Frame(self.post, bg=BG)            # how you feel about the topic now: red, amber, green
+        self.conf_lbl = tk.Label(self.conf_row, bg=BG, fg=DIM, font=self.f_small)
+        self.conf_lbl.pack(side="left", padx=(0, 8))
+        self.conf = {}
+        for n, name in RATING_NAME.items():
+            self.conf[n] = link(self.conf_row, "\u25cf " + name, lambda n=n: self._confident(n), self.f_small)
+            self.conf[n].pack(side="left", padx=5)
+        self.fin_row = tk.Frame(self.post, bg=BG)             # did you do what you set out to?
+        tk.Label(self.fin_row, text="Finished it?", bg=BG, fg=DIM, font=self.f_small).pack(side="left", padx=(0, 8))
+        self.fin = {}
+        for v, name in ((1, "yes"), (0, "not yet")):
+            self.fin[v] = link(self.fin_row, name, lambda v=v: self._finished(v), self.f_small)
+            self.fin[v].pack(side="left", padx=5)
+        self._had_plan = False
         self.mark_row = tk.Frame(self.post, bg=BG)            # only when the note sounds like a paper, mock or exam
         tk.Label(self.mark_row, text="Mark", bg=BG, fg=DIM, font=self.f_small).pack(side="left", padx=(0, 10))
         self.mark = HintEntry(self.mark_row, self.f_small, "e.g. 34/50 or 68%", width=18)
@@ -296,8 +317,140 @@ class App(tk.Tk):
         self.tag_lbl.config(text=f"●  {self.cur_tag}" if self.cur_tag else "+  Add tag",
                             fg=colour if self.cur_tag else DIM)
         self.tag_colour = colour if self.cur_tag else None
+        self._show_topic()
         self._show_deadline()
         self._show_today_plan()
+        self._show_nag()
+
+    def _under_tag(self, *lines):
+        """The lowest of these lines that is showing, or the tag itself: what the next line goes under."""
+        return next((w for w in lines if w.winfo_manager()), self.tag_lbl)
+
+    # ---- topics
+    def _show_topic(self):
+        """Under the tag: the topic you're on, for subjects that have topics."""
+        topics = {t.id: t for t in load_topics(self.store, self.cur_tag)} if self.cur_tag else {}
+        t = topics.get(self.cur_topic)
+        if t is None:
+            self.cur_topic = None
+        if not topics:
+            self.topic_lbl.pack_forget()
+            return
+        self.topic_lbl.base = rag(t.rating) if t else DIM
+        self.topic_lbl.config(text=f"\u25cf  {t.name[:44]}" if t else "+  topic", fg=self.topic_lbl.base)
+        self.topic_lbl.pack(after=self.tag_lbl, pady=(4, 0))
+
+    def _topic_menu(self):
+        open_now = TagMenu._open(self)
+        if isinstance(open_now, TopicMenu):
+            open_now.destroy()
+            return
+        TopicMenu(self.topic_lbl, self, self._set_topic)
+
+    def _set_topic(self, tid):
+        self.cur_topic = tid
+        self.store.set("current_topic", str(tid or ""))
+        if self.post_visible and self.last_sid:            # the session just finished was about this
+            self.store.update(self.last_sid, topic_id=tid)
+            self._show_extras()
+            self._refresh_stats()
+        self._show_topic()
+
+    # ---- after a session: the topic's rating, and whether you finished
+    def _show_extras(self):
+        t = next((t for t in load_topics(self.store, self.cur_tag) if t.id == self.cur_topic), None) if self.cur_topic else None
+        if t is None:
+            self.conf_row.pack_forget()
+        else:
+            self.conf_lbl.config(text=f"{t.name[:26]} now:")
+            for n, w in self.conf.items():
+                w.base = rag(n) if n == t.rating else mix(rag(n), BG, 0.5)
+                w.config(fg=w.base)
+            self.conf_row.pack(after=self.stars.master, pady=(8, 0))
+        if self._had_plan:
+            self.fin_row.pack(after=self.conf_row if t else self.stars.master, pady=(8, 0))
+        else:
+            self.fin_row.pack_forget()
+
+    def _confident(self, n):
+        self.store.rate_topic(self.cur_topic, n)
+        self._show_extras()
+        self._show_topic()
+        self._refresh_stats()
+        self._arm_post_timer()
+
+    def _finished(self, v):
+        if self.post_visible and self.last_sid:
+            self.store.update(self.last_sid, finished=v)
+            for n, w in self.fin.items():
+                select(w, n == v)
+            self._refresh_stats()
+            self._arm_post_timer()
+
+    # ---- presets: one click sets everything and starts
+    def _show_presets(self):
+        items = presets(self)[:3] if not self.running and not self.post_visible else []
+        if not items:
+            self.preset_row.pack_forget()
+            return
+        key = json.dumps(items)
+        if key != self._preset_key:                        # rebuild only when they changed
+            self._preset_key = key
+            for w in self.preset_row.winfo_children():
+                w.destroy()
+            colours = self.store.tag_colors()
+            for p in items:
+                link(self.preset_row, describe(p).replace("  \u00b7  ", " \u00b7 "), lambda p=p: self._start_preset(p), self.f_small,
+                     colours.get(p.get("tag")) or ACCENT2).pack(side="left", padx=8)
+        self.preset_row.pack(before=self.ctl, pady=(10, 0))
+
+    def _start_preset(self, p):
+        if self.running:
+            return
+        if p.get("tag"):
+            self._choose_tag(p["tag"])
+        self.mode = "countdown" if p.get("mode") == "countdown" else "timer"
+        if self.mode == "countdown":
+            self.planned = max(5, min(240, int(p.get("mins") or 50))) * 60
+            self.set_setting("questions", int(p.get("q") or 0))
+        self.refresh()
+        self._toggle()
+
+    # ---- a subject you haven't studied lately
+    def _show_nag(self):
+        days, self._nag = self.setting("nag_days"), None
+        if days and not self.running:
+            watch = {t for (t, period) in self.store.goals() if t and period == "week"}
+            watch |= {t for t, d in self.store.deadlines().items() if d[1] >= date.today()}
+            watch |= {t.tag for t in load_topics(self.store)}
+            self._nag = neglected(self.store.last_studied(), watch & set(self.store.tags()), date.today(), days)
+        if self._nag is None or self._nag[0] == self.cur_tag:
+            self.nag_lbl.pack_forget()
+            return
+        self.nag_lbl.config(text=f"{self._nag[0]}: {self._nag[1]} days since you last studied it")
+        self.nag_lbl.pack(after=self._under_tag(self.today_row, self.dl_lbl, self.topic_lbl), pady=(6, 0))
+
+    def _nag_pick(self):
+        if self._nag:
+            self._choose_tag(self._nag[0])
+
+    def _evening(self):
+        """Once a day, in the evening: today's total and how it compares, as one quiet line."""
+        hour, now = self.setting("summary_hour"), datetime.now()
+        today = now.date()
+        if not hour or self.running or now.hour < hour or self.store.get("summary_day") == today.isoformat():
+            return
+        by = {}
+        for x in self.store.sessions():
+            by[x[0].date()] = by.get(x[0].date(), 0) + x[1]
+        total = by.get(today, 0)
+        if total < 60:
+            return
+        self.store.set("summary_day", today.isoformat())
+        past = [v for d, v in sorted(by.items()) if v >= 60 and d < today][-7:]
+        diff = total - sum(past) / len(past) if past else 0
+        self.notice(f"Today {dur(total)}" + (f"  \u00b7  {dur(abs(diff))} {'above' if diff > 0 else 'below'} your usual day"
+                                             if abs(diff) >= 60 else "") + "  \u00b7  see the report", 3600, lambda: TodayReport(self))
 
     def _show_deadline(self):
         """Under the tag: what is left of its deadline target, if it has one."""
@@ -326,7 +479,7 @@ class App(tk.Tk):
                     + f"{dur(st['per_day'])} a day")
             text = text[:1].upper() + text[1:]
         self.dl_lbl.config(text=text)
-        self.dl_lbl.pack(after=self.tag_lbl, pady=(4, 0))
+        self.dl_lbl.pack(after=self._under_tag(self.topic_lbl), pady=(4, 0))
 
     def _tag_menu(self):
         if self.tag_pop is not None and self.tag_pop.winfo_exists():
@@ -344,6 +497,9 @@ class App(tk.Tk):
             self.store.update(self.last_sid, label=name)
             self._refresh_stats()
         self._show_tag()
+        if self.post_visible and self.last_sid:      # a topic belongs to one subject
+            self.store.update(self.last_sid, topic_id=self.cur_topic)
+            self._show_extras()
 
     def _tag_changed(self, old, new):
         if self.cur_tag == old:
@@ -391,6 +547,8 @@ class App(tk.Tk):
             self.bottom.config(text=self._totals_text())
         self._show_deadline()
         self._show_today_plan()
+        self._show_nag()
+        self._show_presets()
         if self.mini is not None and self.mini.winfo_exists():
             self.mini.draw()
 
@@ -712,7 +870,7 @@ class App(tk.Tk):
             completed=int(self.overtime or getattr(self, "cycle_n", 0) > 0 or (self.mode == "timer" and reason == "manual")),
             status="done" if self.elapsed >= MIN_SESSION_S else "short", stop_reason=reason, pause_count=self.pauses,
             longest_stretch_s=int(max(self.longest, self.stretch)), label=self.cur_tag,
-            note=note,
+            note=note, topic_id=self.cur_topic,
             tz_offset=now.astimezone().strftime("%z"), host=socket.gethostname(),
             app_version=APP_VERSION)
 
@@ -836,6 +994,11 @@ class App(tk.Tk):
         self.mark.set_value("")
         self.saved_mark = None
         self._show_mark()
+        self._had_plan = bool(self.saved_note)           # you said what you'd do, so: did you?
+        for w in self.fin.values():
+            select(w, False)
+        self._show_extras()
+        self.preset_row.pack_forget()
         self.plan.set_value("")
         self.plan.pack_forget()
         self.post.pack(pady=(12, 0))
@@ -1031,7 +1194,7 @@ class App(tk.Tk):
                       else (colours.get(it["tag"]) or FG))
             cmd = lambda t=it["tag"], left=left: self._plan_pick(t, left)
             link(self.today_row, text, cmd, self.f_small, colour).pack(side="left", padx=5)
-        self.today_row.pack(after=self.dl_lbl if self.dl_lbl.winfo_ismapped() else self.tag_lbl, pady=(6, 0))
+        self.today_row.pack(after=self._under_tag(self.dl_lbl, self.topic_lbl), pady=(6, 0))
 
     # ------------------------------------------------------------ live session, plan countdown, undo stop
     def live_intervals(self):
@@ -1296,10 +1459,11 @@ class App(tk.Tk):
         if reschedule:
             self._block_job = self.after(4000, self._block_tick)
 
-    def notice(self, text, secs=6):
-        """A short message under the controls that fades after a few seconds."""
+    def notice(self, text, secs=6, action=None):
+        """A short message under the controls that fades after a few seconds. action: what a click on it does."""
         try:
-            self.notice_lbl.config(text=text)
+            self.notice_lbl.config(text=text, cursor="hand2" if action else "")
+            self.notice_lbl.bind("<Button-1>", lambda e: action and (self._hide_notice(), action()))
             self.notice_lbl.pack(after=self.ctl, pady=(8, 0))
             if self._notice_job:
                 self.after_cancel(self._notice_job)
@@ -1323,6 +1487,7 @@ class App(tk.Tk):
 
     def _minute_tick(self):
         """Every 20 s: scheduled sessions and reminders, the calendar line, twice-daily calendar refresh."""
+        self._evening()
         now = datetime.now()
         try:
             items = parse_schedule(self.setting("schedule"))

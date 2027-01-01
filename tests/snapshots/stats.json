@@ -724,7 +724,10 @@
   " 7801   860  50m",
   " 7827    40  12:19",
   " 7827   122  “past paper”",
-  " 7827   860  25m"
+  " 7827   860  25m",
+  " 7897    40  Revise next",
+  " 7899   787  Add topics & papers",
+  " 7917    40  List each subject's topics, rate them as you go, and this tells you what to do next"
  ],
  "stats: 30 days, bars": [
   "   28    40  Statistics",
@@ -1438,7 +1441,10 @@
   " 7801   860  50m",
   " 7827    40  12:19",
   " 7827   122  “past paper”",
-  " 7827   860  25m"
+  " 7827   860  25m",
+  " 7897    40  Revise next",
+  " 7899   787  Add topics & papers",
+  " 7917    40  List each subject's topics, rate them as you go, and this tells you what to do next"
  ],
  "stats: 1 year, lines": [
   "   28    40  Statistics",
@@ -2192,7 +2198,10 @@
   " 7801   860  50m",
   " 7827    40  12:19",
   " 7827   122  “past paper”",
-  " 7827   860  25m"
+  " 7827   860  25m",
+  " 7897    40  Revise next",
+  " 7899   787  Add topics & papers",
+  " 7917    40  List each subject's topics, rate them as you go, and this tells you what to do next"
  ],
  "stats: #EC2C1 only": [
   "   28    40  Statistics",
@@ -2880,7 +2889,10 @@
   " 7584    40  Tuesday 01 September",
   " 7608    40  10:30",
   " 7608   122  “problem set 4”",
-  " 7608   860  12m"
+  " 7608   860  12m",
+  " 7678    40  Revise next",
+  " 7680   787  Add topics & papers",
+  " 7698    40  List each subject's topics, rate them as you go, and this tells you what to do next"
  ],
  "stats: calendar month": [
   "   28    40  Statistics",
@@ -3664,7 +3676,10 @@
   " 7978   860  50m",
   " 8004    40  12:19",
   " 8004   122  “past paper”",
-  " 8004   860  25m"
+  " 8004   860  25m",
+  " 8074    40  Revise next",
+  " 8076   787  Add topics & papers",
+  " 8094    40  List each subject's topics, rate them as you go, and this tells you what to do next"
  ],
  "stats: calendar week": [
   "   28    40  Statistics",
@@ -4426,7 +4441,10 @@
   " 7864   860  50m",
   " 7890    40  12:19",
   " 7890   122  “past paper”",
-  " 7890   860  25m"
+  " 7890   860  25m",
+  " 7960    40  Revise next",
+  " 7962   787  Add topics & papers",
+  " 7980    40  List each subject's topics, rate them as you go, and this tells you what to do next"
  ],
  "stats: review month": [
   "   28    40  Statistics",
@@ -5188,6 +5206,9 @@
   " 7864   860  50m",
   " 7890    40  12:19",
   " 7890   122  “past paper”",
-  " 7890   860  25m"
+  " 7890   860  25m",
+  " 7960    40  Revise next",
+  " 7962   787  Add topics & papers",
+  " 7980    40  List each subject's topics, rate them as you go, and this tells you what to do next"
  ]
 }

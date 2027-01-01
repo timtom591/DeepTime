@@ -16,7 +16,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 import demo_data                                   # noqa: E402
 from deepwork.winapi import enable_dpi_awareness   # noqa: E402
 from deepwork.app import App                       # noqa: E402
-from deepwork import editor, onboarding, report, settings as S   # noqa: E402
+from deepwork import editor, onboarding, report, revise, settings as S   # noqa: E402
 from deepwork.stats.common import SectionsDialog   # noqa: E402
 from deepwork.widgets import TagMenu               # noqa: E402
 
@@ -69,7 +69,8 @@ PAGES = [("goals", lambda: editor.GoalsDialog(sw, app.store, app)), ("add sessio
          ("today report", lambda: report.TodayReport(app)), ("year in review", lambda: report.YearReview(app)),
          ("blocked apps", lambda: S.BlockDialog(st, app, lambda: None)), ("schedule", lambda: S.ScheduleDialog(st, app, lambda: None)),
          ("restore", lambda: S.RestoreDialog(st, app)), ("shortcuts", lambda: S.ShortcutsDialog(app, app)),
-         ("welcome", lambda: onboarding.Welcome(app))]
+         ("welcome", lambda: onboarding.Welcome(app)), ("topics and papers", lambda: revise.ListsPage(sw, app)),
+         ("presets", lambda: revise.PresetsPage(st, app)), ("presets from the timer", lambda: revise.PresetsPage(app, app))]
 for size in ("1200x1000", "1080x600"):                     # a normal and the smallest Stats window
     sw.geometry(size)
     up(0.2)

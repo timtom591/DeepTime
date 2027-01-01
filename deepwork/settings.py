@@ -5,11 +5,13 @@ import tkinter as tk
 from datetime import datetime
 from tkinter import filedialog
 
-from .config import (BG, PANEL, FG, DIM, GRID, GREEN, RED, ACCENT, ACCENT2, DATA_DIR, APP_VERSION, THEME_CHOICES, THEME_FILE,
+from .config import (FROZEN, BG, PANEL, FG, DIM, GRID, GREEN, RED, ACCENT, ACCENT2, DATA_DIR, APP_VERSION, THEME_CHOICES, THEME_FILE,
                      THEME)
 from .util import mix, dur
 from .focus import SOUNDS, parse_app_list, visible_apps, parse_schedule, next_due
+from .winapi import autostart
 from .pages import Page, Window
+from .revise import PresetsPage
 from .widgets import Choice, link, HintEntry, Card, Switch, Segmented
 
 
@@ -177,6 +179,9 @@ class SettingsDialog(Window):
         self.row("Long break", "long_break_min", [(10, "10m"), (15, "15m"), (20, "20m"), (30, "30m")])
         self.section("After a session")
         self.row("Rating and note prompt stays", "post_session_s", [(30, "30s"), (45, "45s"), (90, "90s"), (0, "until closed")])
+        self.row("Evening summary from", "summary_hour", [(20, "20:00"), (21, "21:00"), (22, "22:00"), (23, "23:00"), (0, "off")])
+        self.section("Presets  \u00b7  one click starts the timer")
+        link(self.line(), "Edit presets", lambda: PresetsPage(self, self.app, self.app.refresh), self.f_ui, ACCENT2).pack(side="left")
 
     def _page_breaks(self):
         self.section("Breaks and pauses")
@@ -235,7 +240,12 @@ class SettingsDialog(Window):
         self.row("Opacity", "mini_alpha", [(1.0, "100%"), (0.92, "92%"), (0.8, "80%"), (0.65, "65%")])
         self.section("Timer window")
         self.row("Today's plan on the timer", "show_plan", [(True, "on"), (False, "off")])
+        self.row("Mention a subject you haven't studied for", "nag_days", [(5, "5 days"), (7, "a week"), (14, "2 weeks"), (0, "never")])
         self.row("Keep the screen awake while you focus", "keep_awake", [(True, "on"), (False, "off")])
+        if FROZEN:                                          # only the built app can start itself
+            f = self.line()
+            tk.Label(f, text="Start with Windows", bg=PANEL, fg=FG, font=self.f_ui).pack(side="left")
+            Switch(f, autostart(), autostart, self.app.k).pack(side="right")
         link(self.line(), "Show all keyboard shortcuts", lambda: ShortcutsDialog(self, self.app), self.f_ui,
              ACCENT2).pack(side="left")
 
@@ -553,7 +563,8 @@ class ShortcutsDialog(Page):
             ("\u2190  \u2192", "Earlier days on the dial"), ("1 \u2013 5", "Rate the session you just finished"),
             ("Ctrl+Z", "Undo stopping a session"), ("F11", "Full screen (or the window\u2019s maximise button)"),
             ("Esc", "Leave full screen, or go back"), ("?", "This list")]
-    STATS = [("Ctrl+F", "Search your sessions"), ("\u2190  \u2192", "Step the calendar"),
+    STATS = [("Ctrl+F", "Search your sessions"), ("Ctrl+Z", "Undo the last change to a session"),
+             ("\u2190  \u2192", "Step the calendar"),
              ("\u2191  \u2193", "Scroll (also Page Up, Page Down, Home, End)")]
     MINI = [("Click", "Start, pause or resume"), ("Double-click", "Back to the full window"),
             ("Right-click", "Back to the full window"), ("Drag", "Move it")]

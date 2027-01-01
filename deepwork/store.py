@@ -13,7 +13,7 @@ from .util import now_iso, decreasing_weighted_avg
 SCHEMA_VERSION = 7
 DONE = "status IN ('done','recovered')"   # sessions that count towards stats
 
-SESSION_COLS = {"score": "REAL", 
+SESSION_COLS = {"score": "REAL", "topic_id": "INTEGER", "finished": "INTEGER", 
     "start_ts": "TEXT", "end_ts": "TEXT",
     "duration_s": "INTEGER",              # focused seconds (pauses and sleep excluded)
     "paused_s": "INTEGER", "gap_s": "INTEGER",
@@ -143,6 +143,10 @@ class Store:
                 since TEXT NOT NULL);             -- YYYY-MM-DD, sessions counted from here
         """)
         c.execute("CREATE TABLE IF NOT EXISTS calendar_events (start_ts TEXT NOT NULL, end_ts TEXT NOT NULL, summary TEXT)")
+        for table, extra in (("topics", "rating INTEGER, rated_ts TEXT"), ("todo_papers", "done_ts TEXT")):
+            c.execute(f"CREATE TABLE IF NOT EXISTS {table} (id INTEGER PRIMARY KEY, tag TEXT NOT NULL, name TEXT NOT NULL, "
+                      f"{extra}, pos INTEGER, UNIQUE (tag, name))")
+        c.execute("CREATE INDEX IF NOT EXISTS idx_s_topic ON sessions(topic_id)")
         c.execute("CREATE TABLE IF NOT EXISTS pause_reasons (session_id INTEGER, ts TEXT, reason TEXT, secs INTEGER)")
         c.execute("CREATE INDEX IF NOT EXISTS idx_pr_sess ON pause_reasons(session_id)")
         c.execute("CREATE INDEX IF NOT EXISTS idx_cal_start ON calendar_events(start_ts)")   # timelines look up by time
@@ -302,6 +306,80 @@ class Store:
              + (" AND label = ?" if tag else "") + " ORDER BY start_ts")
         return [(i, datetime.fromisoformat(st), secs or 0, t, note, score)
                 for i, st, secs, t, note, score in self.c.execute(q, (tag,) if tag else ())]
+
+    # ------------------------------------------------------------ revision: topics and papers to do
+    def topics(self, tag=None):
+        """[(id, tag, name, rating 1-3 or None, rated day, focus s, last studied day)] in the order you listed them."""
+        day = lambda ts: datetime.fromisoformat(ts).date() if ts else None
+        q = (f"SELECT t.id, t.tag, t.name, t.rating, t.rated_ts, COALESCE(SUM(s.duration_s), 0), MAX(s.start_ts) "
+             f"FROM topics t LEFT JOIN sessions s ON s.topic_id = t.id AND s.{DONE}" + (" WHERE t.tag = ?" if tag else "")
+             + " GROUP BY t.id ORDER BY t.tag, t.pos")
+        return [(i, t, n, r, day(rts), secs, day(last)) for i, t, n, r, rts, secs, last in self.c.execute(q, (tag,) if tag else ())]
+
+    def todo_papers(self, tag=None):
+        """[(id, tag, name, ticked by hand)] in the order you listed them."""
+        q = "SELECT id, tag, name, done_ts IS NOT NULL FROM todo_papers" + (" WHERE tag = ?" if tag else "") + " ORDER BY tag, pos"
+        return self.c.execute(q, (tag,) if tag else ()).fetchall()
+
+    def set_lines(self, table, tag, names):
+        """Make a subject's list exactly these names, in this order. Lines you keep keep their rating or tick."""
+        assert table in ("topics", "todo_papers")
+        want, seen = [], set()
+        for n in (" ".join(n.split()) for n in names):
+            if n and n.lower() not in seen:
+                seen.add(n.lower())
+                want.append(n)
+        with self.c:
+            have = {n.lower(): i for i, n in self.c.execute(f"SELECT id, name FROM {table} WHERE tag = ?", (tag,))}
+            for low, i in have.items():
+                if low not in seen:
+                    self.c.execute(f"DELETE FROM {table} WHERE id = ?", (i,))
+            for pos, n in enumerate(want):
+                if n.lower() in have:
+                    self.c.execute(f"UPDATE {table} SET name = ?, pos = ? WHERE id = ?", (n, pos, have[n.lower()]))
+                else:
+                    self.c.execute(f"INSERT INTO {table} (tag, name, pos) VALUES (?, ?, ?)", (tag, n, pos))
+
+    def rate_topic(self, tid, rating):
+        with self.c:
+            self.c.execute("UPDATE topics SET rating = ?, rated_ts = ? WHERE id = ?", (rating, now_iso(), tid))
+
+    def tick_paper(self, pid, on):
+        with self.c:
+            self.c.execute("UPDATE todo_papers SET done_ts = ? WHERE id = ?", (now_iso() if on else None, pid))
+
+    def noted(self):
+        """Sessions with a note, oldest first: [(id, tag, note, mark or None)]."""
+        return self.c.execute(f"SELECT id, label, note, score FROM sessions WHERE {DONE} AND note IS NOT NULL ORDER BY start_ts").fetchall()
+
+    def last_studied(self):
+        """{tag: the last day you studied it}."""
+        return {t: datetime.fromisoformat(ts).date() for t, ts in self.c.execute(
+            f"SELECT label, MAX(start_ts) FROM sessions WHERE {DONE} AND label IS NOT NULL GROUP BY label")}
+
+    def finished_rows(self, since, tag=None):
+        """[(focus s, finished 0/1)] for sessions where you said whether you finished what you set out to do."""
+        q = f"SELECT duration_s, finished FROM sessions WHERE {DONE} AND finished IS NOT NULL AND start_ts >= ?" + (" AND label = ?" if tag else "")
+        return self.c.execute(q, (since.isoformat(),) + ((tag,) if tag else ())).fetchall()
+
+    # ------------------------------------------------------------ undo in Stats
+    def snapshot(self, sid):
+        """Everything about one session, to put back later."""
+        cur = self.c.execute("SELECT * FROM sessions WHERE id = ?", (sid,))
+        row = cur.fetchone()
+        if row is None:
+            return None
+        ev = self.c.execute("SELECT * FROM events WHERE session_id = ? ORDER BY rowid", (sid,)).fetchall()
+        return {"cols": [d[0] for d in cur.description], "row": row, "events": ev}
+
+    def put_back(self, snap):
+        """Undo an edit, a new tag or a delete: the session exactly as it was."""
+        row = dict(zip(snap["cols"], snap["row"]))
+        with self.c:
+            self.c.execute(f"INSERT OR REPLACE INTO sessions ({', '.join(snap['cols'])}) VALUES ({', '.join('?' * len(snap['cols']))})", snap["row"])
+            self.c.execute("DELETE FROM events WHERE session_id = ?", (row["id"],))
+            for e in snap["events"]:
+                self.c.execute(f"INSERT INTO events VALUES ({', '.join('?' * len(e))})", e)
 
     def tag_quality(self):
         """{tag: (focused s, paused s, pauses, sessions)} for timed sessions, all time."""
@@ -561,6 +639,8 @@ class Store:
             self.c.execute("UPDATE sessions SET label = ? WHERE label = ?", (new, old))
             self.c.execute("UPDATE OR REPLACE goals SET tag = ? WHERE tag = ?", (new, old))
             self.c.execute("UPDATE OR REPLACE deadlines SET tag = ? WHERE tag = ?", (new, old))
+            self.c.execute("UPDATE OR REPLACE topics SET tag = ? WHERE tag = ?", (new, old))
+            self.c.execute("UPDATE OR REPLACE todo_papers SET tag = ? WHERE tag = ?", (new, old))
             colour = (self.c.execute("SELECT color FROM tags WHERE name = ?", (old,)).fetchone() or [None])[0]
             self.c.execute("INSERT INTO tags (name, created_ts, color) VALUES (?, ?, ?) "
                            "ON CONFLICT(name) DO UPDATE SET archived = 0", (new, now_iso(), colour))

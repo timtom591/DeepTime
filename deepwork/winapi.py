@@ -358,3 +358,28 @@ def idle_seconds():
         return max(0.0, ((ctypes.windll.kernel32.GetTickCount() - info.dwTime) & 0xFFFFFFFF) / 1000.0)
     except Exception:
         return 0.0
+
+
+def autostart(on=None):
+    """Start with Windows, for this user only: on=True/False changes it. Returns whether it is on now."""
+    if not IS_WIN:
+        return False
+    import sys
+    import winreg
+    path, name = r"Software\Microsoft\Windows\CurrentVersion\Run", "DeepTime"
+    try:
+        with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, path, 0, winreg.KEY_READ | winreg.KEY_SET_VALUE) as key:
+            if on:
+                winreg.SetValueEx(key, name, 0, winreg.REG_SZ, f'"{sys.executable}"')
+            elif on is not None:
+                try:
+                    winreg.DeleteValue(key, name)
+                except FileNotFoundError:
+                    pass
+            try:
+                winreg.QueryValueEx(key, name)
+                return True
+            except FileNotFoundError:
+                return False
+    except OSError:
+        return False

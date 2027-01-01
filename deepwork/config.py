@@ -2,7 +2,7 @@
 import sys
 from pathlib import Path
 
-APP_VERSION = "4.18"     # vX.Y: X = major, Y = minor (see CHANGELOG.md)
+APP_VERSION = "5.0"     # vX.Y: X = major, Y = minor (see CHANGELOG.md)
 GAP_THRESHOLD_S = 10         # a tick gap longer than this means the PC slept; not counted as focus
 MIN_SESSION_S = 60           # shorter sessions are kept but marked 'short' and left out of stats
 DEFAULT_AVG_S = 25 * 60      # progress-bar baseline until you have finished sessions
@@ -78,6 +78,9 @@ SETTINGS = {
     "strict": False,              # strict countdowns: no pausing, stopping early takes two clicks
     "goal_mode": "hours",
     "keep_awake": False,
+    "presets": "",                # one-click starts on the timer (JSON; see revise.presets)
+    "nag_days": 7,                # mention a subject you haven't studied for this many days (0 = never)
+    "summary_hour": 22,           # one line with today's total from this hour (0 = off)
     "questions": 0,               # split a countdown into this many questions (exam practice; 0 = off)
     "pause_reasons": True,        # while paused, offer one-tap reasons (Phone, Food, ...); always optional
     "idle_min": 0,                # away detection: off for now (set minutes to switch it on)          # keep the screen awake while you focus (released when paused or stopped)         # Goals: per-tag weekly goals typed in hours, or as shares of the weekly goal

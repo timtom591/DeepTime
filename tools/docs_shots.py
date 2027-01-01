@@ -15,7 +15,7 @@ from grab import grab, settle                               # noqa: E402
 from deepwork.util import now_iso                           # noqa: E402
 from deepwork.winapi import enable_dpi_awareness            # noqa: E402
 from deepwork.app import App                                # noqa: E402
-from deepwork import editor, report, settings as S          # noqa: E402
+from deepwork import editor, report, revise, settings as S  # noqa: E402
 
 OUT = ROOT / "docs" / "images"
 OUT.mkdir(parents=True, exist_ok=True)
@@ -52,6 +52,12 @@ def page_shot(name, page):
 
 # ---- timer
 shot("timer-day-dial", app, 0.97)
+app._choose_tag("Economics")
+settle(app)
+app._topic_menu()
+shot("timer-topics", app, 0.97)
+app._topic_menu()
+app._set_topic(next(t[0] for t in app.store.topics("Economics") if t[2] == "Game theory"))
 app._dial_step(-1)
 shot("timer-yesterday", app, 0.62)
 app._dial_step(1)
@@ -122,12 +128,13 @@ settle(app, 0.6)
 for page, _ in sw.PAGES:
     sw._set_page(page)
     shot("stats-" + page.lower(), sw)
-sw._set_page("Progress")
+sw._set_page("Revision")
 sw._jump_to("papers")
 settle(app, 1.0)
 save("stats-papers", grab(sw), 0.62)
 sid = [x for x in app.store.sessions() if x[6]][-1][4]
 page_shot("session-details", editor.SessionDetails(sw, app, sid))
+page_shot("topics-and-papers", revise.ListsPage(sw, app, tag="Maths"))
 goals = editor.GoalsDialog(sw, app.store, app)
 goals._set_mode("share")
 page_shot("goals", goals)

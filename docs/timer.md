@@ -56,6 +56,17 @@ past paper, mock or exam ("2024 paper"), a **mark** field appears: type 34/50 or
 
 ![After a session](images/after-session.png)
 
+## One-click presets
+Save the setups you use most ("Maths · 2h · 4 questions") in *Settings > Timer > Edit presets*. The first three show
+above the Start button: one click sets everything and starts.
+
+## Quiet reminders
+- *"Reading: 9 days since you last studied it"*: a subject with a goal, a deadline or topics that you've left for a week.
+  Click it to switch to that subject.
+- In the evening, one line with today's total and how it compares with your usual day. Click it for the full report.
+
+Both can be changed or turned off in [Settings](settings.md).
+
 ## Mini mode
 **M** (or *Mini*) shrinks the timer to a small floating pill that stays on top while you work.
 **Click** to start, pause or resume, **double-click** or **right-click** to go back to the full window, **drag** to move it.

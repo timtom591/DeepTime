@@ -71,6 +71,31 @@ def build(path, days=42):
     papers = [x for x in s.sessions() if x[6] and ("paper" in x[6] or "mock" in x[6])]
     for n, x in enumerate(papers):                             # marks that creep up over the weeks
         s.update(x[4], score=round(min(92, 54 + 26 * n / max(1, len(papers) - 1) + rnd.uniform(-7, 7))))
+    # papers by year, topics with ratings and time, what got finished, and two presets
+    years = {}
+    for x in papers:
+        if "paper" in x[6]:
+            years[x[2]] = years.get(x[2], 2018) + 1
+            s.update(x[4], note=f"{2019 + (years[x[2]] - 2019) % 4} paper")
+    for tag, names in (("Maths", ["Limits and continuity", "Differentiation", "Integration", "Series", "Matrices", "Eigenvalues", "Vectors", "Probability"]),
+                       ("Economics", ["Supply and demand", "Elasticity", "Consumer theory", "Game theory", "Market failure", "Growth models"]),
+                       ("Reading", ["Chapters 1 to 4", "Chapters 5 to 9", "Essay themes"])):
+        s.set_lines("topics", tag, names)
+        mine = s.topics(tag)
+        for x in s.sessions():
+            if x[2] == tag and rnd.random() < 0.6:
+                s.update(x[4], topic_id=rnd.choice(mine)[0])
+        for n, t in enumerate(mine):
+            if n % 5 != 4:
+                s.rate_topic(t[0], rnd.choices([1, 2, 3], weights=[3, 4, 4])[0])
+                s.c.execute("UPDATE topics SET rated_ts = ? WHERE id = ?", (now_iso(datetime.now() - timedelta(days=rnd.randint(0, 24))), t[0]))
+    s.set_lines("todo_papers", "Maths", ["2019", "2020", "2021", "2022", "2023", "2024", "2025"])
+    s.set_lines("todo_papers", "Economics", ["2020", "2021", "2022", "2023", "2024"])
+    for x in s.sessions():
+        if x[6]:
+            s.update(x[4], finished=int(rnd.random() < (0.85 if x[1] < 2700 else 0.72 if x[1] < 5400 else 0.5)))
+    s.set("opt_presets", '[{"tag": "Maths", "mode": "countdown", "mins": 120, "q": 4}, {"tag": "Economics", "mode": "countdown", "mins": 50, "q": 0}]')
+    s.c.commit()
     s.set_goal("", "day", 4 * 3600)
     s.set_goal("", "week", 22 * 3600)
     for tag, hours in (("Maths", 9), ("Economics", 8), ("Reading", 5)):

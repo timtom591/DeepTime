@@ -18,7 +18,9 @@ SECTIONS = [("alltime", "All time", "_alltime"), ("overview", "Overview", "_over
             ("patterns", "Patterns", "_patterns"), ("tags", "Tags", "_tags"), ("tagweeks", "By tag", "_tagweeks"),
             ("badges", "Badges", "_badges"), ("subjects", "By subject", "_subjects"), ("tagquality", "Focus quality by subject", "_tag_quality"),
             ("notes", "Notes", "_notes"), ("reasons", "Why you pause", "_reasons"),
-            ("papers", "Past papers", "_papers")]
+            ("papers", "Past papers", "_papers"),
+            ("nextup", "Revise next", "_nextup"), ("topics", "Topics", "_topics"), ("todo", "Papers to do", "_todo"),
+            ("finish", "Finishing what you start", "_finish")]
 
 
 SECTION_LABEL = {k: lab for k, lab, _ in SECTIONS}

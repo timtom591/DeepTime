@@ -16,12 +16,15 @@ Click a timeline for the session's details.
 ## Progress
 The overview cards (this week vs your goal, streak, focus efficiency, typical session, best hours), **all time by
 subject**, **focus quality by subject** (how focused each subject's sessions are, pauses per hour, average session),
-**past papers** (your marks over time, how each subject is doing, and how long each paper took), the weekly/monthly
-review, deadlines and weekly hours by subject.
-
-![Past papers: marks over time](images/stats-papers.png)
+the weekly/monthly review, deadlines and weekly hours by subject.
 
 ![Stats: Progress](images/stats-progress.png)
+
+## Revision
+What to revise next, your topics in red, amber and green, your marks over time and the papers still to do. Full guide:
+[Revision](revision.md).
+
+![Stats: Revision](images/stats-revision.png)
 
 ## Trends
 Focus time per day (with your 7-day average and goal), a year calendar, and a breakdown by tag.
@@ -36,7 +39,8 @@ rating by start time and session length.
 
 ## Patterns
 How your days and sessions are spread: focus per day, session lengths, when you first pause, all pauses, when you
-start and stop, your ideal session length, and **why you pause** (from the reasons you tap while paused).
+start and stop, your ideal session length, **finishing what you start** (which session
+lengths get things done, from your answers after each session), and **why you pause** (from the reasons you tap).
 
 ![Stats: Patterns](images/stats-patterns.png)
 
@@ -44,6 +48,8 @@ start and stop, your ideal session length, and **why you pause** (from the reaso
 Personal records, recent sessions (edit, re-tag, delete), your **notes journal** (every note by day), badges and
 all-time totals. The **search field** filters your sessions by note or tag as you type; **Ctrl+F** takes you to it from
 anywhere in Stats, and **Esc** clears it.
+
+Edited, re-tagged or deleted the wrong session? **Undo** appears at the bottom for a few seconds (or press **Ctrl+Z**).
 
 ![Stats: History](images/stats-history.png)
 

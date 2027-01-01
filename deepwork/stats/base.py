@@ -5,19 +5,20 @@ import tkinter.font as tkfont
 from collections import defaultdict
 from datetime import date, datetime, timedelta
 from ..winapi import style_window
-from ..config import (ACCENT, ACCENT2, APP_VERSION, BG, DIM, EXPORT_DIR, FG, GREEN, HEAT_MIN, RED, UNTAGGED, PANEL)
+from ..config import (BORDER, ACCENT, ACCENT2, APP_VERSION, BG, DIM, EXPORT_DIR, FG, GREEN, HEAT_MIN, RED, UNTAGGED, PANEL)
 from ..editor import GoalsDialog, SessionDialog
 from ..util import bar_color, mix, split
-from ..widgets import TagMenu, round_rect, Segmented, smooth_cards
+from ..widgets import TagMenu, round_rect, Segmented, smooth_cards, link
 from .common import SECTION_FN, SectionsDialog, format_layout, parse_layout
 from .charts import ChartsMixin
 from .today import TodayMixin
 from .review import ReviewMixin
+from .revision import RevisionMixin
 from .calendar import CalendarMixin
 from .analysis import AnalysisMixin
 
 
-class Stats(ChartsMixin, TodayMixin, ReviewMixin, CalendarMixin, AnalysisMixin, tk.Toplevel):
+class Stats(ChartsMixin, TodayMixin, ReviewMixin, RevisionMixin, CalendarMixin, AnalysisMixin, tk.Toplevel):
     """Statistics window."""
 
     PERIODS = [("1 month", 30), ("3 months", 91), ("1 year", 365), ("all", None)]
@@ -61,6 +62,8 @@ class Stats(ChartsMixin, TodayMixin, ReviewMixin, CalendarMixin, AnalysisMixin, 
         self.bind("<Left>", lambda e: self._cal_step(-1))         # ← / → step the calendar period
         self.bind("<Right>", lambda e: self._cal_step(1))
         self.bind("<Control-f>", lambda e: self._focus_search())
+        self.bind("<Control-z>", lambda e: self._toast_undo and self._toast_undo())
+        self._toast_box = self._toast_undo = None
         self.bind("<Home>", lambda e: self.c.yview_moveto(0))
         self.bind("<End>", lambda e: self.c.yview_moveto(1))
         self._resize_job, self._drawn_w = None, None
@@ -445,10 +448,11 @@ class Stats(ChartsMixin, TodayMixin, ReviewMixin, CalendarMixin, AnalysisMixin, 
         self.c.yview_moveto(max(0.0, (y - 14) * self.k) / total)
 
     PAGES = [("Today", ["today", "plan", "goals"]),
-             ("Progress", ["overview", "subjects", "papers", "tagquality", "review", "deadlines", "tagweeks"]),
+             ("Progress", ["overview", "subjects", "tagquality", "review", "deadlines", "tagweeks"]),
+             ("Revision", ["nextup", "topics", "papers", "todo"]),
              ("Trends", ["focus_time", "calendar", "tags"]),
              ("When", ["when"]),
-             ("Patterns", ["patterns", "reasons"]),
+             ("Patterns", ["patterns", "finish", "reasons"]),
              ("History", ["records", "recent", "notes", "badges", "alltime"])]
 
     @property
@@ -637,7 +641,44 @@ class Stats(ChartsMixin, TodayMixin, ReviewMixin, CalendarMixin, AnalysisMixin, 
         SessionDialog(self, self.app.store, self.app, on_saved=self._changed)
 
     def _edit_session(self, sid):
-        SessionDialog(self, self.app.store, self.app, sid=sid, on_saved=self._changed)
+        SessionDialog(self, self.app.store, self.app, sid=sid, on_saved=self._undoable(sid))
+
+    # ---- undo: a few seconds to take back a change to a session
+    def _undoable(self, sid):
+        """Call before a session changes; call what it returns afterwards. Offers Undo if anything did change."""
+        store = self.app.store
+        before = store.snapshot(sid)
+
+        def after():
+            self._changed()
+            now = store.snapshot(sid)
+            if before is None or now == before:
+                return
+            row = dict(zip(now["cols"], now["row"])) if now else {"deleted_ts": "gone"}
+
+            def undo():
+                store.put_back(before)
+                self._changed()
+            self._toast("Session deleted" if row["deleted_ts"] else "Session changed", undo)
+        return after
+
+    def _toast(self, text, undo):
+        """A small bar at the bottom of the window with Undo (also Ctrl+Z), for eight seconds."""
+        self._toast_off()
+        k = self.k
+        self._toast_undo = lambda: (self._toast_off(), undo())
+        self._toast_box = box = tk.Frame(self, bg=PANEL, highlightthickness=1, highlightbackground=BORDER)
+        tk.Label(box, text=text, bg=PANEL, fg=FG, font=self.f_ui).pack(side="left", padx=(int(16 * k), int(14 * k)), pady=int(9 * k))
+        link(box, "Undo", self._toast_undo, self.f_ui, ACCENT2, PANEL).pack(side="left", padx=(0, int(16 * k)))
+        box.place(relx=0.5, rely=1.0, y=-int(20 * k), anchor="s")
+        box.lift()
+        self._toast_job = self.after(8000, self._toast_off)
+
+    def _toast_off(self):
+        if getattr(self, "_toast_box", None) is not None:
+            self.after_cancel(self._toast_job)
+            self._toast_box.destroy()
+        self._toast_box = self._toast_undo = None
 
     def _edit_goals(self):
         GoalsDialog(self, self.app.store, self.app, on_saved=self._changed)
@@ -658,8 +699,9 @@ class Stats(ChartsMixin, TodayMixin, ReviewMixin, CalendarMixin, AnalysisMixin, 
             self.pop.destroy()
 
         def picked(name):
+            done = self._undoable(sid)
             self.app.store.update(sid, label=name)
-            self._changed()
+            done()
         self.pop = TagMenu(self, self.app.store, self.f_ui, self.f_small, current, picked)
 
     def _set_tag(self, name):

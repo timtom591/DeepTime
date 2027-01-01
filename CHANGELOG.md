@@ -3,6 +3,14 @@
 Versions are `vX.Y`: **X** goes up for major changes (new data model, big redesigns) and Y restarts at 1;
 **Y** goes up for minor changes (features, improvements, fixes). Each version is a git tag.
 
+## v5 — built for exams
+
+- **v5.0** A Revision page in Stats: list each subject's topics, rate them red, amber or green, and see what to revise next (weakest and longest
+  ago first), with the time spent on each. Papers to do, ticked off by your notes and filled in with your marks. On the timer: pick a topic under the
+  subject, one-click presets ("Maths · 2h · 4 questions"), a quiet line when a subject hasn't been studied for a week, and an evening summary.
+  After a session: rate the topic, and say whether you finished what you set out to do (Stats > Patterns shows which session lengths get things done).
+  Undo (Ctrl+Z) for edits, new tags and deletes in Stats. Start with Windows.
+
 ## v4 — your day at a glance
 
 - **v4.18** While paused, the ring shows this session on the 24-hour dial: focus, pauses (thin grey) and breaks (thin green), with when it started and, for a countdown, when it will now end. Exam pacing: split a countdown into questions and the ring shows which one you should be on. Marks for past papers: add 34/50 or 68% after a session (or to any old one) and see them over time in Stats > Progress > Past papers.
