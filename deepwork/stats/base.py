@@ -5,8 +5,7 @@ import tkinter.font as tkfont
 from collections import defaultdict
 from datetime import date, datetime, timedelta
 from ..winapi import style_window
-from ..dial import Image, ImageDraw, ImageTk
-from ..config import (BORDER, ACCENT, ACCENT2, APP_VERSION, BG, DIM, EXPORT_DIR, FG, GREEN, HEAT_MIN, RED, UNTAGGED, PANEL)
+from ..config import (BORDER, ACCENT, ACCENT2, BG, DIM, EXPORT_DIR, FG, GREEN, HEAT_MIN, RED, UNTAGGED, PANEL)
 from ..editor import GoalsDialog, SessionDialog
 from ..util import bar_color, mix, split, for_symbols
 from ..widgets import TagMenu, round_rect, Segmented, smooth_cards, link
@@ -36,7 +35,7 @@ class Stats(ChartsMixin, TodayMixin, ReviewMixin, RevisionMixin, CalendarMixin, 
         super().__init__(app)
         style_window(self)
         self.app = app
-        self.title(f"Deep Work · Stats · v{APP_VERSION}")
+        self.title("DeepTime · Stats")
         self.configure(bg=BG)
         self.k = app.k
         self.geometry(f"{int(780 * self.k)}x{int(860 * self.k)}")
@@ -213,16 +212,9 @@ class Stats(ChartsMixin, TodayMixin, ReviewMixin, RevisionMixin, CalendarMixin, 
         boxes = [(round((x0 - x) * k), round((y0 - y) * k), round((x1 - x) * k), round((y1 - y) * k), colour)
                  for x0, y0, x1, y1, colour in rects]
         boxes = [b for b in boxes if b[2] > b[0] and b[3] > b[1]]
-        if Image is not None:                        # painted in one go, then handed to Tk once
-            im = Image.new("RGBA", size)
-            pen = ImageDraw.Draw(im)
-            for a, b, c2, d, colour in boxes:
-                pen.rectangle((a, b, c2 - 1, d - 1), fill=colour)
-            img = ImageTk.PhotoImage(im, master=self)
-        else:
-            img = tk.PhotoImage(width=size[0], height=size[1], master=self)
-            for a, b, c2, d, colour in boxes:
-                img.put(colour, to=(a, b, c2, d))
+        img = tk.PhotoImage(width=size[0], height=size[1], master=self)     # (one big transparent Pillow picture is 10x slower)
+        for a, b, c2, d, colour in boxes:
+            img.put(colour, to=(a, b, c2, d))
         self.images.append(img)                      # Tk forgets images nobody references
         item = self.c.create_image(x, y, image=img, anchor="nw")
         if describe and tip is not None:

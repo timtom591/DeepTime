@@ -217,7 +217,7 @@ def enable_maximize(widget):
 _instance_mutex = None
 
 
-def already_running(title="Deep Work"):
+def already_running(title="DeepTime"):
     """True if another copy of the app is open; that copy's window is brought to the front."""
     global _instance_mutex
     if not IS_WIN:

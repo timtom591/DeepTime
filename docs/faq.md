@@ -6,7 +6,7 @@
 Pauses, breaks and sleep are not focus. The session timeline shows exactly where the time went.
 
 **Does the app keep my PC awake?**
-Only if you switch on *Keep the screen awake while you focus* (Settings > Keyboard & window), and then only while you
+Only if you switch on *Keep the screen awake while you focus* (Settings > App), and then only while you
 are actually focusing. Otherwise Windows sleeps as normal.
 
 **What happens if my laptop sleeps during a session?**

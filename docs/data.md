@@ -12,7 +12,7 @@ calendar link, if you add one.
 Everything stays on your PC, in `C:\Users\<you>\Deepwork\data`. Nothing is uploaded.
 
 ## Backups
-A backup is made every day (the last 14 are kept) and before every update. **Settings > Data > Restore a backup**
+A backup is made every day (the last 14 are kept) and before every update. **Settings > App > Restore a backup**
 goes back to any of them; your current data is kept as a copy, never deleted.
 
 ## Crash recovery

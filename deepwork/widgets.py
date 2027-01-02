@@ -276,6 +276,39 @@ class HintEntry(tk.Entry):
 
 
 
+class RoundEntry(HintEntry):
+    """HintEntry in a rounded field, blue-edged while you type. The field is a small canvas around it (shell), and that is
+    what gets packed, so it is used exactly like the plain one."""
+
+    def __init__(self, parent, font, hint, width=22, k=1.0):
+        fill = mix(FG, BG, 0.89)
+        self.shell = c = tk.Canvas(parent, bg=BG, highlightthickness=0, cursor="xterm")
+        super().__init__(c, font, hint, width=width, bg=fill)
+        self.config(highlightthickness=0, justify="center")
+        w, h = self.winfo_reqwidth() + int(28 * k), self.winfo_reqheight() + int(14 * k)
+        c.config(width=w, height=h)
+        smooth_rr(c, 0, 0, w, h, h / 2, ACCENT, tags="edge")
+        smooth_rr(c, 1, 1, w - 1, h - 1, (h - 2) / 2, fill)
+        c.itemconfig("edge", state="hidden")
+        c.create_window(w / 2, h / 2, window=self)
+        c.bind("<Button-1>", lambda e: self.after(1, self.focus_set))      # after the window's own "clicked elsewhere" rule
+        self.bind("<FocusIn>", lambda e: c.itemconfig("edge", state="normal"), add="+")
+        self.bind("<FocusOut>", lambda e: c.itemconfig("edge", state="hidden"), add="+")
+
+    def pack(self, **kw):
+        kw.pop("ipady", None)
+        self.shell.pack(**kw)
+
+    pack_configure = pack
+
+    def pack_forget(self):
+        self.shell.pack_forget()
+
+    def winfo_manager(self):
+        return self.shell.winfo_manager()
+
+
+
 def round_rect(c, x0, y0, x1, y1, r, **kw):
     """A rounded rectangle on a canvas (smoothed polygon)."""
     r = max(0, min(r, (x1 - x0) / 2, (y1 - y0) / 2))

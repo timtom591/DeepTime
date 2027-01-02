@@ -253,6 +253,14 @@ class StoreTests(unittest.TestCase):
                                        duration_s=4800, paused_s=600, status="done", label="X"), ev, [])
         self.assertEqual(self.s.pause_points()[sid], [1500.0, 3900.0])     # a plain pause and a break
 
+    def test_best_stretch_of_the_day(self):
+        from datetime import date, datetime
+        for day, hour, stretch in ((9, 9, 1500), (9, 14, 2400), (8, 10, 5000)):
+            sid = self.s.add_manual(datetime(2026, 12, day, hour), 6000, "Maths")
+            self.s.update(sid, longest_stretch_s=stretch)
+        self.assertEqual(self.s.best_stretch(date(2026, 12, 9)), 2400)
+        self.assertEqual(self.s.best_stretch(date(2026, 12, 7)), 0)
+
     def test_marks(self):
         from datetime import datetime
         from deepwork.util import parse_mark, fmt_mark, is_paper

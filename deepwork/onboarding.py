@@ -42,7 +42,7 @@ class Welcome(Page):
         body = tk.Frame(self, bg=BG)
         body.pack()
         tk.Label(body, text="Welcome to", bg=BG, fg=FG, font=(app.ui, 24, "bold")).pack()
-        tk.Label(body, text="Deep Work", bg=BG, fg=ACCENT, font=(app.ui, 24, "bold")).pack(pady=(0, int(22 * k)))
+        tk.Label(body, text="DeepTime", bg=BG, fg=ACCENT, font=(app.ui, 24, "bold")).pack(pady=(0, int(22 * k)))
         for glyph, colour, title, text in FEATURES:
             row = tk.Frame(body, bg=BG)
             row.pack(fill="x", pady=int(5 * k))

@@ -16,7 +16,8 @@ Starting a session brings it back to today.
 
 ## Timer and countdown
 - **Timer** counts up. While it runs, the ring fills against your usual session length for that subject
-  (e.g. *"38% of your #Maths average"*).
+  (*"38% of your usual 1h 03m"*), and from five minutes on it shows how long you've gone **without a pause**: *"22m unbroken"*,
+  or *"your best today"* when it is.
 - **Countdown** counts down from a length you pick (25, 50, 90 minutes...). Before you start, the dial shows a
   lighter chunk from now to **when you'll finish**, with *"ends 22:00"* underneath.
 

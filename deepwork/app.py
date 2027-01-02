@@ -25,7 +25,7 @@ from .dial import Ring
 from .revise import RATING_NAME, TopicMenu, describe, load_topics, neglected, presets, rag
 from .insights import session_segments, segment_counts
 from .util import fmt, dur, now_iso, bar_color, pick_font, week_start, deadline_status, mix, is_paper, parse_mark, fmt_mark, for_symbols
-from .widgets import link, select, TagMenu, StarRating, HintEntry, Segmented, RoundButton, PillLabel
+from .widgets import link, select, TagMenu, StarRating, Segmented, RoundButton, PillLabel, RoundEntry
 from .winapi import style_window, enable_maximize, already_running, enable_dpi_awareness, flash_taskbar, GlobalHotkey, HOTKEYS, pin_topmost, own_window_active, keep_awake, idle_seconds, monitor_heights
 from .plan import todays_plan
 from .mini import Mini
@@ -70,7 +70,7 @@ class App(tk.Tk):
         self.report_callback_exception = self._log_error   # errors are logged, not lost
         if not getattr(self.store, 'healthy', True):        # damaged file: offer a backup first
             self._offer_restore()
-        self.title("Deep Work")
+        self.title("DeepTime")
         try:
             self.iconbitmap(default=str(ICON_PATH))
         except tk.TclError:
@@ -181,6 +181,7 @@ class App(tk.Tk):
         self.tag_lbl.bind("<Leave>", lambda e: self.tag_lbl.config(highlightbackground="#262626"))
         self.topic_lbl = link(self, "", self._topic_menu, self.f_small)   # the topic you're on (subjects with topics)
         self.cur_topic = int(self.store.get("current_topic") or 0) or None
+        self._best_stretch = 0.0                          # the longest unbroken stretch in today's earlier sessions
         self.nag_lbl = link(self, "", self._nag_pick, self.f_small)       # a subject you haven't studied lately
         self.preset_row = tk.Frame(self, bg=BG)                           # one-click starts
         self._preset_key = None
@@ -189,7 +190,7 @@ class App(tk.Tk):
         self._show_tag()
 
         # session note, writable before you start (Enter starts the session) and while it runs
-        self.plan = HintEntry(self, self.f_small, "What are you working on?", width=36)
+        self.plan = RoundEntry(self, self.f_small, "What are you working on?", 34, self.k)
         self.plan.pack(pady=(10, 0), ipady=3)
         self.plan.bind("<Return>", lambda e: self._plan_return())
         self.plan.bind("<Escape>", lambda e: (self.focus_set(), "break")[1])
@@ -218,7 +219,7 @@ class App(tk.Tk):
         tk.Label(rr, text="Focus", bg=BG, fg=DIM, font=self.f_small).pack(side="left", padx=(0, 10))
         self.stars = StarRating(rr, self.k, on_change=self._rate, size=17)
         self.stars.pack(side="left")
-        self.note = HintEntry(self.post, self.f_small, "What did you get done?", width=36)
+        self.note = RoundEntry(self.post, self.f_small, "What did you get done?", 34, self.k)
         self.note.pack(pady=(8, 0), ipady=3)
         self.note.bind("<FocusIn>", self._note_focus_in, add="+")
         self.note.bind("<FocusOut>", self._note_focus_out, add="+")
@@ -243,7 +244,7 @@ class App(tk.Tk):
         self._had_plan = False
         self.mark_row = tk.Frame(self.post, bg=BG)            # only when the note sounds like a paper, mock or exam
         tk.Label(self.mark_row, text="Mark", bg=BG, fg=DIM, font=self.f_small).pack(side="left", padx=(0, 10))
-        self.mark = HintEntry(self.mark_row, self.f_small, "e.g. 34/50 or 68%", width=18)
+        self.mark = RoundEntry(self.mark_row, self.f_small, "e.g. 34/50 or 68%", 18, self.k)
         self.mark.pack(side="left", ipady=3)
         self.mark.bind("<FocusIn>", self._note_focus_in, add="+")
         self.mark.bind("<FocusOut>", self._note_focus_out, add="+")
@@ -532,6 +533,16 @@ class App(tk.Tk):
         self._refresh_stats()
 
     # ------------------------------------------------------------ display
+    def _usual_text(self, f):
+        """Under the ring while you work: how far into your usual session, and from five minutes on, how long since you
+        last paused. (Short: the line is only as wide as the ring.)"""
+        run = self.stretch
+        if run >= 900 and run > max(self.longest, self._best_stretch):
+            return f"{dur(run)} unbroken  \u00b7  your best today"
+        if run >= 300:
+            return f"{f * 100:.0f}% of {dur(self.avg)}  \u00b7  {dur(run)} unbroken"
+        return f"{f * 100:.0f}% of your usual {dur(self.avg)}"
+
     def _totals_text(self):
         t, g = date.today(), self.store.goals()
         live = self.elapsed if self.running else 0           # the session in progress counts too
@@ -545,8 +556,10 @@ class App(tk.Tk):
             if goal:
                 s += f" of {short(goal)}" + ("  ✓" if secs >= goal else "")
             return s
-        return "     ".join([part("Today", self.store.total(t.isoformat()) + live, g.get(("", "day"))),
-                             part("This week", self.store.total(week_start(t).isoformat()) + live, g.get(("", "week")))])
+        week = part("This week", self.store.total(week_start(t).isoformat()) + live, g.get(("", "week")))
+        if not self.running and self.setting("progress_style") == "day" and ("", "day") in g:
+            return week                                      # today is under the dial already
+        return "     ".join([part("Today", self.store.total(t.isoformat()) + live, g.get(("", "day"))), week])
 
     def refresh(self):
         self.seg.set(self.mode)
@@ -636,6 +649,7 @@ class App(tk.Tk):
             self.pauses = 0
             self.pause_log, self._reason, self._reason_ts = [], None, None    # why you paused (optional)
             self._question = 1
+            self._best_stretch = self.store.best_stretch(date.today())
             self.overtime = False                       # countdown passed zero
             self.cycle_n, self.cycle_start, self.cycle_len = 0, 0.0, self.planned   # focus cycles
             self._cycle_pending, self._nudged, self._stop_armed = False, False, 0.0
@@ -861,8 +875,7 @@ class App(tk.Tk):
         c.create_line(xa, y, xb, y, width=h, capstyle="round", fill="#1E1E1E")
         if f > 0:
             c.create_line(xa, y, xa + (xb - xa) * min(f, 1.0) + 0.01, y, width=h, capstyle="round", fill=bar_color(f))
-        c.create_text(w / 2, h + 11 * k, text=f"{f * 100:.0f}% of your " + (f"{self.avg_for} " if self.avg_for else "recent ")
-                      + f"average  ·  {dur(self.avg)}",
+        c.create_text(w / 2, h + 11 * k, text=self._usual_text(f),
                       fill=DIM, font=self.f_small)
 
     def _finish(self, reason):
@@ -1078,7 +1091,7 @@ class App(tk.Tk):
     def _show_mark(self):
         """The mark field comes and goes with a note that sounds like a paper."""
         if is_paper(self.note.value()) or self.mark.value():
-            self.mark_row.pack(after=self.note, pady=(8, 0))
+            self.mark_row.pack(after=self.note.shell, pady=(8, 0))
         else:
             self.mark_row.pack_forget()
 
@@ -1202,25 +1215,23 @@ class App(tk.Tk):
         self.refresh()
 
     def _show_today_plan(self):
-        """Compact 'today  MA221 55m  EC2A1 30m  total 2h' line; click a tag to switch to it."""
+        """What each subject still asks of today: 'Left today  MA221 55m  EC2A1 30m'. Click one to switch to it. (Today's
+        total is under the dial, so it isn't repeated here.)"""
         for w in self.today_row.winfo_children():
             w.destroy()
         live = (self.cur_tag, self.elapsed) if self.running else None
-        items = todays_plan(self.store, live=live) if self.setting("show_plan") else []
+        items = [it for it in todays_plan(self.store, live=live) if it["tag"]] if self.setting("show_plan") else []
         if not items:
             self.today_row.pack_forget()
             return
-        tk.Label(self.today_row, text="Today", bg=BG, fg=DIM, font=self.f_small).pack(side="left", padx=(0, 4))
+        tk.Label(self.today_row, text="Left today", bg=BG, fg=DIM, font=self.f_small).pack(side="left", padx=(0, 4))
         colours = self.store.tag_colors()
         for it in items[:4]:
-            name = "total" if it["tag"] is None else it["tag"][:14]
-            left = it["left"]
-            if it["tag"] is None:                              # the total: how much of today's goal is left
-                text = "goal met ✓" if left <= 0 else f"{dur(left)} left"
-            else:
-                text = f"{name} ✓ today" if left <= 0 else f"{name} {dur(left)}"
-            colour = (mix(colours.get(it["tag"]) or FG, BG, 0.45) if left <= 0       # done: a dimmed shade of the tag, to match the dial
-                      else (colours.get(it["tag"]) or FG))
+            left, name = it["left"], it["tag"][:14]
+            text = f"{name} \u2713" if left <= 0 else f"{name} {dur(left)}"
+            colour = colours.get(it["tag"]) or FG
+            if left <= 0:                                      # done: a dimmed shade, to match the dial
+                colour = mix(colour, BG, 0.45)
             cmd = lambda t=it["tag"], left=left: self._plan_pick(t, left)
             link(self.today_row, text, cmd, for_symbols(self.f_small, text), colour).pack(side="left", padx=5)
         self.today_row.pack(after=self._under_tag(self.dl_lbl, self.topic_lbl), pady=(6, 0))
@@ -1292,12 +1303,12 @@ class App(tk.Tk):
         from tkinter import messagebox
         backups = self.store.healthy_backups()
         if not backups:
-            messagebox.showerror("Deep Work", "Your data file looks damaged and no healthy backup was found.\n"
+            messagebox.showerror("DeepTime", "Your data file looks damaged and no healthy backup was found.\n"
                                  f"Nothing has been deleted. The file is here:\n{self.store.path}")
             return
         b = backups[0]
         when = datetime.fromtimestamp(b.stat().st_mtime)
-        if messagebox.askyesno("Deep Work", "Your data file looks damaged (for example after a power cut).\n\n"
+        if messagebox.askyesno("DeepTime", "Your data file looks damaged (for example after a power cut).\n\n"
                                f"Restore the most recent healthy backup, from {when:%A %d %B %H:%M}?\n"
                                "The damaged file is kept beside it, not deleted."):
             self.store.restore(b)
@@ -1565,7 +1576,7 @@ class App(tk.Tk):
             text = text[:52] + "…"
         if text:
             self.cal_lbl.config(text=text)
-            self.cal_lbl.pack(before=self.plan if self.plan.winfo_manager() else self.ctl, pady=(6, 0))
+            self.cal_lbl.pack(before=self.plan.shell if self.plan.winfo_manager() else self.ctl, pady=(6, 0))
         else:
             self.cal_lbl.pack_forget()
 
@@ -1723,8 +1734,7 @@ class App(tk.Tk):
             label = (("strict  ·  " if self._locked() else "")
                      + (f"cycle {self.cycle_n + 1}  ·  {f * 100:.0f}% of {dur(span)}" if self.setting("cycles")
                         else f"{f * 100:.0f}% of your {dur(span)} countdown") if countdown else
-                     f"{f * 100:.0f}% of your " + (f"{self.avg_for} " if self.avg_for else "recent ")
-                     + f"average  ·  {dur(self.avg)}")
+                     self._usual_text(f))
             if quest:
                 q, n, left_q = quest
                 label = f"Question {q} of {n}  ·  " + (dur(left_q) if left_q >= 60 else f"{int(left_q)}s") + " left on it"
@@ -1837,7 +1847,7 @@ class App(tk.Tk):
             f = ((self.elapsed - self.cycle_start) / span if countdown and span > 0
                  else self.elapsed / self.avg if self.avg and not countdown else 0)
             label = (f"{f * 100:.0f}% of your {dur(span)} countdown" if countdown else
-                     f"{f * 100:.0f}% of your " + (f"{self.avg_for} " if self.avg_for else "recent ") + "average")
+                     self._usual_text(f))
         elif finish:
             label = f"{dur(self.planned)} countdown"
         else:

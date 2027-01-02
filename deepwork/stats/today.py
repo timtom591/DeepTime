@@ -243,7 +243,7 @@ class TodayMixin:
         if now.date() == today:
             c.create_line(px(now), ty - 10, px(now), ty + 10, fill=ACCENT2, width=1.5 * self.k)
         if not spans:
-            self.text(X + W / 2, ty, "no deep work logged yet today", DIM, anchor="center")
+            self.text(X + W / 2, ty, "nothing yet today", DIM, anchor="center")
         y = self._pace(ty + 50)                           # today's running total vs your usual day
         return self._today_details(y, sess)
 

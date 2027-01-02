@@ -114,7 +114,7 @@ page_shot("shortcuts", S.ShortcutsDialog(app, app))
 app._open_settings()
 st = app.settings_win
 st.attributes("-alpha", 0.01)
-for page in ("Timer", "Progress", "Keyboard & window"):
+for page in ("Timer", "Progress", "App"):
     st.show(page)
     shot("settings-" + page.split()[0].lower(), st)
 st.destroy()

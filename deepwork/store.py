@@ -399,6 +399,11 @@ class Store:
             for e in snap["events"]:
                 self.c.execute(f"INSERT INTO events VALUES ({', '.join('?' * len(e))})", e)
 
+    def best_stretch(self, day):
+        """The longest stretch without a pause in that day's sessions (s)."""
+        q = f"SELECT MAX(longest_stretch_s) FROM sessions WHERE {DONE} AND start_ts >= ? AND start_ts < ?"
+        return self.c.execute(q, (day.isoformat(), (day + timedelta(days=1)).isoformat())).fetchone()[0] or 0
+
     def timed(self, since):
         """Sessions the timer measured (not added by hand) from `since` on, oldest first:
         [(start, focus s, pauses, rating or None, focus s before the first pause or None)]."""

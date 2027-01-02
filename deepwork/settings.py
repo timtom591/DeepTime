@@ -19,7 +19,7 @@ class SettingsDialog(Window):
     """Settings: categories in a sidebar on the left, the chosen category's options on the right.
     Everything applies as soon as you click."""
 
-    PAGES = ["Timer", "Breaks", "Progress", "Focus tools", "Calendar", "Keyboard & window", "Appearance", "Data"]
+    PAGES = ["Timer", "Breaks", "Focus tools", "Progress", "Calendar", "App"]
 
     SIZE = (580, 512)                    # fits every category (unscaled px; tools/fit_check.py checks it)
 
@@ -45,7 +45,7 @@ class SettingsDialog(Window):
             item.bind("<Enter>", lambda e, n=name: self._draw_item(n, hover=True))
             item.bind("<Leave>", lambda e, n=name: self._draw_item(n))
             self._items[name] = item
-        tk.Label(self.sidebar, text=f"Deep Work v{APP_VERSION}", bg=BG, fg=DIM, font=self.f_small, anchor="w").pack(
+        tk.Label(self.sidebar, text=f"DeepTime {APP_VERSION}", bg=BG, fg=DIM, font=self.f_small, anchor="w").pack(
             fill="x", padx=int(12 * k), pady=(int(18 * k), 0))
         self.footer([("done", self.destroy, ACCENT2, "left")])
         self.bind("<Return>", lambda e: self.destroy())
@@ -96,7 +96,7 @@ class SettingsDialog(Window):
         if (w, h) != self._size:
             self._size = (w, h)
             self.content.config(width=w, height=h)
-        if name.startswith("Keyboard") and not measure:
+        if name == "App" and not measure:
             self._hotkey_status()
 
     # ------------------------------------------------------------------ building blocks
@@ -174,35 +174,24 @@ class SettingsDialog(Window):
         self.row("Default countdown", "countdown_min", [(25, "25m"), (45, "45m"), (50, "50m"), (60, "60m"), (90, "90m")])
         self.row("Flash when a countdown ends", "flash", [(True, "flash"), (False, "just count on")])
         self.row("Strict countdowns (no pausing)", "strict", [(True, "on"), (False, "off")])
+        self.section("Presets  \u00b7  one click starts the timer")
+        link(self.line(), "Edit presets", lambda: PresetsPage(self, self.app, self.app.refresh), self.f_ui, ACCENT2).pack(side="left")
         self.section("Focus cycles  \u00b7  countdown, break, repeat")
         self.row("Focus cycles", "cycles", [(True, "on"), (False, "off")])
         self.row("Long break every", "cycle_every", [(3, "3rd"), (4, "4th"), (0, "never")])
         self.row("Long break", "long_break_min", [(10, "10m"), (15, "15m"), (20, "20m"), (30, "30m")])
         self.section("After a session")
         self.row("Rating and note prompt stays", "post_session_s", [(30, "30s"), (45, "45s"), (90, "90s"), (0, "until closed")])
-        self.row("Evening summary from", "summary_hour", [(20, "20:00"), (21, "21:00"), (22, "22:00"), (23, "23:00"), (0, "off")])
-        self.section("Presets  \u00b7  one click starts the timer")
-        link(self.line(), "Edit presets", lambda: PresetsPage(self, self.app, self.app.refresh), self.f_ui, ACCENT2).pack(side="left")
 
     def _page_breaks(self):
-        self.section("Breaks and pauses")
+        self.section("Pausing")
+        self.row("Ask why you paused", "pause_reasons", [(True, "on"), (False, "off")])
+        self.row("Stay on top while paused", "top_when_paused", [(True, "on"), (False, "off")])
+        self.section("Breaks")
         self.row("Break length", "break_min",
                  [(5, "5m"), (10, "10m"), (15, "15m"), (30, "30m"), (0, "no limit")])
         self.row("Sound when a break is over", "break_sound", [(True, "on"), (False, "off")])
-        self.row("Stay on top while paused", "top_when_paused", [(True, "on"), (False, "off")])
         self.row("Suggest a break after", "nudge_min", [(60, "1h"), (90, "90m"), (120, "2h"), (0, "never")])
-        self.row("Ask why you paused", "pause_reasons", [(True, "on"), (False, "off")])
-
-    def _page_progress(self):
-        self.section("Around the clock")
-        self.row("Progress style", "progress_style", [("day", "24h day ring"), ("ring", "session ring"), ("bar", "bar")])
-        self.section("Your usual session  \u00b7  what the progress compares with")
-        self.row("Average of your last", "avg_last_n", [(6, "6 sessions"), (10, "10"), (20, "20")])
-        self.row("Weighting", "avg_weighting", [("decreasing", "newest counts most"), ("equal", "equal")])
-        self.row("Ignore sessions shorter than", "avg_min_min", [(0, "keep all"), (5, "5m"), (10, "10m"), (15, "15m")])
-        self.row("Use each subject's own average", "avg_per_tag", [(True, "on"), (False, "off")])
-        self.section("Streaks  \u00b7  rest days don't break them")
-        self.days_row("Rest days", "rest_days")
 
     def _page_focus(self):
         self.section("Focus sounds  \u00b7  play while you focus")
@@ -212,6 +201,28 @@ class SettingsDialog(Window):
         self.row("Block apps", "block_on", [(True, "on"), (False, "off")])
         self.block_link = link(self.line(), "", lambda: BlockDialog(self, self.app, self._refresh_tools), self.f_ui, ACCENT2)
         self.block_link.pack(side="left")
+        self.section("While a session runs")
+        self.row("Switch to mini mode when it starts", "mini_auto", [(True, "on"), (False, "off")])
+        self.row("Keep the screen awake", "keep_awake", [(True, "on"), (False, "off")])
+
+    def _page_progress(self):
+        self.section("Goals")
+        link(self.line(), "Edit goals and deadlines", self._goals, self.f_ui, ACCENT2).pack(side="left")
+        self.days_row("Rest days (they don't break a streak)", "rest_days")
+        self.section("On the timer")
+        self.row("Around the clock", "progress_style", [("day", "24h day ring"), ("ring", "session ring"), ("bar", "bar")])
+        self.row("What each subject still needs today", "show_plan", [(True, "on"), (False, "off")])
+        self.row("Mention a subject you haven't studied for", "nag_days", [(5, "5 days"), (7, "a week"), (14, "2 weeks"), (0, "never")])
+        self.row("Evening summary from", "summary_hour", [(20, "20:00"), (21, "21:00"), (22, "22:00"), (23, "23:00"), (0, "off")])
+        self.section("Your usual session  \u00b7  what the ring compares with")
+        self.row("Average of your last", "avg_last_n", [(6, "6 sessions"), (10, "10"), (20, "20")])
+        self.row("Weighting", "avg_weighting", [("decreasing", "newest counts most"), ("equal", "equal")])
+        self.row("Ignore sessions shorter than", "avg_min_min", [(0, "keep all"), (5, "5m"), (10, "10m"), (15, "15m")])
+        self.row("Use each subject's own average", "avg_per_tag", [(True, "on"), (False, "off")])
+
+    def _goals(self):
+        from .editor import GoalsDialog
+        GoalsDialog(self, self.app.store, self.app, on_saved=self.app.refresh)
 
     def _page_calendar(self):
         self.section("Calendar  \u00b7  lectures and events on your timelines")
@@ -225,48 +236,36 @@ class SettingsDialog(Window):
         f = self.line()
         link(f, "Import an .ics file", self._import_file, self.f_small, ACCENT2).pack(side="left", padx=(0, 16))
         link(f, "Clear", self._clear_calendar, self.f_small).pack(side="left")
+        self.row("Hide night hours in the week view", "night_hours", [("22-5", "22:00\u201305:00"), ("23-6", "23:00\u201306:00"), ("0-0", "never")])
         self.section("Schedule  \u00b7  reminders and planned sessions")
         self.sched_link = link(self.line(), "", lambda: ScheduleDialog(self, self.app, self._refresh_tools), self.f_ui, ACCENT2)
         self.sched_link.pack(side="left")
         self.sched_status = tk.Label(self._col, text="", bg=BG, fg=DIM, font=self.f_small, anchor="w")
         self.sched_status.pack(fill="x")
 
-    def _page_keyboard(self):
+    def _page_app(self):
         self.section("Pause / play key  \u00b7  works in any app")
         self.row("Key", "hotkey", [("insert", "Insert"), ("pause", "Pause"), ("scroll", "Scroll Lock"), ("f8", "F8"), ("off", "off")])
         self.hk_status = tk.Label(self._col, text="", bg=BG, fg=DIM, font=self.f_small, anchor="w")
         self.hk_status.pack(fill="x")
-        self.section("Mini mode")
-        self.row("Mini mode when a session starts", "mini_auto", [(True, "on"), (False, "off")])
-        self.row("Opacity", "mini_alpha", [(1.0, "100%"), (0.92, "92%"), (0.8, "80%"), (0.65, "65%")])
-        self.section("Timer window")
-        self.row("Today's plan on the timer", "show_plan", [(True, "on"), (False, "off")])
-        self.row("Mention a subject you haven't studied for", "nag_days", [(5, "5 days"), (7, "a week"), (14, "2 weeks"), (0, "never")])
-        self.row("Keep the screen awake while you focus", "keep_awake", [(True, "on"), (False, "off")])
-        if FROZEN:                                          # only the built app can start itself
-            f = self.line()
-            tk.Label(f, text="Start with Windows", bg=PANEL, fg=FG, font=self.f_ui).pack(side="left")
-            Switch(f, autostart(), autostart, self.app.k).pack(side="right")
         link(self.line(), "Show all keyboard shortcuts", lambda: ShortcutsDialog(self, self.app), self.f_ui,
              ACCENT2).pack(side="left")
-
-    def _page_appearance(self):
         self.section("Look")
         self.row("Theme", "theme", THEME_CHOICES)
         self.theme_row = f = self.line()
         self.theme_note = tk.Label(f, text="", bg=BG, fg=DIM, font=self.f_small)
         self.theme_note.pack(side="left")
         self.restart_link = link(f, "Restart now", self.app.restart, self.f_small, ACCENT2)
-        self.section("Week view")
-        self.row("Hide night hours", "night_hours", [("22-5", "22:00\u201305:00"), ("23-6", "23:00\u201306:00"), ("0-0", "never")])
-
-    def _page_data(self):
-        self.section("Your data  \u00b7  everything stays on this PC")
+        self.row("Mini mode opacity", "mini_alpha", [(1.0, "100%"), (0.92, "92%"), (0.8, "80%"), (0.65, "65%")])
+        if FROZEN:                                          # only the built app can start itself
+            f = self.line()
+            tk.Label(f, text="Start with Windows", bg=PANEL, fg=FG, font=self.f_ui).pack(side="left")
+            Switch(f, autostart(), autostart, self.app.k).pack(side="right")
+        self.section("Your data  \u00b7  everything stays on this PC, backed up once a day")
         f = self.line()
         link(f, "Open data folder", lambda: os.startfile(DATA_DIR), self.f_ui, ACCENT2).pack(side="left", padx=(0, 18))
-        link(f, "Open backups", lambda: os.startfile(DATA_DIR / "backups"), self.f_ui, ACCENT2).pack(side="left")
-        self.section("Backups  \u00b7  one a day, the last 14 kept")
-        link(self.line(), "Restore a backup\u2026", lambda: RestoreDialog(self, self.app), self.f_ui, ACCENT2).pack(side="left")
+        link(f, "Open backups", lambda: os.startfile(DATA_DIR / "backups"), self.f_ui, ACCENT2).pack(side="left", padx=(0, 18))
+        link(f, "Restore a backup\u2026", lambda: RestoreDialog(self, self.app), self.f_ui, ACCENT2).pack(side="left")
 
     def _card_colours(self, w):
         for child in w.winfo_children():
