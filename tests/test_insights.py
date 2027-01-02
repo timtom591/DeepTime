@@ -43,7 +43,8 @@ class InsightsTests(unittest.TestCase):
     def test_rating_by_length(self):
         rated = [sess(datetime(2026, 12, 1, 9), 50, rating=5), sess(datetime(2026, 12, 2, 9), 55, rating=4),
                  sess(datetime(2026, 12, 3, 9), 100, rating=2), sess(datetime(2026, 12, 4, 9), 110, rating=3)]
-        groups, best = rating_by_length(rated)
+        self.assertIsNone(rating_by_length(rated)[1])                     # two sessions each: no claim yet
+        groups, best = rating_by_length(rated * 2)
         self.assertEqual(LENGTH_NAMES[best], "45–60m")
         self.assertEqual(length_bucket(10), 0)
 

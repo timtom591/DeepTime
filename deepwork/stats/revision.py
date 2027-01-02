@@ -26,7 +26,7 @@ class RevisionMixin:
             c.create_oval(X, yy - 6, X + 12, yy + 6, fill=rag(t.rating), outline="")
             name = self.text(X + 22, yy, self.fit(t.name, W - 330), FG, self.f_ui)
             self.clickable(name, lambda t=t: self._study(t))
-            self.text(X + W - 185, yy, self.fit("#" + t.tag, 90) + (f"  \u00b7  {(due[t.tag] - self.today).days}d" if t.tag in due else ""),
+            self.text(X + W - 185, yy, self.fit(t.tag, 90) + (f"  \u00b7  {(due[t.tag] - self.today).days}d" if t.tag in due else ""),
                       self.col(t.tag), anchor="e")
             self.text(X + W - 75, yy, ago(last_seen(t), self.today), DIM, anchor="e")
             self.text(X + W, yy, dur(t.secs) if t.secs >= 60 else "\u2013", DIM, anchor="e")
@@ -57,7 +57,7 @@ class RevisionMixin:
         for tag in dict.fromkeys(t.tag for t in topics):
             mine = [t for t in topics if t.tag == tag]
             count = {r: sum(t.rating == r for t in mine) for r in (1, 2, 3, None)}
-            self.text(X, yy, self.fit("#" + tag, 180), self.col(tag), self.f_ui)
+            self.text(X, yy, self.fit(tag, 180), self.col(tag), self.f_ui)
             x0, x1, x = X + 200, X + W, X + 200
             round_rect(c, x0, yy - 4, x1, yy + 4, 4, fill=mix(FG, PANEL, 0.88), outline="")
             for r in (3, 2, 1):                             # green first, so progress grows from the left
@@ -98,7 +98,7 @@ class RevisionMixin:
         self.section(y, "Papers to do", f"{n} of {len(todo)} done  \u00b7  click one to tick it off")
         yy = y + 58
         for tag in dict.fromkeys(p[1] for p in todo):
-            self.text(X, yy, self.fit("#" + tag, 180), self.col(tag), self.f_ui)
+            self.text(X, yy, self.fit(tag, 180), self.col(tag), self.f_ui)
             yy += 30
             x = X
             for pid, _, name, ticked in (p for p in todo if p[1] == tag):

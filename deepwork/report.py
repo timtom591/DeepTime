@@ -366,7 +366,7 @@ class TodayReport(_Report):
             for start, secs, tag, sg in items[:8]:
                 self.text(40, yy, f"{start:%H:%M}", DIM, self.f_small)
                 self.text(96, yy, dur(secs), FG, self.f_ui)
-                self.text(170, yy, ("#" + tag) if tag else "untagged", col(tag), self.f_small)
+                self.text(170, yy, (tag) if tag else "no subject", col(tag), self.f_small)
                 tot = max([b for _, _, b in sg] or [secs or 1]) or 1
                 lx0, lw = 270, W - 270 - 40
                 round_rect(c, lx0, yy - 3, lx0 + lw, yy + 3, 3, fill=mix(FG, PANEL, 0.9), outline="")
@@ -477,7 +477,7 @@ class YearReview(_Report):
         yy = y + 56
         tops = sorted(by_tag.items(), key=lambda kv: -kv[1])[:6]
         for t, v in tops:
-            self.text(40, yy, ("#" + t) if t else "untagged", col(t), self.f_small)
+            self.text(40, yy, (t) if t else "no subject", col(t), self.f_small)
             lx0, lx1 = 170, W - 150
             round_rect(c, lx0, yy - 4, lx1, yy + 4, 4, fill=mix(FG, PANEL, 0.9), outline="")
             round_rect(c, lx0, yy - 4, lx0 + max(8, (lx1 - lx0) * v / tops[0][1]), yy + 4, 4, fill=col(t), outline="")

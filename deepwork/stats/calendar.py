@@ -2,7 +2,8 @@
 from collections import defaultdict
 from datetime import date, datetime, timedelta
 from ..insights import finished_days, studied_denominator
-from ..config import ACCENT2, BG, DIM, FG, HEAT
+from .common import HEAT
+from ..config import ACCENT2, BG, DIM, FG
 from ..util import dur, mix, split, week_start
 
 
@@ -69,7 +70,7 @@ class CalendarMixin:
                 self.text(gx + col * step, gy - 12, d.strftime("%b"), DIM)
             x0, y0 = gx + col * step, gy + row * step
             cells.append((x0, y0, x0 + cs, y0 + cs,
-                          heat[self._level(self.by_day.get(d, 0) / 60)] if d <= today else "#141414"))
+                          heat[self._level(self.by_day.get(d, 0) / 60)] if d <= today else "#242426"))
             if d == today:
                 c.create_rectangle(x0 - 1.5, y0 - 1.5, x0 + cs + 1.5, y0 + cs + 1.5, outline=ACCENT2)
             d += timedelta(days=1)
@@ -100,7 +101,7 @@ class CalendarMixin:
         self._summary(tip,
                   f"{name}: days studied {len(studied)}/{span} ({100 * len(studied) // span}%)   ·   "
                   f"Total {dur(sum(self.by_day[d] for d in studied))}   ·   "
-                  f"Average per studied day {dur(avg)}   ·   Current streak {cur}d   ·   Longest {longest}d")
+                  f"Average per studied day {dur(avg)}   ·   {cur} day{'s' * (cur != 1)} in a row   ·   longest run {longest}")
         return gy + 7 * step + 64
 
     def _cal_month(self, y, tip, heat):
@@ -122,7 +123,7 @@ class CalendarMixin:
                     secs = self.by_day.get(d, 0)
                     lvl = self._level(secs / 60)
                     items = [c.create_rectangle(x0 + 2, y0 + 2, x0 + cw - 2, y0 + ch - 2,
-                                                fill=heat[lvl] if d <= today else "#141414",
+                                                fill=heat[lvl] if d <= today else "#242426",
                                                 outline=ACCENT2 if d == today else "")]
                     ink = BG if lvl >= 4 else (FG if d <= today else DIM)
                     items.append(self.text(x0 + 9, y0 + 14, str(d.day), ink, self.f_small))
@@ -176,7 +177,7 @@ class CalendarMixin:
         step = 1 if tw / hours >= 34 else 2
         for h in range(lo, hi + 1, step):            # hour labels on top, faint gridlines through the rows
             x = lx + tw * (h - lo) / hours
-            c.create_line(x, gy - 10, x, gy + 6 * rh + th / 2 + 2, fill="#1C1C1C")
+            c.create_line(x, gy - 10, x, gy + 6 * rh + th / 2 + 2, fill="#3A3A3C")
             self.text(x, gy - 20, f"{h % 24:02d}", DIM, anchor="e" if h == hi else "center")
         now = datetime.now()
         cal = defaultdict(list)
@@ -188,7 +189,7 @@ class CalendarMixin:
             cy = gy + r * rh
             self.text(X, cy, f"{d:%a %d}", FG if d == today else DIM)
             c.create_rectangle(lx, cy - th / 2, lx + tw, cy + th / 2,
-                               fill="#1A1A1A" if d <= today else "#141414", outline="")
+                               fill="#2C2C2E" if d <= today else "#242426", outline="")
             for a, b, summary in cal.get(d, []):
                 x0, x1 = max(lx, px(a, d0)), min(lx + tw, px(b, d0))
                 if x1 > x0:
@@ -197,7 +198,7 @@ class CalendarMixin:
             for a, b, lab in spans.get(d, []):
                 it = c.create_rectangle(px(a, d0), cy - th / 2, max(px(a, d0) + 1.5, px(b, d0)), cy + th / 2,
                                         fill=self.col(lab), outline="")
-                self.hover(it, tip, f"{d:%a %d %b}   {('#' + lab) if lab else 'untagged'}   "
+                self.hover(it, tip, f"{d:%a %d %b}   {(lab) if lab else 'no subject'}   "
                                     f"{a:%H:%M}–{b:%H:%M}   {dur((b - a).total_seconds())}")
                 self.click_edit(it, a + (b - a) / 2)
             for a, b, lab in self.app.store.manual_spans(d):
@@ -205,7 +206,7 @@ class CalendarMixin:
                     continue
                 it = c.create_rectangle(px(a, d0), cy - th / 2 - 2, max(px(a, d0) + 3, px(b, d0)), cy + th / 2 + 2,
                                         fill=mix(self.col(lab), "#FFFFFF", 0.4), outline=FG)
-                self.hover(it, tip, f"{d:%a %d %b}   {('#' + lab) if lab else 'untagged'}   "
+                self.hover(it, tip, f"{d:%a %d %b}   {(lab) if lab else 'no subject'}   "
                                     f"{a:%H:%M}–{b:%H:%M}   {dur((b - a).total_seconds())}   added by hand")
                 self.click_edit(it, a + (b - a) / 2, manual=True)
             if d == today:

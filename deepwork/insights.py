@@ -6,7 +6,7 @@ import statistics
 from collections import defaultdict
 from datetime import date, datetime, time, timedelta
 
-from .util import project_week, split, week_start
+from .util import project_week, split, week_start, dur
 
 LENGTH_EDGES = [0, 15, 30, 45, 60, 90, 120, 10_000]
 LENGTH_NAMES = ["<15m", "15–30m", "30–45m", "45–60m", "60–90m", "90–120m", "2h+"]
@@ -111,11 +111,11 @@ def weekly_rhythm(intervals, since, first_day, n_days, today=None):
 
 
 def rating_by_length(rated):
-    """({length band: [ratings]}, best-rated band with at least two sessions, or None)."""
+    """({length band: [ratings]}, best-rated band with at least four sessions, or None: fewer is luck)."""
     groups = defaultdict(list)
     for x in rated:
         groups[length_bucket(x[1] / 60)].append(x[3])
-    good = [b for b in groups if len(groups[b]) >= 2]
+    good = [b for b in groups if len(groups[b]) >= 4]
     best = max(good, key=lambda b: statistics.mean(groups[b])) if good else None
     return groups, best
 
@@ -289,3 +289,100 @@ def segment_counts(segs):
     p = [b - a for k, a, b in segs if k == "pause"]
     br = [b - a for k, a, b in segs if k == "break"]
     return len(p), sum(p), len(br), sum(br), sum(b - a for k, a, b in segs if k == "sleep")
+
+
+# ---------------------------------------------------------------- what stands out, in words
+def findings(timed, by_day, today, rest=()):
+    """What the numbers say, as [(mood, headline, detail)], most useful first. mood: "watch" (worth changing), "note" or
+    "good". Each one needs enough data to mean something and says what it rests on; no data, no claim.
+    timed: store.timed() rows of the last eight weeks; by_day: {date: focus s}, all of it;
+    rest: weekdays (0 = Monday) you've set as days off, which are meant to be quiet."""
+    out = []
+    day = lambda n: today - timedelta(days=n)
+    rate = lambda rows: sum(r[2] for r in rows) / (sum(r[1] for r in rows) / 3600)
+    enough = lambda rows, n, hours: len(rows) >= n and sum(r[1] for r in rows) >= hours * 3600
+    began = min(by_day, default=today)
+
+    # pausing more or less than before
+    new, old = [r for r in timed if r[0].date() > day(14)], [r for r in timed if r[0].date() <= day(14)]
+    if enough(new, 6, 5) and enough(old, 6, 5):
+        a, b = rate(old), rate(new)
+        if b >= a * 1.25 and b >= 2:
+            out.append(("watch", f"You're pausing more: {b:.1f} times an hour",
+                        f"Over the last two weeks, against {a:.1f} in the weeks before. A strict countdown (Settings > Timer) "
+                        "runs without a pause button."))
+        elif b <= a * 0.8:
+            out.append(("good", f"You're pausing less: {b:.1f} times an hour", f"Over the last two weeks, down from {a:.1f} in the weeks before."))
+
+    # how long until the first pause
+    firsts = [r[4] / 60 for r in timed if r[4]][-30:]
+    if len(firsts) >= 10:
+        med = statistics.median(firsts)
+        if med < 20:
+            goal = next(g for g in (10, 15, 20, 25) if g > med + 1)
+            out.append(("watch", f"Your first pause usually comes after {med:.0f} minutes",
+                        f"Half of your last {len(firsts)} sessions stopped sooner. Aim for {goal} before the first one."))
+
+    # do early starts make better days?
+    starts = {}
+    for r in timed:
+        d = r[0].date()
+        starts[d] = min(starts.get(d, r[0]), r[0])
+    days = [(s.hour + s.minute / 60, by_day.get(d, 0)) for d, s in starts.items() if d != today and by_day.get(d, 0) >= 60]
+    if len(days) >= 14:
+        mid = statistics.median(h for h, _ in days)
+        early, late = [v for h, v in days if h < mid], [v for h, v in days if h >= mid]
+        if early and late:
+            a, b = statistics.mean(early), statistics.mean(late)
+            if a >= b * 1.2:
+                out.append(("note", f"Early starts make longer days: {dur(a)} against {dur(b)}",
+                            f"Comparing days you started before {int(mid):02d}:{int(mid % 1 * 60):02d} with the rest ({len(days)} days)."))
+
+    # when you're steadiest
+    parts = {"morning": [r for r in timed if r[0].hour < 12], "afternoon": [r for r in timed if 12 <= r[0].hour < 17],
+             "evening": [r for r in timed if r[0].hour >= 17]}
+    parts = {k: rate(v) for k, v in parts.items() if enough(v, 6, 4)}
+    if len(parts) >= 2:
+        best, worst = min(parts, key=parts.get), max(parts, key=parts.get)
+        if parts[worst] >= parts[best] * 1.3 and parts[worst] >= 1:
+            out.append(("note", f"You're steadiest in the {best}: {parts[best]:.1f} pauses an hour",
+                        f"In the {worst} it's {parts[worst]:.1f}. Keep the hardest work for the {best}."))
+
+    # a weak day of the week
+    span = [day(n) for n in range(1, 57) if day(n) >= began]
+    week = {w: [by_day.get(d, 0) for d in span if d.weekday() == w] for w in range(7) if w not in rest}
+    if len(week) > 1 and all(len(v) >= 3 for v in week.values()):
+        avg = {w: statistics.mean(v) for w, v in week.items()}
+        low = min(avg, key=avg.get)
+        others = statistics.mean(v for w, v in avg.items() if w != low)
+        if avg[low] <= others * 0.6:
+            names = ("Mondays", "Tuesdays", "Wednesdays", "Thursdays", "Fridays", "Saturdays", "Sundays")
+            out.append(("note", f"{names[low]} are your quietest: {dur(avg[low])} on average", f"The other days average {dur(others)}."))
+
+    # more or less work than before (whole weeks only)
+    monday = today - timedelta(days=today.weekday())
+    weeks = [sum(by_day.get(monday - timedelta(days=7 * k - i), 0) for i in range(7)) for k in range(1, 9)
+             if monday - timedelta(days=7 * k) >= began]
+    half = len(weeks) // 2
+    if half >= 2:
+        a, b = statistics.mean(weeks[half:2 * half]), statistics.mean(weeks[:half])
+        if a and abs(b / a - 1) >= 0.2:
+            up = b > a
+            out.append(("good" if up else "watch", f"You're doing {'more' if up else 'less'}: {dur(b)} a week",
+                        f"Over the last {half} full weeks, {'up' if up else 'down'} from {dur(a)} in the {half} before."))
+
+    # what length suits you (from your own ratings)
+    rated = [r for r in timed if r[3]]
+    longer, shorter = [r[3] for r in rated if r[1] >= 2700], [r[3] for r in rated if r[1] < 2700]
+    if len(longer) >= 6 and len(shorter) >= 6 and abs(statistics.mean(longer) - statistics.mean(shorter)) >= 0.4:
+        a, b = statistics.mean(longer), statistics.mean(shorter)
+        out.append(("note", f"You rate {'longer' if a > b else 'shorter'} sessions higher: {max(a, b):.1f} stars against {min(a, b):.1f}",
+                    f"Longer means 45 minutes or more. From {len(rated)} sessions you rated."))
+
+    # showing up
+    if (today - began).days >= 14:
+        n = sum(by_day.get(day(i), 0) >= 60 for i in range(1, 15))
+        if n >= 11:
+            out.append(("good", f"You showed up {n} of the last 14 days", "Days with at least a minute of focus."))
+    order = {"watch": 0, "note": 1, "good": 2}
+    return sorted(out, key=lambda f: order[f[0]])

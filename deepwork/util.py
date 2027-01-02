@@ -205,3 +205,12 @@ def parse_mark(text):
 def fmt_mark(pct):
     """68.0 -> "68%", 67.5 -> "67.5%"."""
     return f"{pct:.1f}".rstrip("0").rstrip(".") + "%"
+
+
+SYMBOLS = frozenset("\u2713\u2605\u2606\u25b2\u25bc\u22ef\u25a8\u2715")
+
+
+def for_symbols(font, text):
+    """The font to draw this text in. Segoe UI has no ticks, stars or triangles, and the first one makes Windows search
+    every installed font for it (a tenth of a second); its symbol font has them, and the same letters."""
+    return ("Segoe UI Symbol",) + tuple(font[1:]) if SYMBOLS.intersection(text or "") else font

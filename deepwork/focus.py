@@ -12,8 +12,6 @@ import os
 import random
 import re
 import threading
-import urllib.error
-import urllib.request
 import wave
 from collections import defaultdict
 from ctypes import wintypes
@@ -376,6 +374,8 @@ def parse_ics(text):
 
 
 def fetch_ics(url):
+    import urllib.error                                    # slow to load, and only calendar links need them
+    import urllib.request
     url = url.strip()
     if url.lower().startswith("webcal://"):
         url = "https://" + url[9:]

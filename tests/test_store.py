@@ -229,7 +229,7 @@ class StoreTests(unittest.TestCase):
         self.assertIn("'=1+1", [c for r in rows for c in r])
 
     def test_damaged_file_and_restore(self):
-        self.s._daily_backup()
+        self.s.daily_backup()
         path = self.s.path
         self.s.close()
         data = bytearray(path.read_bytes()); data[4096:6144] = b"\xff" * 2048; path.write_bytes(bytes(data))
@@ -385,11 +385,10 @@ class UtilTests(unittest.TestCase):
         keys = [k for k, _ in order]
         self.assertLess(keys.index("calendar"), keys.index("today"))
         self.assertIn(("today", False), order)
-        self.assertEqual([k for k, _ in parse_layout("alltime,today")][:3], ["alltime", "overview", "today"])
-        self.assertEqual([k for k, _ in parse_layout("alltime,overview,today,goals")][:4],
-                         ["alltime", "overview", "today", "plan"])          # Plan lands right after Today
-        old = parse_layout("hourly,-ratings,today")                     # retired sections are dropped
-        self.assertNotIn("hourly", [k for k, _ in old])
+        keys = [k for k, _ in parse_layout("calendar,today")]
+        self.assertEqual(keys[keys.index("today") + 1], "goals")           # a new section lands after its usual neighbour
+        old = parse_layout("hourly,-ratings,plan,-notes,tags,alltime,tagquality,today")       # retired sections are dropped
+        self.assertFalse({"hourly", "ratings", "plan", "notes", "tags", "alltime", "tagquality"} & {k for k, _ in old})
         self.assertIn(("when", True), old)
         self.assertEqual(len(order), len(SECTIONS))                       # missing ones appended, dupes dropped
         self.assertEqual(parse_layout(format_layout(order)), order)

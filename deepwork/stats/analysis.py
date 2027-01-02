@@ -2,9 +2,10 @@
 import statistics
 from collections import defaultdict
 from datetime import timedelta
-from ..config import ACCENT, ACCENT2, AMBER, BG, DIM, FG, GREEN, GRID, HEAT, PANEL, RED
+from .common import GRID, HEAT
+from ..config import ACCENT, ACCENT2, AMBER, BG, DIM, FG, GREEN, PANEL, RED
 from ..focus import BADGES, badge_metrics
-from ..insights import first_starts, pauses_by_week, rating_by_length, weekly_rhythm, LENGTH_EDGES, LENGTH_NAMES, length_bucket, interruption_summary, finished_days, studied_denominator
+from ..insights import first_starts, pauses_by_week, rating_by_length, weekly_rhythm, LENGTH_EDGES, LENGTH_NAMES, length_bucket, interruption_summary, finished_days, studied_denominator, findings
 from ..widgets import round_rect
 from ..util import dur, split, stars, week_start, mix
 
@@ -18,12 +19,13 @@ class AnalysisMixin:
         goal_s = self.goals.get((self.tag_filter or "", "week" if weekly else "day"))
         sub = ("Per week" if weekly else "Per day") + " in the selected period"
         if self.mode == "lines":
-            sub += "  ·  one line per tag"
+            sub += "  ·  one line per subject"
         else:
             sub += "  ·  white line = " + ("4-week" if weekly else "7-day") + " average"
         if goal_s:
             sub += "  ·  dashed = " + ("weekly" if weekly else "daily") + " goal"
         tip = self.section(y, "Focus time", sub)
+        self.seg(X + W, y, [("bars", "Bars"), ("lines", "Lines")], self.mode, self._set_chart_mode)
         buckets, labels = [], []
         if weekly:
             first, k = week_start(cutoff), 0
@@ -143,44 +145,24 @@ class AnalysisMixin:
             self.text(X, y + 180, "   ·   ".join(notes), DIM)
         return y + 220
 
-    def _tags(self, y):
-        X, W, c, today = self.X, self.W, self.c, self.today
-        self.section(y, "Tags", "Per tag in the selected period  ·  click a tag to filter every chart")
-        per = defaultdict(list)
-        in_period = [x for x in self.all_ss if x[0] >= self.cut_dt]
-        for x in in_period:
-            per[x[2] or "untagged"].append(x)
-        rows = sorted(per.items(), key=lambda kv: -sum(v[1] for v in kv[1]))
-        grand = sum(x[1] for x in in_period) or 1
-        top = max([sum(v[1] for v in lst) for _, lst in rows] or [1])
-        ty = y + 50
-        for cx, lab in ((0, "tag"), (150, "sessions"), (230, "total"), (320, "avg length"),
-                        (420, "avg focus"), (510, "share")):
-            self.text(X + cx, ty, lab, DIM)
-        self.text(X + W, ty, "last", DIM, anchor="e")
-        ty += 24
-        for name, lst in rows:
-            total = sum(v[1] for v in lst)
-            rated = [v[3] for v in lst if v[3]]
-            last = max(v[0] for v in lst)
-            col = DIM if name == "untagged" else self.col(name)
-            it = self.text(X, ty, self.fit(name, 140), col, self.f_ui)
-            if name != "untagged":
-                self.clickable(it, lambda n=name: self._set_tag(n))
-            self.text(X + 150, ty, str(len(lst)), DIM, self.f_ui)
-            self.text(X + 230, ty, dur(total), FG, self.f_ui)
-            self.text(X + 320, ty, dur(total / len(lst)), DIM, self.f_ui)
-            self.text(X + 420, ty, f"{statistics.mean(rated):.1f} ★" if rated else "–", DIM, self.f_ui)
-            bw = max(30, min(80, W - 600)) * total / top   # narrower bar on small windows
-            c.create_rectangle(X + 510, ty - 4, X + 510 + max(2, bw), ty + 4, fill=self.col(name), outline="")
-            self.text(X + 516 + bw, ty, f"{100 * total / grand:.0f}%", DIM)
-            self.text(X + W, ty, "today" if last.date() == today else last.strftime("%d %b"), DIM,
-                      self.f_ui, anchor="e")
-            ty += 24
-        if not rows:
-            self.text(X, ty, "No sessions in this period.", DIM)
-            ty += 24
-        return ty + 30
+    def _insights(self, y):
+        """What stands out in the numbers, in words (insights.findings does the thinking)."""
+        X, W, c = self.X, self.W, self.c
+        found = findings(self.app.store.timed(self.today - timedelta(days=56)), self.day_all, self.today,
+                         self._rest_days())
+        self.section(y, "What stands out", "from your last eight weeks  \u00b7  all subjects")
+        yy = y + 56
+        if not found:
+            self.text(X, yy, "Nothing yet. After a couple of weeks, this tells you what helps you focus and what gets in the way.", DIM,
+                      self.f_ui, width=W)
+            return yy + 30
+        for mood, headline, detail in found:
+            c.create_oval(X, yy - 5, X + 10, yy + 5, fill={"watch": AMBER, "good": GREEN}.get(mood, ACCENT), outline="")
+            self.text(X + 22, yy, self.fit(headline, W - 22), FG, self.f_ui)
+            it = self.text(X + 22, yy + 12, detail, DIM, anchor="nw", width=W - 22)
+            box = c.bbox(it)
+            yy += 12 + (box[3] - box[1]) / self.k + 20
+        return yy - 6
 
     def _lengths(self, y, inner=False):
         """Distributions of daily focus, session length and start time, each with its median marked."""
@@ -336,16 +318,28 @@ class AnalysisMixin:
         return self.text(self.X + self.W - 20, y, "", ACCENT2, anchor="e")
 
     def _when(self, y):
-        self.section(y, "When you focus best", "Your weekly rhythm, the hours you work, and when your focus is best")
-        y = self._rhythm(y + 54)
-        y = self._hourly(y, inner=True)
-        return self._quality(y, inner=True)
+        self.section(y, "When you focus", "your weekly rhythm and the hours you work")
+        return self._hourly(self._rhythm(y + 54), inner=True)
 
     def _patterns(self, y):
-        self.section(y, "Session patterns", "How long sessions run and rate, how often you pause, when you start")
-        y = self._lengths(y + 54, inner=True)
-        y = self._pair(y, self._ideal, lambda yy: self._ratings(yy, inner=True))
-        return self._pair(y, self._pauses, self._starts)
+        """How sessions go: the two charts that matter, and every other one behind a button."""
+        more = self.page == "*" or self.app.store.get("stats_more") == "1"
+        label = "Fewer charts" if more else "All charts"
+        self.section(y, "How sessions go", "what length suits you, and how often you stop")
+        self.pill_button(self.X + self.W - self.measure(label) - 24, y + 2, label, self._more_charts)
+        y = self._pair(y + 54, self._ideal, self._pauses)
+        if more:
+            y = self._pair(y, lambda yy: self._ratings(yy, inner=True), self._starts)
+            y = self._quality(y, inner=True)
+            y = self._lengths(y, inner=True)
+        return y
+
+    def _more_charts(self):
+        on = self.app.store.get("stats_more") == "1"
+        self.app.store.set("stats_more", "" if on else "1")
+        at = self.c.canvasy(0)
+        self.draw()
+        self.c.yview_moveto(at / float(str(self.c.cget("scrollregion")).split()[3]))
 
     def _pair(self, y, first, second):
         """Two sections side by side on wide windows (one under the other when narrow). Each draws itself
@@ -419,7 +413,7 @@ class AnalysisMixin:
         for r in (1, 3, 5):
             c.create_line(cx, py(r), cx + cw, py(r), fill=GRID, dash=(2, 4))
             self.text(cx - 8, py(r), f"{r}★", DIM, anchor="e")
-        c.create_line(cx, gy + ch, cx + cw, gy + ch, fill="#333333")
+        c.create_line(cx, gy + ch, cx + cw, gy + ch, fill="#48484A")
         for m, lab in ((0, "0"), (30, "30m"), (60, "1h"), (90, "1h30"), (120, "2h"), (150, "2h30"), (180, "3h+")):
             self.text(px(m), gy + ch + 12, lab, DIM, anchor="center")
         pts = []
@@ -433,7 +427,7 @@ class AnalysisMixin:
             ox, oy = px(x[1] / 60), py(x[3]) + jitter
             it = c.create_oval(ox - 3, oy - 3, ox + 3, oy + 3, fill=self.col(x[2]), outline="")
             self.hover(it, tip, f"{x[0]:%a %d %b %H:%M}   {dur(x[1])}   {stars(x[3])}   "
-                                f"{('#' + x[2]) if x[2] else 'untagged'}")
+                                f"{(x[2]) if x[2] else 'no subject'}")
         if best is not None:
             summary = (f"Your best-rated sessions are {LENGTH_NAMES[best]} "
                        f"(average {statistics.mean(groups[best]):.1f}★ from {len(groups[best])} sessions)")
@@ -562,10 +556,10 @@ class AnalysisMixin:
     def _tagweeks(self, y):
         """For each tag, focus per week over the last 8 weeks against that tag's weekly goal."""
         X, W = self.X, self.W
-        tip = self.section(y, "Weekly by tag", "Focus per week over the last 8 weeks  ·  dashed = the tag's weekly goal")
+        tip = self.section(y, "Weekly hours", "each subject over the last 8 weeks  ·  dashed = its weekly goal")
         tags = [self.tag_filter] if self.tag_filter else list(self.tag_list)
         if not tags:
-            self.text(X, y + 48, "Tag your sessions to see each subject week by week.", DIM, self.f_ui)
+            self.text(X, y + 48, "Give your sessions a subject to see each one week by week.", DIM, self.f_ui)
             return y + 90
         w0 = week_start(self.today) - timedelta(weeks=7)
         weeks = [w0 + timedelta(weeks=i) for i in range(8)]
@@ -576,10 +570,10 @@ class AnalysisMixin:
             right = (f"this week {dur(vals[-1] * 60)}" + (f" of {dur(goal)}" if goal else "") +
                      f"   ·   8-week average {dur(sum(vals) / 8 * 60)}")
             rw = self.small_font.measure(right) / self.k
-            self.text(X, y, "#" + self.fit(t, max(60, W - rw - 40), self.f_ui), self.col(t), self.f_ui)
+            self.text(X, y, self.fit(t, max(60, W - rw - 40), self.f_ui), self.col(t), self.f_ui)
             self.text(X + W, y, right, DIM, anchor="e")
             self.bars(X + 52, y + 20, W - 112, 50, vals, tip,
-                      [f"#{t}   week of {w:%d %b}: {dur(v * 60)}" for w, v in zip(weeks, vals)],
+                      [f"{t}   week of {w:%d %b}: {dur(v * 60)}" for w, v in zip(weeks, vals)],
                       [(i, f"{w:%d %b}") for i, w in enumerate(weeks) if i % 2 == 1],
                       stacks=[[(v, self.col(t))] for v in vals], goal=goal / 60 if goal else None)
             y += 104
@@ -597,8 +591,8 @@ class AnalysisMixin:
             r, k = divmod(i, per_row)
             cx, cy = X + k * cw + cw / 2, y + 66 + r * ch
             got = m.get(metric, 0) >= target
-            o = c.create_oval(cx - 19, cy - 19, cx + 19, cy + 19, fill=AMBER if got else BG,
-                              outline=AMBER if got else "#333333", width=2)
+            o = c.create_oval(cx - 19, cy - 19, cx + 19, cy + 19, fill=AMBER if got else PANEL,
+                              outline=AMBER if got else "#48484A", width=2)
             t = self.text(cx, cy, short, BG if got else DIM, self.f_small, anchor="center")
             self.text(cx, cy + 32, self.fit(name, cw - 10, self.f_small), FG if got else DIM, anchor="center")
             val = m.get(metric, 0)

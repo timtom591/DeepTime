@@ -1,26 +1,31 @@
 """Stats sections list, layout helpers and the 'sections' dialog."""
 import tkinter as tk
+from .. import config
 from ..config import BG, DIM, FG
 from ..pages import Page
 from ..widgets import Switch
 
 
+LIFT = {"#1A1A1A": "#2C2C2E", "#232323": "#3A3A3C", "#222222": "#3A3A3C"}
 
 
+def lift(colour):
+    """Theme greys meant for the window's background, a little lighter so they show on a card."""
+    return LIFT.get(colour.upper(), colour)
 
 
+GRID, HEAT = lift(config.GRID), [lift(h) for h in config.HEAT]
 
-
-SECTIONS = [("alltime", "All time", "_alltime"), ("overview", "Overview", "_overview"), ("today", "Today", "_today"), ("plan", "Plan", "_plan"),
-            ("goals", "Goals", "_goals"), ("deadlines", "Deadlines", "_deadlines"), ("review", "Review", "_weekly"),
-            ("records", "Records", "_records"), ("recent", "Sessions", "_recent"), ("calendar", "Calendar", "_calendar"),
-            ("focus_time", "Focus time", "_focus_time"), ("when", "When", "_when"),
-            ("patterns", "Patterns", "_patterns"), ("tags", "Tags", "_tags"), ("tagweeks", "By tag", "_tagweeks"),
-            ("badges", "Badges", "_badges"), ("subjects", "By subject", "_subjects"), ("tagquality", "Focus quality by subject", "_tag_quality"),
-            ("notes", "Notes", "_notes"), ("reasons", "Why you pause", "_reasons"),
-            ("papers", "Past papers", "_papers"),
-            ("nextup", "Revise next", "_nextup"), ("topics", "Topics", "_topics"), ("todo", "Papers to do", "_todo"),
-            ("finish", "Finishing what you start", "_finish")]
+# (key, name, method), grouped by page in base.PAGES
+SECTIONS = [("today", "Today", "_today"), ("goals", "Goals", "_goals"),
+            ("overview", "Overview", "_overview"), ("focus_time", "Focus time", "_focus_time"),
+            ("review", "This week against last", "_weekly"), ("calendar", "Calendar", "_calendar"),
+            ("subjects", "Subjects", "_subjects"), ("tagweeks", "Weekly hours", "_tagweeks"), ("deadlines", "Deadlines", "_deadlines"),
+            ("nextup", "Revise next", "_nextup"), ("topics", "Topics", "_topics"), ("papers", "Past papers", "_papers"),
+            ("todo", "Papers to do", "_todo"),
+            ("insights", "What stands out", "_insights"), ("when", "When you focus", "_when"), ("patterns", "How sessions go", "_patterns"),
+            ("finish", "Finishing what you start", "_finish"), ("reasons", "Why you pause", "_reasons"),
+            ("recent", "Sessions", "_recent"), ("records", "Records", "_records"), ("badges", "Badges", "_badges")]
 
 
 SECTION_LABEL = {k: lab for k, lab, _ in SECTIONS}

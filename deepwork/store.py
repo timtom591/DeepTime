@@ -6,7 +6,7 @@ import sqlite3
 from datetime import datetime, date, timedelta
 from pathlib import Path
 
-from .config import (APP_VERSION, DB_PATH, BACKUPS_KEPT, MIN_SESSION_S, TAG_COLORS,
+from .config import (FROZEN, APP_VERSION, DB_PATH, BACKUPS_KEPT, MIN_SESSION_S, TAG_COLORS,
                      AVG_LAST_N)
 from .util import now_iso, decreasing_weighted_avg
 
@@ -32,7 +32,7 @@ SESSION_COLS = {"score": "REAL", "topic_id": "INTEGER", "finished": "INTEGER",
 
 
 class Store:
-    def __init__(self, path=None):
+    def __init__(self, path=None, backup=True):
         self.path = Path(path or DB_PATH)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         # timeout: if antivirus or a backup tool holds the file for a moment, wait instead of failing
@@ -41,9 +41,20 @@ class Store:
         self.healthy = self._quick_check(self.c)
         if not self.healthy:                           # damaged file: leave it alone; the app offers a restore
             return
-        self._backup_before_upgrade()
-        self._migrate()
-        self._daily_backup()
+        if not (FROZEN and self._checked_by() == APP_VERSION):     # once per version in the built app, always in development
+            self._backup_before_upgrade()
+            self._migrate()
+            self.set("checked_by", APP_VERSION)
+        if backup:
+            self.daily_backup()
+
+    def _checked_by(self):
+        """The version that last brought this file up to date."""
+        try:
+            row = self.c.execute("SELECT value FROM settings WHERE key = 'checked_by'").fetchone()
+            return row and row[0]
+        except sqlite3.DatabaseError:                  # a new file: nothing in it yet
+            return None
 
     @staticmethod
     def _quick_check(conn):
@@ -179,7 +190,7 @@ class Store:
         c.commit()
         self._assign_colors()
 
-    def _daily_backup(self):
+    def daily_backup(self):
         """One snapshot per day in backups/ next to the database, keeping the last BACKUPS_KEPT."""
         try:
             bdir = self.path.parent / "backups"
@@ -308,6 +319,11 @@ class Store:
                 for i, st, secs, t, note, score in self.c.execute(q, (tag,) if tag else ())]
 
     # ------------------------------------------------------------ revision: topics and papers to do
+    def topic_ids(self, sids):
+        """{session id: topic id} for these sessions, where they have one."""
+        marks = ",".join("?" * len(sids))
+        return dict(self.c.execute(f"SELECT id, topic_id FROM sessions WHERE topic_id IS NOT NULL AND id IN ({marks})", list(sids)))
+
     def topics(self, tag=None):
         """[(id, tag, name, rating 1-3 or None, rated day, focus s, last studied day)] in the order you listed them."""
         day = lambda ts: datetime.fromisoformat(ts).date() if ts else None
@@ -383,11 +399,19 @@ class Store:
             for e in snap["events"]:
                 self.c.execute(f"INSERT INTO events VALUES ({', '.join('?' * len(e))})", e)
 
-    def tag_quality(self):
-        """{tag: (focused s, paused s, pauses, sessions)} for timed sessions, all time."""
+    def timed(self, since):
+        """Sessions the timer measured (not added by hand) from `since` on, oldest first:
+        [(start, focus s, pauses, rating or None, focus s before the first pause or None)]."""
+        q = ("SELECT s.start_ts, COALESCE(s.duration_s, 0), COALESCE(s.pause_count, 0), s.focus_rating, "
+             "(SELECT MIN(e.elapsed_s) FROM events e WHERE e.session_id = s.id AND e.kind = 'pause') "
+             f"FROM sessions s WHERE s.{DONE} AND COALESCE(s.manual, 0) = 0 AND s.start_ts >= ? ORDER BY s.start_ts")
+        return [(datetime.fromisoformat(st), secs, n, r, f) for st, secs, n, r, f in self.c.execute(q, (since.isoformat(),))]
+
+    def tag_quality(self, since=None):
+        """{tag: (focused s, paused s, pauses, sessions)} for timed sessions, all time or from `since`."""
         q = ("SELECT label, SUM(COALESCE(duration_s, 0)), SUM(COALESCE(paused_s, 0)), SUM(COALESCE(pause_count, 0)), "
-             f"COUNT(*) FROM sessions WHERE {DONE} AND COALESCE(manual, 0) = 0 GROUP BY label")
-        return {t: (f, p, n, c) for t, f, p, n, c in self.c.execute(q)}
+             f"COUNT(*) FROM sessions WHERE {DONE} AND COALESCE(manual, 0) = 0 AND start_ts >= ? GROUP BY label")
+        return {t: (f, p, n, c) for t, f, p, n, c in self.c.execute(q, (since.isoformat() if since else "",))}
 
     def pause_rows(self, since, tag=None):
         """[(start dt, focused s, paused s, pauses)] for timed sessions started on or after `since`."""

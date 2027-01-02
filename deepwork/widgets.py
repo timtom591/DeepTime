@@ -124,7 +124,7 @@ class TagMenu(tk.Frame):
             f.pack(fill="x", padx=10, pady=pady)
             return f
 
-        link(row((8, 1)), "no tag", lambda: self._pick(None), self.f_ui,
+        link(row((8, 1)), "no subject", lambda: self._pick(None), self.f_ui,
              FG if self.current is None else DIM, PANEL, anchor="w").pack(side="left", fill="x", expand=True)
         names = self.store.tags()
         if self.current and self.current not in names:
@@ -156,7 +156,7 @@ class TagMenu(tk.Frame):
                     sw = tk.Label(pr, text="●", bg=PANEL, fg=swatch, font=(self.f_ui[0], 14), cursor="hand2")
                     sw.pack(side="left", padx=1)
                     sw.bind("<Button-1>", lambda e, n=name, c=swatch: self._recolor(n, c))
-        tk.Label(self, text="new tag  ·  type and press Enter", bg=PANEL, fg=DIM, font=self.f_small,
+        tk.Label(self, text="new subject  ·  type and press Enter", bg=PANEL, fg=DIM, font=self.f_small,
                  anchor="w").pack(fill="x", padx=10, pady=(10, 2))
         self.new_entry = e = entry(row((0, 10)), self.f_ui)
         e.pack(fill="x", ipady=3)
@@ -320,12 +320,20 @@ def smooth_cards(c, k):
 
 
 def smooth_rr(c, x0, y0, x1, y1, r, fill, tags=()):
-    """round_rect, but anti-aliased (an image drawn 3x and scaled down), like the dial and the switches."""
-    from .dial import round_rect_image
-    img = round_rect_image(c, x1 - x0, y1 - y0, r, fill)
-    if img is None:
-        return round_rect(c, x0, y0, x1, y1, r, fill=fill, outline="", tags=tags)
-    return c.create_image(x0, y0, image=img, anchor="nw", tags=tags)
+    """A rounded rectangle with anti-aliased corners: plain rectangles plus four small corner pictures, which are
+    shared by every shape of the same colour (drawing a whole picture per shape made Settings slow to open)."""
+    from .dial import corner_image
+    x0, y0, x1, y1 = (int(round(v)) for v in (x0, y0, x1, y1))
+    rr = int(min(round(r), (x1 - x0) // 2, (y1 - y0) // 2))
+    corners = [(corner_image(c, rr, fill, w), x, y) for w, x, y in
+               (("nw", x0, y0), ("ne", x1 - rr, y0), ("se", x1 - rr, y1 - rr), ("sw", x0, y1 - rr))]
+    if any(im is None for im, _, _ in corners):
+        round_rect(c, x0, y0, x1, y1, r, fill=fill, outline="", tags=tags)
+        return
+    c.create_rectangle(x0 + rr, y0, x1 - rr, y1, fill=fill, outline="", tags=tags)
+    c.create_rectangle(x0, y0 + rr, x1, y1 - rr, fill=fill, outline="", tags=tags)
+    for im, x, y in corners:
+        c.create_image(x, y, image=im, anchor="nw", tags=tags)
 
 
 class Segmented(tk.Canvas):

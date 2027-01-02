@@ -2,34 +2,17 @@
 import statistics
 from collections import defaultdict
 from datetime import datetime, timedelta
-from ..config import ACCENT, ACCENT2, AMBER, DIM, FG, GREEN, GRID, PANEL, RED
+from .common import GRID
+from ..config import ACCENT, ACCENT2, AMBER, DIM, FG, GREEN, PANEL, RED
 from ..plan import todays_plan
 from ..widgets import hatch, round_rect
 from ..insights import (best_window, streaks, week_progress, interruption_summary, cumulative_curve, usual_curve,
                         pace_verdict, finished_days, so_far_on, goal_on, session_segments, segment_counts)
-from ..util import (bar_color, deadline_status, decreasing_weighted_avg, dur, mix, stars, week_pace, week_start)
+from ..util import (deadline_status, decreasing_weighted_avg, dur, mix, stars, week_pace, week_start)
 
 
 class TodayMixin:
     """All time, Overview, Today, Plan for today, Goals and Deadlines. Mixed into Stats (see base.py)."""
-
-    def _alltime(self, y):
-        """One line: everything so far (follows the tag filter)."""
-        X, W = self.X, self.W
-        total, n = sum(self.by_day.values()), len(self.ss)
-        studied = sum(1 for v in self.by_day.values() if v >= 60)
-        done = [v for d, v in self.by_day.items() if v >= 60 and d != self.today] or \
-               [v for v in self.by_day.values() if v >= 60]        # today joins once it's the only study day
-        parts = [dur(total), f"{n} session{'s' * (n != 1)}"]
-        if self.by_day:
-            parts += [f"since {min(self.by_day):%d %b %Y}", f"{studied} day{'s' * (studied != 1)} studied",
-                      f"{dur(sum(done) / len(done) if done else 0)} per studied day"]
-        self.text(X, y, "All time", FG, self.f_head)
-        line = "   ·   ".join(parts)
-        if self.measure(line) > W - 96:                      # narrow window: tighter wording before cutting anything
-            line = "  ·  ".join(parts).replace(" per studied day", " a day")
-        self.text(X + 96, y, self.fit(line, W - 96), DIM, self.f_ui)
-        return y + 50
 
     def _overview(self, y):
         """Five cards: this week vs goal (with pace), streak, focus efficiency, typical session, best hours."""
@@ -56,7 +39,7 @@ class TodayMixin:
             if frac is not None:
                 self.pill(x0, y0, x1 - x0, frac, h=5)
         cards.append(("This week", dur(wk), lines1, v_week,
-                      f"This week so far{(' (#' + tag + ')') if tag else ''}: {dur(wk)}"
+                      f"This week so far{(' (' + tag + ')') if tag else ''}: {dur(wk)}"
                       + (f" of your {dur(goal)} goal" if goal else "") + f"; at this pace ~{dur(pace)} by Sunday"))
 
         # 2. streak of days meeting the daily goal (or 1h+ without one)
@@ -74,7 +57,7 @@ class TodayMixin:
             for i in range(n):
                 dd = today - timedelta(days=n - 1 - i)
                 fill = (GREEN if met(dd) else "#30363D" if dd.weekday() in rest    # a rest day: kept, not missed
-                        else ("#262626" if self.by_day.get(dd, 0) > 0 else "#1C1C1C"))
+                        else ("#545456" if self.by_day.get(dd, 0) > 0 else "#3A3A3C"))
                 c.create_rectangle(x0 + i * sw + 1, y0 - 4, x0 + (i + 1) * sw - 1, y0 + 4, fill=fill,
                                    outline=FG if dd == today else "")
         need = day_target(today) - self.by_day.get(today, 0)
@@ -84,7 +67,7 @@ class TodayMixin:
                        f"longest {best} day{'s' * (best != 1)}"] if need > 0 else
                       [f"longest {best} day{'s' * (best != 1)}", f"{dur(target)}+ a day",
                        "your daily goal" if dgoal else "no daily goal set"])
-        cards.append(("Streak", f"{cur} day{'s' * (cur != 1)}", streak_sub, v_streak,
+        cards.append(("Goal streak", f"{cur} day{'s' * (cur != 1)}", streak_sub, v_streak,
                       f"Days in a row with at least {dur(target)} of focus" +
                       (" (your daily goal)" if dgoal else " (set a daily goal to use it instead)") +
                       "; squares = last 14 days"))
@@ -117,7 +100,7 @@ class TodayMixin:
             if eff is None:
                 return
             scale = max(best or 0, eff) or 1                 # the bar runs to your best day, not to 100%
-            c.create_line(x0, y0, x1, y0, width=5 * self.k, capstyle="round", fill="#1E1E1E")
+            c.create_line(x0, y0, x1, y0, width=5 * self.k, capstyle="round", fill="#3A3A3C")
             c.create_line(x0, y0, x0 + (x1 - x0) * eff / scale + 0.01, y0, width=5 * self.k, capstyle="round",
                           fill=GREEN if best and eff >= best else ACCENT)
             if best:
@@ -166,7 +149,7 @@ class TodayMixin:
             for h, v in enumerate(hours):
                 hh = max(1.0, 16 * v / top) if v else 1.0
                 c.create_rectangle(x0 + h * bw + 0.5, y0 + 5 - hh, x0 + (h + 1) * bw - 0.5, y0 + 5,
-                                   fill=ACCENT if h in (bh, bh + 1) else "#2A2A2A", outline="")
+                                   fill=ACCENT if h in (bh, bh + 1) else "#3A3A3C", outline="")
         cards.append(("Best hours", f"{bh:02d}–{bh + 2:02d}" if tot else "–",
                       [f"{bh:02d}:00–{bh + 2:02d}:00" if tot else "no sessions yet",
                        f"{round(share * 100)}% of your focus" if tot else "", f"in {pname}"], v_hours,
@@ -232,7 +215,7 @@ class TodayMixin:
         def px(t):
             return X + W * ((t - day0).total_seconds() / 3600 - h0) / hours
 
-        c.create_rectangle(X, ty - 6, X + W, ty + 6, fill="#1A1A1A", outline="")
+        c.create_rectangle(X, ty - 6, X + W, ty + 6, fill="#2C2C2E", outline="")
         for a, b, summary in self.app.store.calendar_between(day0 + timedelta(hours=h0), day0 + timedelta(days=1)):
             x0, x1 = max(X, px(a)), min(X + W, px(b))
             if x1 > x0:
@@ -240,14 +223,14 @@ class TodayMixin:
                 self.hover(it, tip, f"calendar:  {summary}   {a:%H:%M}–{b:%H:%M}")
         for a, b, lab in spans:
             it = c.create_rectangle(px(a), ty - 6, max(px(a) + 2, px(b)), ty + 6, fill=self.col(lab), outline="")
-            self.hover(it, tip, f"{('#' + lab) if lab else 'untagged'}   {a:%H:%M}–{b:%H:%M}   "
+            self.hover(it, tip, f"{(lab) if lab else 'no subject'}   {a:%H:%M}–{b:%H:%M}   "
                                 f"{dur((b - a).total_seconds())}")
             self.click_edit(it, a + (b - a) / 2)
         manual = [m for m in self.app.store.manual_spans(today) if not self.tag_filter or m[2] == self.tag_filter]
         for a, b, lab in manual:                     # added by hand: lighter, outlined, drawn on top
             it = c.create_rectangle(px(a), ty - 8, max(px(a) + 3, px(b)), ty + 8,
                                     fill=mix(self.col(lab), "#FFFFFF", 0.4), outline=FG)
-            self.hover(it, tip, f"{('#' + lab) if lab else 'untagged'}   {a:%H:%M}–{b:%H:%M}   "
+            self.hover(it, tip, f"{(lab) if lab else 'no subject'}   {a:%H:%M}–{b:%H:%M}   "
                                 f"{dur((b - a).total_seconds())}   added by hand")
             self.click_edit(it, a + (b - a) / 2, manual=True)
         if manual:
@@ -363,19 +346,19 @@ class TodayMixin:
             for t in sorted(per, key=lambda t: -per[t]):
                 w = W * per[t] / total
                 it = c.create_rectangle(x0, y - 4, x0 + max(1.5, w - 1), y + 4, fill=self.col(t), outline="")
-                self.hover(it, self.tip_today, f"{('#' + t) if t else 'untagged'}   {dur(per[t])}   "
+                self.hover(it, self.tip_today, f"{(t) if t else 'no subject'}   {dur(per[t])}   "
                                                f"({round(100 * per[t] / total)}% of today)")
                 x0 += w
-            legend = "   ".join(f"{('#' + t) if t else 'untagged'} {dur(v)}" for t, v in
+            legend = "   ".join(f"{(t) if t else 'no subject'} {dur(v)}" for t, v in
                                sorted(per.items(), key=lambda kv: -kv[1]))
             self.text(X, y + 18, legend, DIM, width=W)
             y += 46
 
         # every session today, with its note
         self.text(X, y, "Today's sessions", FG, self.f_ui)
-        self.text(X + W, y, "click the time to edit, the tag to change it", DIM, anchor="e")
+        self.text(X + W, y, "click the time to edit, the subject to change it", DIM, anchor="e")
         lx = X                                          # what the colours on each session's timeline mean
-        for name, col in (("focus (tag colour)", None), ("pause", "pause"), ("break", "break")):
+        for name, col in (("focus (subject colour)", None), ("pause", "pause"), ("break", "break")):
             if col is None:
                 self.c.create_rectangle(lx, y + 20, lx + 10, y + 26, fill=ACCENT, outline="")
             else:
@@ -389,7 +372,7 @@ class TodayMixin:
         if app.running and (tag is None or app.cur_tag == tag):
             it = self.text(X, y, f"now   {app.start_dt:%H:%M}–", ACCENT2, self.f_ui)
             self.text(X + 185, y, dur(app.elapsed), ACCENT2, self.f_ui)
-            self.text(X + 262, y, self.fit("#" + app.cur_tag, 120) if app.cur_tag else "untagged",
+            self.text(X + 262, y, self.fit(app.cur_tag, 120) if app.cur_tag else "no subject",
                       self.col(app.cur_tag), self.f_ui)
             self.text(X + 392, y, "paused" if app.paused else "running", DIM, self.f_ui)
             try:
@@ -408,7 +391,7 @@ class TodayMixin:
             it = self.text(X, y, f"{a:%H:%M}–{b:%H:%M}", DIM, self.f_ui)
             self.clickable(it, lambda i=sid: self._edit_session(i))
             self.text(X + 185, y, dur(secs), FG, self.f_ui)
-            it = self.text(X + 262, y, self.fit("#" + label, 120) if label else "+ add tag",
+            it = self.text(X + 262, y, self.fit(label, 120) if label else "+ subject",
                            self.col(label) if label else DIM, self.f_ui)
             self.clickable(it, lambda i=sid, l=label: self._retag_menu(i, l))
             segs = [] if manual else session_segments(self.app.store.session_events(sid))
@@ -473,73 +456,56 @@ class TodayMixin:
             return "none"
         return f"{s['pauses']} pause{'s' * (s['pauses'] != 1)}  ·  {s['breaks']} break{'s' * (s['breaks'] != 1)}"
 
-    def _plan(self, y):
-        """What to do today to stay on track: your daily goal split between tags by what each needs."""
-        X, W = self.X, self.W
-        plan = todays_plan(self.app.store, live=(self.app.cur_tag, self.app.elapsed) if self.app.running else None)
-        if not plan:
-            return y
-        self.section(y, "Plan for today", "Your daily goal, split between tags by what each still needs")
-        py, pw = y + 50, max(160, min(520, W - 440))
-        for it in plan:
-            name = "Total" if it["tag"] is None else "#" + it["tag"]
-            f = it["done"] / it["need"] if it["need"] else 1
-            self.text(X, py, self.fit(name, 185), FG if it["tag"] is None else self.col(it["tag"]), self.f_ui)
-            self.pill(X + 200, py, pw, f)
-            self.text(X + 220 + pw, py, f"{dur(it['done'])} / {dur(it['need'])}", DIM, self.f_ui)
-            self.text(X + W, py, "✓ today's share" if it["left"] <= 0 else f"{dur(it['left'])} left",
-                      GREEN if it["left"] <= 0 else DIM, self.f_ui, anchor="e")
-            show_week = it.get("week_left") is not None and (it["tag"] is None or it["done"] > 0)   # else 'why' says it
-            why = it["why"] + (f"  ·  {dur(it['week_left'])} left this week" if show_week else "")
-            self.text(X + 200, py + 17, self.fit(why, W - 200, self.f_small), DIM)
-            py += 46
-        if plan[0]["tag"] is None and plan[0].get("note"):
-            self.text(X, py, plan[0]["note"], AMBER, width=W)
-            py += 26
-        return py + 20
-
     def _goals(self, y):
+        """Today and this week in one place. Each subject's bar is its week; the right-hand side is what today still asks."""
         X, W, today = self.X, self.W, self.today
-        ws, g, rows = week_start(today), self.goals, []
-
-        def week_done(tag):
-            days = [ws + timedelta(days=i) for i in range(7)]
-            return sum(self.tag_day.get((tag, d), 0) for d in days) if tag else sum(self.day_all.get(d, 0) for d in days)
-
+        ws, g = week_start(today), self.goals
+        plan = {it["tag"]: it for it in todays_plan(self.app.store, live=(self.app.cur_tag, self.app.elapsed) if self.app.running else None)}
+        days = [ws + timedelta(days=i) for i in range(7)]
+        week = lambda tag: sum(self.tag_day.get((tag, d), 0) for d in days) if tag else sum(self.day_all.get(d, 0) for d in days)
+        rows = []
         if ("", "day") in g:
-            rows.append(("Today", FG, self.day_all.get(today, 0), g[("", "day")], "day", 0))
+            done, goal = self.day_all.get(today, 0), g[("", "day")]
+            rows.append(("Today", FG, done, goal, "" if done >= goal else f"{dur(goal - done)} to go", ""))
         if ("", "week") in g:
-            rows.append(("This week", FG, week_done(None), g[("", "week")], "week", self.day_all.get(today, 0)))
-        for (tag, period), target in sorted(g.items()):
-            if tag and period == "week":
-                rows.append(("#" + tag + " this week", self.col(tag), week_done(tag), target, "week",
-                             self.tag_day.get((tag, today), 0)))
-        self.section(y, "Goals")
-        edit = self.text(X + W, y, "edit goals" if rows else "set goals", ACCENT2 if not rows else DIM,
-                         self.f_ui, anchor="e")
+            rows.append(("This week", FG, week(None), g[("", "week")], "", self._pace_words(week(None), g[("", "week")], self.day_all.get(today, 0))))
+        for tag in sorted({t for t, p in g if t and p == "week"} | {t for t in plan if t}):
+            it, goal = plan.get(tag), g.get((tag, "week"))
+            ask = "" if not it else "\u2713 today's share" if it["left"] <= 0 else f"{dur(it['left'])} today"
+            if goal:
+                rows.append((tag, self.col(tag), week(tag), goal, ask, self._pace_words(week(tag), goal, self.tag_day.get((tag, today), 0))))
+            else:                                            # only a deadline: the bar is today's share
+                rows.append((tag, self.col(tag), it["done"], it["need"], ask, it["why"]))
+        self.section(y, "Goals", "each subject's week, and what's left for today" if plan else "")
+        edit = self.text(X + W, y, "Edit goals" if rows else "Set goals", ACCENT2, self.f_ui, anchor="e")
         self.clickable(edit, self._edit_goals)
         if not rows:
-            self.text(X, y + 26, "No goals yet. Set daily, weekly, per-tag or deadline targets.", DIM, self.f_ui)
-            return y + 70
-        gy, pw = y + 34, max(160, min(520, W - 440))
-        for label, lcol, done, target, kind, today_s in rows:
-            f = done / target if target else 0
-            self.text(X, gy, self.fit(label, 185), lcol, self.f_ui)
-            self.pill(X + 200, gy, pw, f)
-            self.text(X + 220 + pw, gy, f"{dur(done)} / {dur(target)}", DIM, self.f_ui)
-            self.text(X + W, gy, "✓ done" if f >= 1 else f"{f * 100:.0f}%",
-                      bar_color(f) if f >= 1 else DIM, self.f_ui, anchor="e")
-            if f < 1:
-                if kind == "day":
-                    pace = f"{dur(target - done)} to go today"
-                else:
-                    proj, per_day, left = week_pace(done, target, today.weekday(), today_s)
-                    pace = (f"On pace for {dur(proj)}  ·  {dur(per_day)}/day for the {left} day"
-                            f"{'s' * (left != 1)} left gets you there")
-                self.text(X + 200, gy + 17, self.fit(pace, W - 200, self.f_small), DIM)
-                gy += 17
-            gy += 30
-        return gy + 24
+            self.text(X, y + 26, "No goals yet. Set daily, weekly, per-subject or deadline targets.", DIM, self.f_ui)
+            return y + 60
+        gy, x0, pw = y + 58, X + 130, W - 130 - 250
+        for label, colour, done, goal, ask, words in rows:
+            f = done / goal if goal else 0
+            self.text(X, gy, self.fit(label, 118), colour, self.f_ui)
+            self.pill(x0, gy, pw, f)
+            self.text(x0 + pw + 18, gy, f"{dur(done)} of {dur(goal)}", FG if f < 1 else DIM, self.f_ui)
+            right = ask or ("\u2713 done" if f >= 1 else f"{f * 100:.0f}%")
+            self.text(X + W, gy, right, GREEN if right.startswith("\u2713") else DIM, self.f_ui, anchor="e")
+            if words and f < 1:
+                self.text(x0, gy + 18, self.fit(words, W - 130, self.f_small), DIM)
+                gy += 18
+            gy += 32
+        note = plan[None].get("note") if None in plan else None
+        if note:
+            self.text(X, gy, self.fit(note, W, self.f_small), AMBER)
+            gy += 24
+        return gy
+
+    def _pace_words(self, done, goal, today_s):
+        """Where the week is heading, and what it would take."""
+        if done >= goal:
+            return ""
+        proj, per_day, left = week_pace(done, goal, self.today.weekday(), today_s)
+        return f"heading for {dur(proj)}  \u00b7  {dur(per_day)} a day for the {left} day{'s' * (left != 1)} left would do it"
 
     def _deadlines(self, y):
         X, W, today = self.X, self.W, self.today
@@ -555,7 +521,7 @@ class TodayMixin:
             done = sum(v for (t, d), v in self.tag_day.items() if t == tag and since <= d <= due)
             recent = sum(self.tag_day.get((tag, today - timedelta(days=i)), 0) for i in range(14)) / 14
             st = deadline_status(done, target, today, due, recent)
-            self.text(X, gy, self.fit("#" + tag, 185), self.col(tag), self.f_ui)
+            self.text(X, gy, self.fit(tag, 185), self.col(tag), self.f_ui)
             self.pill(X + 200, gy, pw, done / target)
             self.text(X + 220 + pw, gy, f"{dur(done)} / {dur(target)}", DIM, self.f_ui)
             label, colour = states[st["state"]]

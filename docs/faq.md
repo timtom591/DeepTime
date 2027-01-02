@@ -17,7 +17,7 @@ That warning appears for any app that isn't from the Microsoft Store or signed w
 Click *More info > Run anyway*.
 
 **Can I edit or delete a session?**
-Yes: Stats > History > Recent sessions (click the time to edit, the tag to change it). Deleted sessions go to the
+Yes: Stats > History (click the time to edit, the subject to change it). Deleted sessions go to the
 trash for 30 days.
 
 **Where do my settings and sessions go when I update?**

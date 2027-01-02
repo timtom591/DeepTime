@@ -5,6 +5,7 @@ Versions are `vX.Y`: **X** goes up for major changes (new data model, big redesi
 
 ## v5 — built for exams
 
+- **v5.2** A clearer, faster Stats. Six pages that each answer one question, with nothing shown twice: Today, Progress, Subjects (one table instead of four cards), Revision, Insights and History (one list by day, notes included). New: What stands out puts your numbers into words. The more detailed charts are behind All charts. Less chrome: one row of controls, everything else under ⋯. One word, subject, everywhere. Faster: the app starts in about 60% of the time, Stats opens three times as fast and Settings four times.
 - **v5.1** The timer fits every screen: in full screen and on small laptops the dial leaves room for everything below it (Start could be off the bottom). Year in review opens on last year in January, with ‹ › to move between years; the calendar's Year view shows the last 12 months and counts days from your first session. Revise next uses your deadlines: near ones pull topics up, passed ones drop out. Any past session can have a topic, and search finds topics. Exports include topics, papers and pause reasons. Fixed: today's value label on the Focus time chart could hide part of the bars next to it.
 - **v5.0** A Revision page in Stats: list each subject's topics, rate them red, amber or green, and see what to revise next (weakest and longest
   ago first), with the time spent on each. Papers to do, ticked off by your notes and filled in with your marks. On the timer: pick a topic under the

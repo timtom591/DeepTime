@@ -21,6 +21,8 @@ class SettingsDialog(Window):
 
     PAGES = ["Timer", "Breaks", "Progress", "Focus tools", "Calendar", "Keyboard & window", "Appearance", "Data"]
 
+    SIZE = (580, 512)                    # fits every category (unscaled px; tools/fit_check.py checks it)
+
     def __init__(self, master, app):
         super().__init__(master, app, "Settings")
         self.withdraw()                                      # build and measure out of sight: no flicking through
@@ -47,9 +49,8 @@ class SettingsDialog(Window):
             fill="x", padx=int(12 * k), pady=(int(18 * k), 0))
         self.footer([("done", self.destroy, ACCENT2, "left")])
         self.bind("<Return>", lambda e: self.destroy())
-        self.page, self._size = None, (0, 0)
-        for name in self.PAGES:                              # measure every category once, then fix the size
-            self.show(name, measure=True)
+        self.page, self._size = None, (int(self.SIZE[0] * k), int(self.SIZE[1] * k))
+        self.content.config(width=self._size[0], height=self._size[1])
         self.show(getattr(app, "_settings_page", None) or "Timer")
         self.deiconify()                                     # appear once, already on your last category
         self.after(500, self._hotkey_status)
@@ -199,7 +200,7 @@ class SettingsDialog(Window):
         self.row("Average of your last", "avg_last_n", [(6, "6 sessions"), (10, "10"), (20, "20")])
         self.row("Weighting", "avg_weighting", [("decreasing", "newest counts most"), ("equal", "equal")])
         self.row("Ignore sessions shorter than", "avg_min_min", [(0, "keep all"), (5, "5m"), (10, "10m"), (15, "15m")])
-        self.row("Use each tag's own average", "avg_per_tag", [(True, "on"), (False, "off")])
+        self.row("Use each subject's own average", "avg_per_tag", [(True, "on"), (False, "off")])
         self.section("Streaks  \u00b7  rest days don't break them")
         self.days_row("Rest days", "rest_days")
 
@@ -450,7 +451,7 @@ class ScheduleDialog(Page):
         super().__init__(master, app, "Schedule")
         self.on_done = on_done
         self.items = parse_schedule(app.setting("schedule"))
-        self.caption("At the time, the timer comes forward with the tag and countdown ready. It never starts on its own.")
+        self.caption("At the time, the timer comes forward with the subject and countdown ready. It never starts on its own.")
         self.rows = tk.Frame(self, bg=BG)
         self.rows.pack(fill="x", pady=(4, 0))
         link(self, "+ Add a time", self._add, self.f_ui, ACCENT2).pack(anchor="w", pady=(10, 0))
@@ -474,7 +475,7 @@ class ScheduleDialog(Page):
             e.pack(side="left", padx=(12, 8), ipady=1)
             e.bind("<Return>", lambda ev, i=i, e=e: self._set_time(i, e))
             e.bind("<FocusOut>", lambda ev, i=i, e=e: self._set_time(i, e))
-            Choice(r, self.f_small, [(None, "No tag")] + [(t, "#" + t) for t in tags[:6]], it["tag"],
+            Choice(r, self.f_small, [(None, "No tag")] + [(t, t) for t in tags[:6]], it["tag"],
                    lambda v, i=i: self._set(i, "tag", v)).pack(side="left", padx=(0, 8))
             Choice(r, self.f_small, [(0, "reminder"), (25, "25m"), (50, "50m"), (90, "90m")], it["minutes"],
                    lambda v, i=i: self._set(i, "minutes", v)).pack(side="left")

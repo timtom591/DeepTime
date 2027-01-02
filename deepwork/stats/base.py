@@ -5,9 +5,10 @@ import tkinter.font as tkfont
 from collections import defaultdict
 from datetime import date, datetime, timedelta
 from ..winapi import style_window
+from ..dial import Image, ImageDraw, ImageTk
 from ..config import (BORDER, ACCENT, ACCENT2, APP_VERSION, BG, DIM, EXPORT_DIR, FG, GREEN, HEAT_MIN, RED, UNTAGGED, PANEL)
 from ..editor import GoalsDialog, SessionDialog
-from ..util import bar_color, mix, split
+from ..util import bar_color, mix, split, for_symbols
 from ..widgets import TagMenu, round_rect, Segmented, smooth_cards, link
 from .common import SECTION_FN, SectionsDialog, format_layout, parse_layout
 from .charts import ChartsMixin
@@ -28,7 +29,7 @@ class Stats(ChartsMixin, TodayMixin, ReviewMixin, RevisionMixin, CalendarMixin, 
     MIN_W = 640      # narrowest layout; below this the tables would overlap
     MAX_W = 1100     # widest a section gets: past this, wider windows centre the content...
     COL_MIN = 640    # ...and once two sections of at least this width (the narrowest layout) fit, side by side
-    GAP = 40         # between the two columns
+    GAP = 56         # between the two columns (their cards reach 20 into it on each side)
     PAIR_MIN = 760   # two charts share a row only from this section width: each half needs room for its labels
 
     def __init__(self, app):
@@ -69,7 +70,7 @@ class Stats(ChartsMixin, TodayMixin, ReviewMixin, RevisionMixin, CalendarMixin, 
         self._resize_job, self._drawn_w = None, None
         self.c.bind("<Configure>", self._on_resize)
         self.period, self.year, self.tag_filter = 91, date.today().year, None
-        self.n_recent, self.pop, self.status_msg = 5, None, ""
+        self.n_recent, self.pop, self.status_msg = 40, None, ""
         self.search = ""
         self._live_job = self.after(60_000, self._live_tick)   # live refresh while a session runs
         self.bind("<Map>", self._on_shown, add="+")              # minimised while running: catch up on return
@@ -109,7 +110,7 @@ class Stats(ChartsMixin, TodayMixin, ReviewMixin, RevisionMixin, CalendarMixin, 
     # ------------------------------------------------------------ drawing primitives
     def text(self, x, y, t, color=FG, font=None, anchor="w", width=None):
         kw = {"width": width * self.k} if width else {}
-        return self.c.create_text(x, y, text=t, fill=color, font=font or self.f_small, anchor=anchor, **kw)
+        return self.c.create_text(x, y, text=t, fill=color, font=for_symbols(font or self.f_small, t), anchor=anchor, **kw)
 
     def fit(self, text, max_w, font=None):
         """Shorten text with '…' so it is at most max_w (unscaled px) wide."""
@@ -208,11 +209,19 @@ class Stats(ChartsMixin, TodayMixin, ReviewMixin, RevisionMixin, CalendarMixin, 
         what made scrolling slow; an image is a single fast blit. Hover is worked out from the
         mouse position: describe(px, py) -> tooltip text, with px, py relative to the box."""
         k = self.k
-        img = tk.PhotoImage(width=max(1, round(w * k)), height=max(1, round(h * k)))
-        for x0, y0, x1, y1, colour in rects:
-            colour = self.card_colour(colour)
-            a, b, c2, d = (round((x0 - x) * k), round((y0 - y) * k), round((x1 - x) * k), round((y1 - y) * k))
-            if c2 > a and d > b:
+        size = (max(1, round(w * k)), max(1, round(h * k)))
+        boxes = [(round((x0 - x) * k), round((y0 - y) * k), round((x1 - x) * k), round((y1 - y) * k), colour)
+                 for x0, y0, x1, y1, colour in rects]
+        boxes = [b for b in boxes if b[2] > b[0] and b[3] > b[1]]
+        if Image is not None:                        # painted in one go, then handed to Tk once
+            im = Image.new("RGBA", size)
+            pen = ImageDraw.Draw(im)
+            for a, b, c2, d, colour in boxes:
+                pen.rectangle((a, b, c2 - 1, d - 1), fill=colour)
+            img = ImageTk.PhotoImage(im, master=self)
+        else:
+            img = tk.PhotoImage(width=size[0], height=size[1], master=self)
+            for a, b, c2, d, colour in boxes:
                 img.put(colour, to=(a, b, c2, d))
         self.images.append(img)                      # Tk forgets images nobody references
         item = self.c.create_image(x, y, image=img, anchor="nw")
@@ -243,18 +252,6 @@ class Stats(ChartsMixin, TodayMixin, ReviewMixin, RevisionMixin, CalendarMixin, 
             self.text(x, y, f"+{len(items) - keep} more", DIM)
 
     # ------------------------------------------------------------ Apple-style controls drawn on the canvas
-    CARD_MAP = {"#1A1A1A": "#2C2C2E", "#1E1E1E": "#3A3A3C", "#1C1C1C": "#3A3A3C", "#141414": "#242426",
-                "#232323": "#3A3A3C", "#262626": "#545456", "#2A2A2A": "#3A3A3C", "#2C2C2C": "#3A3A3C",
-                "#333333": "#48484A"}
-
-    def card_colour(self, colour):
-        """Dark greys from before the cards existed, lifted so they still show on a card."""
-        if not isinstance(colour, str):
-            return colour
-        if colour.upper() == BG.upper():
-            return PANEL
-        return self.CARD_MAP.get(colour.upper(), colour)
-
     def seg(self, right, y, options, current, on_select):
         """Right-aligned segmented control (rounded track, chosen option on a lighter pill).
         options: [(value, label)]. Returns the control's left edge."""
@@ -329,7 +326,7 @@ class Stats(ChartsMixin, TodayMixin, ReviewMixin, RevisionMixin, CalendarMixin, 
         return bx
 
     def pill(self, x, y, w, f, h=6):
-        self.c.create_line(x, y, x + w, y, width=h * self.k, capstyle="round", fill="#1E1E1E")
+        self.c.create_line(x, y, x + w, y, width=h * self.k, capstyle="round", fill="#3A3A3C")
         if f > 0:
             self.c.create_line(x, y, x + w * min(f, 1.0) + 0.01, y, width=h * self.k,
                                capstyle="round", fill=bar_color(f))
@@ -393,15 +390,6 @@ class Stats(ChartsMixin, TodayMixin, ReviewMixin, RevisionMixin, CalendarMixin, 
                 self.anchors[key], self.anchor_h[key] = y0, y - y0
                 if y > y0 + 4:                         # the section's card, behind it
                     filled += 1
-                    for it in c.find_all()[first:]:      # lift old dark greys so they show on the card
-                        if c.type(it) in ("rectangle", "oval", "polygon", "arc", "line"):
-                            for opt in ("fill", "outline"):
-                                try:
-                                    v = c.itemcget(it, opt)
-                                except tk.TclError:
-                                    continue
-                                if v and self.card_colour(v) != v:
-                                    c.itemconfig(it, **{opt: self.card_colour(v)})
                     items = [it for it in c.find_all()[first:] if c.type(it) != "text" or c.itemcget(it, "text")]
                     bottom = c.bbox(*items)[3] if items else y - 10
                     card = round_rect(c, self.X - 20, y0 - 18, self.X + self.W + 20, bottom + 18, 16, fill=PANEL, outline="")
@@ -447,13 +435,13 @@ class Stats(ChartsMixin, TodayMixin, ReviewMixin, RevisionMixin, CalendarMixin, 
         total = float(str(self.c.cget("scrollregion")).split()[3] or 1)
         self.c.yview_moveto(max(0.0, (y - 14) * self.k) / total)
 
-    PAGES = [("Today", ["today", "plan", "goals"]),
-             ("Progress", ["overview", "subjects", "tagquality", "review", "deadlines", "tagweeks"]),
-             ("Revision", ["nextup", "topics", "papers", "todo"]),
-             ("Trends", ["focus_time", "calendar", "tags"]),
-             ("When", ["when"]),
-             ("Patterns", ["patterns", "finish", "reasons"]),
-             ("History", ["records", "recent", "notes", "badges", "alltime"])]
+    # every page answers one question, and nothing is on two of them
+    PAGES = [("Today", ["today", "goals"]),                                          # how is today going?
+             ("Progress", ["overview", "focus_time", "review", "calendar"]),        # am I doing more, or less?
+             ("Subjects", ["subjects", "tagweeks", "deadlines"]),                    # how is each subject doing?
+             ("Revision", ["nextup", "topics", "papers", "todo"]),                   # what should I do next?
+             ("Insights", ["insights", "when", "patterns", "finish", "reasons"]),    # when and how do I work best?
+             ("History", ["recent", "records", "badges"])]                           # what did I do?
 
     @property
     def page(self):
@@ -496,17 +484,21 @@ class Stats(ChartsMixin, TodayMixin, ReviewMixin, RevisionMixin, CalendarMixin, 
         self.c.yview_moveto(0)
 
     def _more_menu(self):
+        from .. import report
         m = tk.Menu(self, tearoff=0, bg=PANEL, fg=FG, activebackground=ACCENT, activeforeground=FG, bd=0)
+        m.add_command(label="Today report", command=lambda: report.TodayReport(self.app))
+        m.add_command(label="Weekly report", command=self._weekly_report)
+        m.add_command(label="Year in review", command=lambda: report.YearReview(self.app))
+        m.add_separator()
+        m.add_command(label="Goals", command=self._edit_goals)
         m.add_command(label="Add a session by hand", command=self._add_session)
         m.add_command(label="Export as CSV", command=self._export)
-        m.add_command(label=f"{date.today().year} in review", command=lambda: __import__(
-            "deepwork.report", fromlist=["YearReview"]).YearReview(self.app))
         m.add_separator()
         m.add_command(label="Show or hide sections", command=self._customise)
         m.tk_popup(self.winfo_pointerx(), self.winfo_pointery())
 
     def _build_jump(self):
-        """The page control: Today, Progress, Trends, Patterns, History."""
+        """The page control, with everything that isn't a page behind \u22ef on the right."""
         key = ("pages", self.page)
         if key == getattr(self, "_jump_key", None):
             return
@@ -515,7 +507,12 @@ class Stats(ChartsMixin, TodayMixin, ReviewMixin, RevisionMixin, CalendarMixin, 
             w.destroy()
         seg = Segmented(self.jump, [(n, n) for n, _ in self.PAGES], self.page, None, self.f_ui, self.k, bg=BG)
         seg.on_change = self._set_page
-        seg.pack(pady=(int(4 * self.k), int(2 * self.k)))
+        seg.pack(pady=(int(6 * self.k), int(4 * self.k)))
+        more = tk.Label(self.jump, text="\u22ef", bg=BG, fg=DIM, font=("Segoe UI Symbol", 14), cursor="hand2", padx=int(10 * self.k))
+        more.place(relx=1.0, rely=0.5, x=-int(14 * self.k), anchor="e")
+        more.bind("<Button-1>", lambda e: self._more_menu())
+        more.bind("<Enter>", lambda e: more.config(fg=FG))
+        more.bind("<Leave>", lambda e: more.config(fg=DIM))
 
     def _smooth(self, dist):
         """Queue a scroll of dist (unscaled px) and glide there: each frame covers a third of
@@ -592,31 +589,23 @@ class Stats(ChartsMixin, TodayMixin, ReviewMixin, RevisionMixin, CalendarMixin, 
         self.c.yview_moveto(top)
 
     def _header(self, y):
+        """One row: the subjects on the left, the period on the right (on pages that have one)."""
         X, W = self.X, self.W
-        self.text(X, y, "Statistics", FG, self.f_title)
-        ax = X + 150
-        ax = X + self.measure_title("Statistics") + 24
-        for lab, fn in (("Weekly report", self._weekly_report), ("Goals", self._edit_goals), ("\u22ef", self._more_menu)):
-            ax = self.pill_button(ax, y + 4, lab, fn) + 8
         short = {"1 month": "1M", "3 months": "3M", "6 months": "6M", "1 year": "1Y", "all": "All"}
-        if self.page != "Today":                         # today is today: no period to choose
-            self.seg(X + W, y + 4, [(d, short.get(name, name)) for name, d in self.PERIODS], self.period, self._set_period)
+        room = X + W
+        if self.page in ("Progress", "Subjects", "Insights", "*"):
+            room = self.seg(X + W, y, [(d, short.get(name, name)) for name, d in self.PERIODS], self.period, self._set_period) - 20
         if self.status_msg:
-            self.text(X + W, y + 28, self.status_msg, ACCENT2, anchor="e")
+            self.text(X + W, y + 26, self.status_msg, ACCENT2, anchor="e")
         if self.tag_list:
-            y += 40
             tx = X
             for name in [None] + self.tag_list:
-                lab = "All tags" if name is None else "#" + name
+                lab = "All subjects" if name is None else name
                 colour = ACCENT if name is None else self.col(name)
-                if tx + self.measure(lab) + 22 > X + W - 150:
+                if tx + self.measure(lab) + 22 > room:
                     tx, y = X, y + 32
                 tx = self.chip(tx, y, lab, colour, name == self.tag_filter, lambda n=name: self._set_tag(n)) + 8
-        if not self.tag_list:
-            y += 40
-        if self.page in ("Progress", "Trends", "When", "Patterns", "*"):
-            self.seg(X + W, y, [("bars", "Bars"), ("lines", "Lines")], self.mode, self._set_chart_mode)   # chart style
-        return y + 60
+        return y + 52
 
     def col(self, tag):
         """A tag's colour; untagged is grey."""

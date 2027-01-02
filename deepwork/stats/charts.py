@@ -1,5 +1,6 @@
 """Chart drawing shared by the sections: bars, lines, plot, goal line."""
-from ..config import ACCENT, ACCENT2, BG, DIM, FG, GREEN, GRID
+from .common import GRID
+from ..config import ACCENT, ACCENT2, BG, DIM, FG, GREEN
 from ..util import dur, mix
 
 
@@ -79,7 +80,7 @@ class ChartsMixin:
             yy = y + h - h * v / top
             c.create_line(x, yy, x + w, yy, fill=GRID, dash=(2, 4))
             self.text(x - 8, yy, self.axis_label(v, fmt_axis), DIM, anchor="e")
-        c.create_line(x, y + h, x + w, y + h, fill="#333333")
+        c.create_line(x, y + h, x + w, y + h, fill="#48484A")
         for _, colour, vals in series:
             segs, cur = [], []
             for i, v in enumerate(vals):
@@ -106,7 +107,7 @@ class ChartsMixin:
     def plot(self, x, y, w, h, tip, names, per, order, vals=None, labels=(), fmt_axis=lambda v: dur(v * 60),
              fmt_val=lambda v: dur(v * 60), cum=False, top=None, section_y=None, goal=None, avg=None,
              avg_name="average", marks=()):
-        """A chart as stacked bars or as one line per tag, depending on the view switch.
+        """A chart as stacked bars or as one line per subject, depending on the view switch.
         per[i] is {tag: value} for slot i (None = no data); names[i] labels slot i in the read-out."""
         if vals is None:
             vals = [sum(v for v in pt.values() if v) for pt in per]
@@ -139,7 +140,7 @@ class ChartsMixin:
             yy = y + h - h * v / top
             c.create_line(x, yy, x + w, yy, fill=GRID, dash=(2, 4))
             self.text(x - 8, yy, self.axis_label(v, fmt_axis), DIM, anchor="e")
-        c.create_line(x, y + h, x + w, y + h, fill="#333333")
+        c.create_line(x, y + h, x + w, y + h, fill="#48484A")
         gap = 1 if bw > 4 else 0
         rects = []
         for i, v in enumerate(vals):

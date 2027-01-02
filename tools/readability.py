@@ -82,6 +82,7 @@ def check(name, c):
 
 enable_dpi_awareness()
 app = App(db_path=D / "copy.db")
+app.store.set("stats_more", "1")                   # every chart, also the folded-away ones
 app.set_setting("hotkey", "off")
 for _ in range(5):
     app.update()

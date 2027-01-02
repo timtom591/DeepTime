@@ -60,19 +60,22 @@ marks over time, and tick off the papers still to do.
 
 Full guide: [Revision](docs/revision.md).
 
-## Stats in seven pages
+## Stats that tell you something
 
-**Today** (every session as a timeline: focus in the subject's colour, pauses and breaks striped), **Progress**
-(this week, streak, focus efficiency, subjects, focus quality), **Trends**, **When** you focus best, **Patterns** in
-your sessions and pauses, and **History** (records, recent sessions, your notes journal).
+Six pages, each answering one question: **Today** (how is today going?), **Progress** (more or less than before?),
+**Subjects** (how is each one doing?), **Revision** (what next?), **Insights** (when and how do I work best?) and **History**
+(what did I do?).
+
+**What stands out** puts your numbers into words: *"You're pausing more: 8.5 times an hour"*, *"Early starts make longer days:
+3h 50m against 2h 34m"*. It only speaks when there's enough data behind it.
 
 <p>
-<img src="docs/images/stats-today.png" width="440" alt="Stats: Today">
-<img src="docs/images/stats-progress.png" width="440" alt="Stats: Progress">
+<img src="docs/images/stats-insights.png" width="440" alt="Stats: Insights">
+<img src="docs/images/stats-subjects.png" width="440" alt="Stats: Subjects">
 </p>
 <p>
-<img src="docs/images/stats-when.png" width="440" alt="Stats: When you focus best">
-<img src="docs/images/stats-patterns.png" width="440" alt="Stats: Patterns">
+<img src="docs/images/stats-today.png" width="440" alt="Stats: Today">
+<img src="docs/images/stats-history.png" width="440" alt="Stats: History">
 </p>
 
 ## Reports you can share
@@ -94,7 +97,7 @@ that always add up to 100%**, deadlines that tell you how much a day is left, an
 
 ## Private by design
 
-Everything stays on your PC. Only session times, pauses, breaks, tags, ratings and notes are recorded: **no window
+Everything stays on your PC. Only session times, pauses, breaks, subjects, ratings and notes are recorded: **no window
 titles, keystrokes, mouse activity or screenshots**. Daily backups, one-click restore, and crash recovery that saves a
 running session every minute. Press **?** on the timer for every keyboard shortcut.
 
@@ -143,7 +146,7 @@ running session every minute. Press **?** on the timer for every keyboard shortc
 | `deepwork/stats/base.py` | Stats window: pages, drawing helpers, scrolling, filters |
 | `deepwork/stats/today.py` | Overview, Today, Plan, Goals, Deadlines |
 | `deepwork/stats/review.py` | Review, subjects, focus quality, records, recent sessions, notes |
-| `deepwork/stats/analysis.py` | Focus time, When you focus best, Session patterns, Tags, By tag, Badges |
+| `deepwork/stats/analysis.py` | Focus time, What stands out, When you focus, How sessions go, Weekly hours, Badges |
 | `deepwork/stats/calendar.py`, `charts.py`, `common.py` | Calendar, shared charts, the list of sections |
 | `deepwork/insights.py` | The maths behind the stats (pure functions, tested in `tests/test_insights.py`) |
 | `deepwork/store.py` | All database access (the UI never touches SQL) |

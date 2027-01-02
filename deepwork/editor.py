@@ -69,7 +69,7 @@ class SessionDialog(Page):
         self.grab_set()
 
     def _show_tag(self):
-        self.tag_lbl.config(text=("\u25cf  " + self.tag) if self.tag else "+  Add tag")
+        self.tag_lbl.config(text=("\u25cf  " + self.tag) if self.tag else "+  Add subject")
         self.tag_lbl.base = FG if self.tag else DIM
         self.tag_lbl.config(fg=self.tag_lbl.base)
         topics = {t.id: t for t in load_topics(self.store, self.tag)} if self.tag else {}
@@ -191,13 +191,13 @@ class GoalsDialog(Page):
         if tags:                                              # how per-tag weekly goals are set
             mode_row = tk.Frame(self, bg=BG)
             mode_row.pack(fill="x", pady=(14, 0))
-            tk.Label(mode_row, text="Per-tag weekly goals", bg=BG, fg=FG, font=self.f_ui).pack(side="left")
+            tk.Label(mode_row, text="Weekly goal per subject", bg=BG, fg=FG, font=self.f_ui).pack(side="left")
             self.mode = Segmented(mode_row, [("hours", "Hours"), ("share", "Share of weekly goal")],
                                   app.setting("goal_mode"), None, self.f_small, app.k)
             self.mode.on_change = self._set_mode
             self.mode.pack(side="left", padx=(16, 0))
             self.share_box = tk.Frame(self, bg=BG)
-            self.caption("Per tag  ·  a deadline target counts focus from the 'from' date (today if blank) "
+            self.caption("Per subject  ·  a deadline target counts focus from the 'from' date (today if blank) "
                          "to the due date", pady=(16, 4))
             grid = tk.Frame(self, bg=BG)
             grid.pack(fill="x")
@@ -205,7 +205,7 @@ class GoalsDialog(Page):
                 tk.Label(grid, text=text, bg=BG, fg=DIM, font=self.f_small, anchor="w").grid(
                     row=0, column=col, sticky="w", padx=(0, 12))
             for r, t in enumerate(tags, start=1):
-                tk.Label(grid, text="#" + t, bg=BG, fg=colours.get(t) or FG, font=self.f_ui, anchor="w").grid(
+                tk.Label(grid, text=t, bg=BG, fg=colours.get(t) or FG, font=self.f_ui, anchor="w").grid(
                     row=r, column=0, sticky="w", padx=(0, 12), pady=3)
                 self._tag_order.append(t)
                 dl = dls.get(t)
@@ -260,7 +260,7 @@ class GoalsDialog(Page):
         for t in tags:
             row = tk.Frame(self.share_box, bg=BG)
             row.pack(fill="x", pady=2)
-            tk.Label(row, text="#" + t, bg=BG, fg=colours.get(t) or FG, font=self.f_ui, width=12, anchor="w").pack(side="left")
+            tk.Label(row, text=t, bg=BG, fg=colours.get(t) or FG, font=self.f_ui, width=12, anchor="w").pack(side="left")
             sl = ShareSlider(row, self.shares[t], colours.get(t) or ACCENT, lambda v, t=t: self._move(t, v), self.app.k)
             sl.pack(side="left", padx=(0, 10))
             box = entry(row, self.f_small, "", 4)                 # type an exact share
@@ -354,7 +354,7 @@ class GoalsDialog(Page):
             except ValueError:
                 weekly = None
             if not weekly:                                   # shares of nothing would wipe every tag's goal
-                return self.error("Share mode splits your weekly goal between tags: set a weekly goal first.")
+                return self.error("Share mode splits your weekly goal between subjects: set a weekly goal first.")
             self._apply_shares()                             # hours from the weekly goal as it is right now
         try:
             overall = {k: parse_duration(e.get(), "h") for k, e in self.fields.items()}
@@ -365,18 +365,18 @@ class GoalsDialog(Page):
             try:
                 weekly, target = parse_duration(wk.get(), "h"), parse_duration(tgt.get(), "h")
             except ValueError:
-                return self.error(f"#{t}: couldn't read a time. Use something like 6, 6h30 or 90m.")
+                return self.error(f"{t}: couldn't read a time. Use something like 6, 6h30 or 90m.")
             d = s = None
             if target:
                 try:
                     d = date.fromisoformat(due.get().strip())
                     s = date.fromisoformat(since.get().strip()) if since.get().strip() else today
                 except ValueError:
-                    return self.error(f"#{t}: dates must look like {today.isoformat()}, and a target needs a due date.")
+                    return self.error(f"{t}: dates must look like {today.isoformat()}, and a target needs a due date.")
                 if d < s:
-                    return self.error(f"#{t}: the due date is before the 'from' date.")
+                    return self.error(f"{t}: the due date is before the 'from' date.")
             elif due.get().strip():
-                return self.error(f"#{t}: add a deadline target in hours for that due date, or clear the date.")
+                return self.error(f"{t}: add a deadline target in hours for that due date, or clear the date.")
             per[t] = (weekly, target, d, s)
         for (tag, period), v in overall.items():
             self.store.set_goal(tag, period, v)
@@ -413,7 +413,7 @@ class TrashDialog(Page):
             r = tk.Frame(self.rows, bg=BG)
             r.pack(fill="x", pady=2)
             when = datetime.fromisoformat(st)
-            text = f"{when:%a %d %b %H:%M}   {dur(secs)}   " + (f"#{label}" if label else "untagged")
+            text = f"{when:%a %d %b %H:%M}   {dur(secs)}   " + (f"{label}" if label else "no subject")
             tk.Label(r, text=text, bg=BG, fg=FG, font=self.f_ui, width=34, anchor="w").pack(side="left")
             link(r, "restore", lambda i=sid: self._restore(i), self.f_small, ACCENT2).pack(side="left", padx=(0, 12))
             link(r, "delete forever", lambda i=sid: self._forever(i), self.f_small).pack(side="left")
@@ -450,7 +450,7 @@ class SessionDetails(Page):
         segs = session_segments(app.store.session_events(sid))
         tag = row.get("label")
         self.caption(f"{start:%A %d %B}  \u00b7  {start:%H:%M}\u2013{datetime.fromisoformat(row['end_ts']):%H:%M}  \u00b7  "
-                     + (("#" + tag) if tag else "untagged"))
+                     + ((tag) if tag else "no subject"))
         k = app.k
         focus_col = (app.store.tag_colors().get(tag) or ACCENT) if tag else mix(FG, BG, 0.5)
         stripe = {"pause": mix(FG, BG, 0.45), "break": GREEN}

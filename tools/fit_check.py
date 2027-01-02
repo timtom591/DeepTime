@@ -88,5 +88,18 @@ for name, height, scale in SCREENS:
         if verbose:
             print(f"== {name}, {where}: compact {app.compact}, tallest {worst / app.k:.0f} of {room / app.k:.0f}, dial {app.dial.winfo_reqheight() / app.k:.0f}")
         app._close()
+# Settings has one size for every page (settings.SettingsDialog.SIZE), so that it only has to build the one you open
+app = A.App(db_path=tmp / "demo.db")
+app._open_settings()
+app.update()
+box = app.settings_win
+for name in box.PAGES:
+    box.show(name)
+    app.update_idletasks()
+    w, h = box.inner.winfo_reqwidth() / app.k, box.inner.winfo_reqheight() / app.k
+    if w > box.SIZE[0] or h > box.SIZE[1]:
+        problems += 1
+        print(f"settings page {name}: needs {w:.0f} x {h:.0f}, has {box.SIZE[0]} x {box.SIZE[1]}")
+app._close()
 print(f"fit check: {problems + len(errs)} problems" + (f"  {errs[:3]}" if errs else ""))
 sys.exit(1 if problems or errs else 0)

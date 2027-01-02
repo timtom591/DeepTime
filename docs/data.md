@@ -3,7 +3,7 @@
 # Your data
 
 ## What is recorded
-Only what you'd expect: each session's start and end, focus time, pauses, breaks, sleep gaps, its tag, your rating
+Only what you'd expect: each session's start and end, focus time, pauses, breaks, sleep gaps, its subject, your rating
 and your note, plus your goals and settings. **No window titles, keystrokes, mouse activity or screenshots** are ever
 recorded. The app blocker only compares program names and records nothing. The only network use is your own
 calendar link, if you add one.

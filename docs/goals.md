@@ -19,7 +19,7 @@ Settings > Progress > *Rest days*: pick the weekdays you take off. Missing one d
 one still counts.
 
 ## Today's plan
-Under the tag, the timer shows today's plan: how much is left of your daily goal and how far each subject has got.
+Under the subject, the timer shows today's plan: how much is left of your daily goal and how far each subject has got.
 Finished subjects show in a dimmed shade of their colour, matching the dial.
 
 ---

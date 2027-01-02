@@ -23,15 +23,12 @@ from .focus import (SoundPlayer, AppBlocker, parse_app_list, parse_schedule, due
 from .store import Store
 from .dial import Ring
 from .revise import RATING_NAME, TopicMenu, describe, load_topics, neglected, presets, rag
-from .report import TodayReport
 from .insights import session_segments, segment_counts
-from .util import fmt, dur, now_iso, bar_color, pick_font, week_start, deadline_status, mix, is_paper, parse_mark, fmt_mark
+from .util import fmt, dur, now_iso, bar_color, pick_font, week_start, deadline_status, mix, is_paper, parse_mark, fmt_mark, for_symbols
 from .widgets import link, select, TagMenu, StarRating, HintEntry, Segmented, RoundButton, PillLabel
 from .winapi import style_window, enable_maximize, already_running, enable_dpi_awareness, flash_taskbar, GlobalHotkey, HOTKEYS, pin_topmost, own_window_active, keep_awake, idle_seconds, monitor_heights
-from .stats import Stats
 from .plan import todays_plan
 from .mini import Mini
-from .settings import SettingsDialog
 
 
 
@@ -69,7 +66,7 @@ class App(tk.Tk):
     def __init__(self, db_path=None):
         super().__init__()
         style_window(self)
-        self.store = Store(db_path)
+        self.store = Store(db_path, backup=False)
         self.report_callback_exception = self._log_error   # errors are logged, not lost
         if not getattr(self.store, 'healthy', True):        # damaged file: offer a backup first
             self._offer_restore()
@@ -306,7 +303,8 @@ class App(tk.Tk):
             self.stats_win.reload()
             self.stats_win.lift()
         else:
-            self.stats_win = Stats(self)
+            from .stats import Stats
+        self.stats_win = Stats(self)
 
     def _refresh_stats(self):
         if self.stats_win is not None and self.stats_win.winfo_exists():
@@ -315,7 +313,7 @@ class App(tk.Tk):
     # ------------------------------------------------------------ tags
     def _show_tag(self):
         colour = self.store.tag_colors().get(self.cur_tag) or FG
-        self.tag_lbl.config(text=f"●  {self.cur_tag}" if self.cur_tag else "+  Add tag",
+        self.tag_lbl.config(text=f"●  {self.cur_tag}" if self.cur_tag else "+  Add subject",
                             fg=colour if self.cur_tag else DIM)
         self.tag_colour = colour if self.cur_tag else None
         self._show_topic()
@@ -445,6 +443,20 @@ class App(tk.Tk):
         if self._nag:
             self._choose_tag(self._nag[0])
 
+    def _today_report(self):
+        from .report import TodayReport
+        TodayReport(self)
+
+    def _warm_up(self):
+        """A moment after start: load what Stats and Settings need in the background, so they open at once. Then the
+        daily backup, which doesn't have to hold up the window."""
+        def load():
+            import importlib
+            for name in ("stats", "settings", "report"):
+                importlib.import_module("deepwork." + name)
+        threading.Thread(target=load, daemon=True).start()
+        self.after(3000, self.store.daily_backup)
+
     def _evening(self):
         """Once a day, in the evening: today's total and how it compares, as one quiet line."""
         hour, now = self.setting("summary_hour"), datetime.now()
@@ -461,7 +473,7 @@ class App(tk.Tk):
         past = [v for d, v in sorted(by.items()) if v >= 60 and d < today][-7:]
         diff = total - sum(past) / len(past) if past else 0
         self.notice(f"Today {dur(total)}" + (f"  \u00b7  {dur(abs(diff))} {'above' if diff > 0 else 'below'} your usual day"
-                                             if abs(diff) >= 60 else "") + "  \u00b7  see the report", 3600, lambda: TodayReport(self))
+                                             if abs(diff) >= 60 else "") + "  \u00b7  see the report", 3600, self._today_report)
 
     def _show_deadline(self):
         """Under the tag: what is left of its deadline target, if it has one."""
@@ -555,7 +567,8 @@ class App(tk.Tk):
             self.start_btn.config(text="start")
             self.stop_btn.pack_forget()
         if not self.post_visible:
-            self.bottom.config(text=self._totals_text())
+            text = self._totals_text()
+            self.bottom.config(text=text, font=for_symbols(self.f_small, text))
         self._show_deadline()
         self._show_today_plan()
         self._show_nag()
@@ -802,7 +815,8 @@ class App(tk.Tk):
                 self._checkpoint(datetime.now())
             self._show_today_plan()
             if not self.post_visible:
-                self.bottom.config(text=self._totals_text())
+                text = self._totals_text()
+                self.bottom.config(text=text, font=for_symbols(self.f_small, text))
         if self.mini is not None and self.mini.winfo_exists():
             self.mini.draw()
         self.after(1000 - datetime.now().microsecond // 1000, self._tick)   # wake once per second
@@ -847,7 +861,7 @@ class App(tk.Tk):
         c.create_line(xa, y, xb, y, width=h, capstyle="round", fill="#1E1E1E")
         if f > 0:
             c.create_line(xa, y, xa + (xb - xa) * min(f, 1.0) + 0.01, y, width=h, capstyle="round", fill=bar_color(f))
-        c.create_text(w / 2, h + 11 * k, text=f"{f * 100:.0f}% of your " + (f"#{self.avg_for} " if self.avg_for else "recent ")
+        c.create_text(w / 2, h + 11 * k, text=f"{f * 100:.0f}% of your " + (f"{self.avg_for} " if self.avg_for else "recent ")
                       + f"average  ·  {dur(self.avg)}",
                       fill=DIM, font=self.f_small)
 
@@ -1146,6 +1160,7 @@ class App(tk.Tk):
         if getattr(self, "settings_win", None) is not None and self.settings_win.winfo_exists():
             self.settings_win.lift()
             return
+        from .settings import SettingsDialog
         self.settings_win = SettingsDialog(self, self)
 
     def _apply_hotkey(self):
@@ -1207,7 +1222,7 @@ class App(tk.Tk):
             colour = (mix(colours.get(it["tag"]) or FG, BG, 0.45) if left <= 0       # done: a dimmed shade of the tag, to match the dial
                       else (colours.get(it["tag"]) or FG))
             cmd = lambda t=it["tag"], left=left: self._plan_pick(t, left)
-            link(self.today_row, text, cmd, self.f_small, colour).pack(side="left", padx=5)
+            link(self.today_row, text, cmd, for_symbols(self.f_small, text), colour).pack(side="left", padx=5)
         self.today_row.pack(after=self._under_tag(self.dl_lbl, self.topic_lbl), pady=(6, 0))
 
     # ------------------------------------------------------------ live session, plan countdown, undo stop
@@ -1291,6 +1306,7 @@ class App(tk.Tk):
         """New users get the welcome sheet; on Mondays, a quiet note that last week's report is ready."""
         from .onboarding import maybe_welcome
         maybe_welcome(self)
+        self.after(700, self._warm_up)
         today = date.today()
         if today.weekday() == 0 and self.store.get("report_noted") != today.isoformat() and self.store.sessions():
             self.store.set("report_noted", today.isoformat())
@@ -1447,7 +1463,7 @@ class App(tk.Tk):
         if snap["avg"]:
             parts.append(f"{round(100 * snap['elapsed'] / snap['avg'])}% of your usual")
         t = date.today()
-        parts.append(f"{('#' + self.cur_tag) if self.cur_tag else 'untagged'} "
+        parts.append(f"{(self.cur_tag) if self.cur_tag else 'no subject'} "
                      f"{dur(self.store.total_between(t, t, self.cur_tag))} today")
         return "   ·   ".join(parts)
 
@@ -1516,14 +1532,14 @@ class App(tk.Tk):
                 if it["minutes"]:
                     self.mode, self.planned = "countdown", it["minutes"] * 60
                     self.refresh()
-                    self.notice(f"scheduled: {('#' + it['tag'] + '  ') if it['tag'] else ''}{it['minutes']}m ready  ·  "
+                    self.notice(f"scheduled: {(it['tag'] + '  ') if it['tag'] else ''}{it['minutes']}m ready  ·  "
                                 "press start, Space or Insert", 60)
                 else:
                     self.notice("reminder: time to focus  ·  press start when you are ready", 60)
             self.refresh_calendar_line(now)
             if now.date() != self._backup_day:            # the app stayed open past midnight
                 self._backup_day = now.date()
-                self.store._daily_backup()
+                self.store.daily_backup()
             url, last = self.setting("ics_url"), self.store.get("calendar_refreshed")
             if url and not self._cal_busy and (not last or (now - datetime.fromisoformat(last)).total_seconds() > 12 * 3600):
                 self.import_calendar(url)
@@ -1707,7 +1723,7 @@ class App(tk.Tk):
             label = (("strict  ·  " if self._locked() else "")
                      + (f"cycle {self.cycle_n + 1}  ·  {f * 100:.0f}% of {dur(span)}" if self.setting("cycles")
                         else f"{f * 100:.0f}% of your {dur(span)} countdown") if countdown else
-                     f"{f * 100:.0f}% of your " + (f"#{self.avg_for} " if self.avg_for else "recent ")
+                     f"{f * 100:.0f}% of your " + (f"{self.avg_for} " if self.avg_for else "recent ")
                      + f"average  ·  {dur(self.avg)}")
             if quest:
                 q, n, left_q = quest
@@ -1821,7 +1837,7 @@ class App(tk.Tk):
             f = ((self.elapsed - self.cycle_start) / span if countdown and span > 0
                  else self.elapsed / self.avg if self.avg and not countdown else 0)
             label = (f"{f * 100:.0f}% of your {dur(span)} countdown" if countdown else
-                     f"{f * 100:.0f}% of your " + (f"#{self.avg_for} " if self.avg_for else "recent ") + "average")
+                     f"{f * 100:.0f}% of your " + (f"{self.avg_for} " if self.avg_for else "recent ") + "average")
         elif finish:
             label = f"{dur(self.planned)} countdown"
         else:
@@ -1833,7 +1849,7 @@ class App(tk.Tk):
         if not is_today:                                   # an earlier day: its date and total
             label = f"{shown:%a %d %b}  \u00b7  " + (dur(total) if total else "nothing logged")
         ly = y1 + s / 2 + 16 * self.k
-        lab = c.create_text(cx, ly, text=label, fill=DIM, font=self.f_small, tags="ring")
+        lab = c.create_text(cx, ly, text=label, fill=DIM, font=for_symbols(self.f_small, label), tags="ring")
         bx0, _, bx1, _ = c.bbox(lab)                          # small ‹ › either side of the line
         for x, step, on in ((bx0 - 16 * self.k, -1, True), (bx1 + 16 * self.k, 1, not is_today)):
             arrow = c.create_text(x, ly, text="\u2039" if step < 0 else "\u203a", font=self.f_ui, tags="ring",

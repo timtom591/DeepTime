@@ -42,7 +42,7 @@ line and breaks as a thin green one, with when you started and, for a countdown,
 ![Paused: this session on the dial](images/paused-dial.png)
 
 While paused you can tap **why** (Phone, Food, Distracted, Stuck, Other). It's always optional, and can be switched
-off in Settings > Breaks. *Stats > Patterns > Why you pause* then shows where the time goes.
+off in Settings > Breaks. *Stats > Insights > Why you pause* then shows where the time goes.
 
 Pauses and breaks are counted separately from focus, so your stats stay honest. If the laptop sleeps, that time is
 never counted as focus or pause.

@@ -57,6 +57,7 @@ tmp = Path(tempfile.mkdtemp())
 demo_data.build(tmp / "demo.db", days=430)         # long enough for month labels on 1Y and All
 enable_dpi_awareness()
 app = App(db_path=tmp / "demo.db")
+app.store.set("stats_more", "1")                   # Insights with every chart, also the folded-away ones
 for _ in range(5):
     app.update()
 app._open_stats()
@@ -82,7 +83,7 @@ for width in sorted(widths):
                 print(f"{width}px ({sw.cols} col) {page}, {name}: {len(found)}, e.g. {found[0]}")
 if "--shot" in sys.argv:
     from render import render
-    sw._set_page("Patterns")
+    sw._set_page("Insights")
     app.update()
     render(sw, str(tmp / "p.png")).save(sys.argv[sys.argv.index("--shot") + 1])
 app._close()
